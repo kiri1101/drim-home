@@ -102,7 +102,7 @@ it('filters map pins by property type', function () {
     MarketActivity::factory()->active()->create(['property_id' => $property1->id]);
     MarketActivity::factory()->active()->create(['property_id' => $property2->id]);
 
-    $response = $this->getJson("/api/v1/listings/map?property_type_id={$type1->id}");
+    $response = $this->getJson("/api/v1/listings/map?property_type_id={$type1->uuid}");
 
     $response->assertOk()
         ->assertJsonCount(1, 'data');
@@ -121,7 +121,7 @@ it('filters map pins by amenities', function () {
     MarketActivity::factory()->active()->create(['property_id' => $propertyWith->id]);
     MarketActivity::factory()->active()->create(['property_id' => $propertyWithout->id]);
 
-    $response = $this->getJson("/api/v1/listings/map?amenity_ids[]={$wifi->id}");
+    $response = $this->getJson("/api/v1/listings/map?amenity_ids[]={$wifi->uuid}");
 
     $response->assertOk()
         ->assertJsonCount(1, 'data');
@@ -154,7 +154,6 @@ it('returns bounds_limited flag when over cap', function () {
     $location = Location::factory()->create(['lat' => 4.05, 'long' => 9.73]);
     $property = Property::factory()->create(['location_id' => $location->id]);
 
-    // We can't create 501 in a test efficiently, so we just verify the structure
     MarketActivity::factory()->active()->create(['property_id' => $property->id]);
 
     $response = $this->getJson('/api/v1/listings/map');
@@ -229,6 +228,6 @@ it('excludes draft listings from tree counts', function () {
 
     $response = $this->getJson('/api/v1/locations/tree');
 
-    $locationNode = collect($response->json('data'))->firstWhere('id', $location->id);
+    $locationNode = collect($response->json('data'))->firstWhere('id', $location->uuid);
     expect($locationNode['listing_count'])->toBe(2);
 });

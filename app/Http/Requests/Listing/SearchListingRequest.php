@@ -23,15 +23,15 @@ class SearchListingRequest extends FormRequest
     {
         return [
             'type' => ['nullable', 'string', Rule::in(array_column(MarketActivityType::cases(), 'value'))],
-            'location_id' => ['nullable', 'integer', 'exists:locations,id'],
-            'property_type_id' => ['nullable', 'integer', 'exists:property_types,id'],
+            'location_id' => ['nullable', 'uuid', 'exists:locations,uuid'],
+            'property_type_id' => ['nullable', 'uuid', 'exists:property_types,uuid'],
             'min_price' => ['nullable', 'numeric', 'min:0'],
             'max_price' => ['nullable', 'numeric', 'min:0', 'gte:min_price'],
             'min_bedrooms' => ['nullable', 'integer', 'min:0'],
             'max_bedrooms' => ['nullable', 'integer', 'min:0', 'gte:min_bedrooms'],
             'is_furnished' => ['nullable', 'boolean'],
             'amenity_ids' => ['nullable', 'array'],
-            'amenity_ids.*' => ['integer', 'exists:amenities,id'],
+            'amenity_ids.*' => ['uuid', 'exists:amenities,uuid'],
             'sort_by' => ['nullable', 'string', Rule::in(['price', 'created_at', 'available_from'])],
             'sort_direction' => ['nullable', 'string', Rule::in(['asc', 'desc'])],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:50'],

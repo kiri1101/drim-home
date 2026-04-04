@@ -19,7 +19,7 @@ class RenterSituationResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
+            'id' => $this->uuid,
             'situation' => $this->situation->value,
             'situation_label' => $this->situation->label(),
             'searching_for' => $this->searching_for,

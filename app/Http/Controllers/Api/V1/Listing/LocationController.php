@@ -90,7 +90,7 @@ class LocationController extends Controller
             $ownCount = $listingCounts[$location->id] ?? 0;
 
             $node = [
-                'id' => $location->id,
+                'id' => $location->uuid,
                 'name' => $location->name,
                 'type' => $location->type->value,
                 'lat' => $location->lat,

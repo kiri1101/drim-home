@@ -19,9 +19,9 @@ class SearchPreferenceResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
-            'property_type' => $this->whenLoaded('propertyType'),
-            'location' => $this->whenLoaded('location'),
+            'id' => $this->uuid,
+            'property_type' => new PropertyTypeResource($this->whenLoaded('propertyType')),
+            'location' => new LocationResource($this->whenLoaded('location')),
             'min_price' => $this->min_price,
             'max_price' => $this->max_price,
             'min_rooms' => $this->min_rooms,

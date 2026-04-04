@@ -19,7 +19,7 @@ class SavedListingResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
+            'id' => $this->uuid,
             'market_activity' => new MarketActivityResource($this->whenLoaded('marketActivity')),
             'created_at' => $this->created_at,
         ];

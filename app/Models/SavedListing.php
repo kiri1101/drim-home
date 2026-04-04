@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\HasUuid;
 use Database\Factories\SavedListingFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -14,6 +15,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
+ * @property string $uuid
  * @property int $user_id
  * @property int $market_activity_id
  * @property Carbon|null $created_at
@@ -24,7 +26,7 @@ use Illuminate\Support\Carbon;
 class SavedListing extends Model
 {
     /** @use HasFactory<SavedListingFactory> */
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasUuid, SoftDeletes;
 
     public function user(): BelongsTo
     {

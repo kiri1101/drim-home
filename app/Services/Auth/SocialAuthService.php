@@ -6,6 +6,7 @@ namespace App\Services\Auth;
 
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
+use App\Enums\SocialProvider;
 use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -17,27 +18,20 @@ use Symfony\Component\HttpFoundation\RedirectResponse;
  */
 class SocialAuthService
 {
-    /** @var array<int, string> */
-    private const array SUPPORTED_PROVIDERS = ['google', 'facebook', 'apple'];
-
     /**
      * Redirect the user to the OAuth provider's authorization page.
      */
-    public function redirectToProvider(string $provider): RedirectResponse
+    public function redirectToProvider(SocialProvider $provider): RedirectResponse
     {
-        $this->validateProvider($provider);
-
-        return Socialite::driver($provider)->stateless()->redirect();
+        return Socialite::driver($provider->value)->stateless()->redirect();
     }
 
     /**
      * Get the redirect URL for the OAuth provider (for SPA flow).
      */
-    public function getRedirectUrl(string $provider): string
+    public function getRedirectUrl(SocialProvider $provider): string
     {
-        $this->validateProvider($provider);
-
-        return Socialite::driver($provider)->stateless()->redirect()->getTargetUrl();
+        return Socialite::driver($provider->value)->stateless()->redirect()->getTargetUrl();
     }
 
     /**
@@ -45,11 +39,9 @@ class SocialAuthService
      *
      * @return array{user: User, token: string, is_new: bool}
      */
-    public function handleProviderCallback(string $provider): array
+    public function handleProviderCallback(SocialProvider $provider): array
     {
-        $this->validateProvider($provider);
-
-        $socialUser = Socialite::driver($provider)->stateless()->user();
+        $socialUser = Socialite::driver($provider->value)->stateless()->user();
 
         return DB::transaction(function () use ($provider, $socialUser): array {
             $isNew = false;
@@ -102,18 +94,6 @@ class SocialAuthService
                 'is_new' => $isNew,
             ];
         });
-    }
-
-    /**
-     * Validate that the given provider is supported.
-     *
-     * @throws \InvalidArgumentException
-     */
-    private function validateProvider(string $provider): void
-    {
-        if (! in_array($provider, self::SUPPORTED_PROVIDERS, true)) {
-            throw new \InvalidArgumentException("Unsupported social provider: {$provider}");
-        }
     }
 
     /**

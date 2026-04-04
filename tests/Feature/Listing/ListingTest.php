@@ -44,17 +44,17 @@ it('lists active listings publicly', function () {
 it('shows a single listing publicly', function () {
     $listing = MarketActivity::factory()->active()->create();
 
-    $response = $this->getJson("/api/v1/listings/{$listing->id}");
+    $response = $this->getJson("/api/v1/listings/{$listing->uuid}");
 
     $response->assertOk()
-        ->assertJsonPath('data.id', $listing->id)
+        ->assertJsonPath('data.id', $listing->uuid)
         ->assertJsonPath('data.status', 'active');
 });
 
 it('includes property details in listing response', function () {
     $listing = MarketActivity::factory()->active()->create();
 
-    $response = $this->getJson("/api/v1/listings/{$listing->id}");
+    $response = $this->getJson("/api/v1/listings/{$listing->uuid}");
 
     $response->assertOk()
         ->assertJsonStructure([
@@ -98,7 +98,7 @@ it('filters listings by location', function () {
     MarketActivity::factory()->active()->create(['property_id' => $property1->id]);
     MarketActivity::factory()->active()->create(['property_id' => $property2->id]);
 
-    $response = $this->getJson("/api/v1/listings?location_id={$location->id}");
+    $response = $this->getJson("/api/v1/listings?location_id={$location->uuid}");
 
     $response->assertOk()
         ->assertJsonCount(1, 'data');
@@ -114,7 +114,7 @@ it('filters listings by property type', function () {
     MarketActivity::factory()->active()->create(['property_id' => $property1->id]);
     MarketActivity::factory()->active()->create(['property_id' => $property2->id]);
 
-    $response = $this->getJson("/api/v1/listings?property_type_id={$type->id}");
+    $response = $this->getJson("/api/v1/listings?property_type_id={$type->uuid}");
 
     $response->assertOk()
         ->assertJsonCount(1, 'data');
@@ -162,7 +162,7 @@ it('filters listings by amenities', function () {
     MarketActivity::factory()->active()->create(['property_id' => $propertyWithBoth->id]);
     MarketActivity::factory()->active()->create(['property_id' => $propertyWithOne->id]);
 
-    $response = $this->getJson("/api/v1/listings?amenity_ids[]={$wifi->id}&amenity_ids[]={$parking->id}");
+    $response = $this->getJson("/api/v1/listings?amenity_ids[]={$wifi->uuid}&amenity_ids[]={$parking->uuid}");
 
     $response->assertOk()
         ->assertJsonCount(1, 'data');
@@ -196,7 +196,7 @@ it('creates a listing as agent', function () {
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
     $response = $this->actingAs($agent)->postJson('/api/v1/listings', [
-        'property_id' => $property->id,
+        'property_id' => $property->uuid,
         'type' => 'rent',
         'price' => 75000,
     ]);
@@ -216,7 +216,7 @@ it('requires agent role to create a listing', function () {
     $renter = renterUser();
 
     $response = $this->actingAs($renter)->postJson('/api/v1/listings', [
-        'property_id' => 1,
+        'property_id' => fake()->uuid(),
         'type' => 'rent',
         'price' => 50000,
     ]);
@@ -239,7 +239,7 @@ it('updates a listing', function () {
     $agent = agentUser();
     $listing = MarketActivity::factory()->create(['user_id' => $agent->id]);
 
-    $response = $this->actingAs($agent)->putJson("/api/v1/listings/{$listing->id}", [
+    $response = $this->actingAs($agent)->putJson("/api/v1/listings/{$listing->uuid}", [
         'price' => 85000,
     ]);
 
@@ -252,7 +252,7 @@ it('forbids updating another agents listing', function () {
     $other = agentUser();
     $listing = MarketActivity::factory()->create(['user_id' => $other->id]);
 
-    $response = $this->actingAs($agent)->putJson("/api/v1/listings/{$listing->id}", [
+    $response = $this->actingAs($agent)->putJson("/api/v1/listings/{$listing->uuid}", [
         'price' => 1,
     ]);
 
@@ -263,7 +263,7 @@ it('publishes a draft listing', function () {
     $agent = agentUser();
     $listing = MarketActivity::factory()->draft()->create(['user_id' => $agent->id]);
 
-    $response = $this->actingAs($agent)->postJson("/api/v1/listings/{$listing->id}/publish");
+    $response = $this->actingAs($agent)->postJson("/api/v1/listings/{$listing->uuid}/publish");
 
     $response->assertOk()
         ->assertJsonPath('data.status', 'active');
@@ -278,7 +278,7 @@ it('archives a listing', function () {
     $agent = agentUser();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
 
-    $response = $this->actingAs($agent)->postJson("/api/v1/listings/{$listing->id}/archive");
+    $response = $this->actingAs($agent)->postJson("/api/v1/listings/{$listing->uuid}/archive");
 
     $response->assertOk()
         ->assertJsonPath('data.status', 'archived');
@@ -288,7 +288,7 @@ it('deletes a listing', function () {
     $agent = agentUser();
     $listing = MarketActivity::factory()->create(['user_id' => $agent->id]);
 
-    $response = $this->actingAs($agent)->deleteJson("/api/v1/listings/{$listing->id}");
+    $response = $this->actingAs($agent)->deleteJson("/api/v1/listings/{$listing->uuid}");
 
     $response->assertNoContent();
     $this->assertSoftDeleted('market_activities', ['id' => $listing->id]);
@@ -299,7 +299,7 @@ it('forbids deleting another agents listing', function () {
     $other = agentUser();
     $listing = MarketActivity::factory()->create(['user_id' => $other->id]);
 
-    $response = $this->actingAs($agent)->deleteJson("/api/v1/listings/{$listing->id}");
+    $response = $this->actingAs($agent)->deleteJson("/api/v1/listings/{$listing->uuid}");
 
     $response->assertForbidden();
 });

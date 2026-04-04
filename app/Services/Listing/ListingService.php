@@ -5,8 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Listing;
 
 use App\Enums\MarketActivityStatus;
+use App\Models\Amenity;
+use App\Models\Location;
 use App\Models\MarketActivity;
 use App\Models\Property;
+use App\Models\PropertyType;
 use App\Models\SavedListing;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -22,6 +25,10 @@ class ListingService
     {
         $data['user_id'] = $user->id;
         $data['status'] = MarketActivityStatus::DRAFT->value;
+
+        if (isset($data['property_id'])) {
+            $data['property_id'] = Property::where('uuid', $data['property_id'])->value('id');
+        }
 
         $listing = MarketActivity::create($data);
 
@@ -75,6 +82,8 @@ class ListingService
      */
     public function search(array $filters): LengthAwarePaginator
     {
+        $filters = $this->resolveFilterUuids($filters);
+
         $query = MarketActivity::query()
             ->where('status', MarketActivityStatus::ACTIVE)
             ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user']);
@@ -135,6 +144,8 @@ class ListingService
      */
     public function mapPins(array $filters): array
     {
+        $filters = $this->resolveFilterUuids($filters);
+
         $pinCap = 500;
 
         $query = MarketActivity::query()
@@ -148,7 +159,7 @@ class ListingService
                     ->where('media.is_primary', '=', true);
             })
             ->select([
-                'market_activities.id',
+                'market_activities.uuid as id',
                 'locations.lat',
                 'locations.long as lng',
                 'market_activities.price',
@@ -262,5 +273,28 @@ class ListingService
         $user->savedListings()
             ->where('market_activity_id', $listing->id)
             ->delete();
+    }
+
+    /**
+     * Resolve UUID-based filter values to internal IDs for database queries.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array<string, mixed>
+     */
+    private function resolveFilterUuids(array $filters): array
+    {
+        if (isset($filters['location_id'])) {
+            $filters['location_id'] = Location::where('uuid', $filters['location_id'])->value('id');
+        }
+
+        if (isset($filters['property_type_id'])) {
+            $filters['property_type_id'] = PropertyType::where('uuid', $filters['property_type_id'])->value('id');
+        }
+
+        if (! empty($filters['amenity_ids'])) {
+            $filters['amenity_ids'] = Amenity::whereIn('uuid', $filters['amenity_ids'])->pluck('id')->all();
+        }
+
+        return $filters;
     }
 }

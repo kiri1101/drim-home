@@ -2,11 +2,13 @@
 
 declare(strict_types=1);
 
-use App\Models\Role;
+use App\Enums\SocialProvider;
 use App\Models\User;
-use App\Models\Wallet;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
@@ -41,7 +43,7 @@ describe('User model', function () {
         $user = User::factory()->create();
 
         expect($user->roles())->toBeInstanceOf(
-            \Illuminate\Database\Eloquent\Relations\BelongsToMany::class
+            BelongsToMany::class
         );
     });
 
@@ -49,7 +51,7 @@ describe('User model', function () {
         $user = User::factory()->create();
 
         expect($user->wallet())->toBeInstanceOf(
-            \Illuminate\Database\Eloquent\Relations\HasOne::class
+            HasOne::class
         );
     });
 
@@ -57,7 +59,7 @@ describe('User model', function () {
         $user = User::factory()->create();
 
         expect($user->profile())->toBeInstanceOf(
-            \Illuminate\Database\Eloquent\Relations\HasOne::class
+            HasOne::class
         );
     });
 
@@ -95,7 +97,7 @@ describe('User model', function () {
         $user = User::factory()->social()->create();
 
         expect($user->password)->toBeNull()
-            ->and($user->social_provider)->toBe('google')
+            ->and($user->social_provider)->toBe(SocialProvider::Google)
             ->and($user->social_provider_id)->not->toBeNull();
     });
 
@@ -103,7 +105,7 @@ describe('User model', function () {
         $user = User::factory()->phoneVerified()->create();
 
         expect($user->phone_verified_at)->toBeInstanceOf(
-            \Illuminate\Support\Carbon::class
+            Carbon::class
         );
     });
 

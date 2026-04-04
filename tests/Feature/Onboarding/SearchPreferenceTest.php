@@ -54,10 +54,10 @@ it('shows a specific search preference', function () {
     $user = User::factory()->create();
     $preference = SearchPreference::factory()->create(['user_id' => $user->id]);
 
-    $response = $this->actingAs($user)->getJson("/api/v1/onboarding/search-preferences/{$preference->id}");
+    $response = $this->actingAs($user)->getJson("/api/v1/onboarding/search-preferences/{$preference->uuid}");
 
     $response->assertOk()
-        ->assertJsonPath('data.id', $preference->id);
+        ->assertJsonPath('data.id', $preference->uuid);
 });
 
 it('forbids viewing another users search preference', function () {
@@ -65,7 +65,7 @@ it('forbids viewing another users search preference', function () {
     $other = User::factory()->create();
     $preference = SearchPreference::factory()->create(['user_id' => $other->id]);
 
-    $response = $this->actingAs($user)->getJson("/api/v1/onboarding/search-preferences/{$preference->id}");
+    $response = $this->actingAs($user)->getJson("/api/v1/onboarding/search-preferences/{$preference->uuid}");
 
     $response->assertForbidden();
 });
@@ -74,7 +74,7 @@ it('updates a search preference', function () {
     $user = User::factory()->create();
     $preference = SearchPreference::factory()->create(['user_id' => $user->id]);
 
-    $response = $this->actingAs($user)->putJson("/api/v1/onboarding/search-preferences/{$preference->id}", [
+    $response = $this->actingAs($user)->putJson("/api/v1/onboarding/search-preferences/{$preference->uuid}", [
         'min_rooms' => 4,
         'is_active' => false,
     ]);
@@ -89,7 +89,7 @@ it('forbids updating another users search preference', function () {
     $other = User::factory()->create();
     $preference = SearchPreference::factory()->create(['user_id' => $other->id]);
 
-    $response = $this->actingAs($user)->putJson("/api/v1/onboarding/search-preferences/{$preference->id}", [
+    $response = $this->actingAs($user)->putJson("/api/v1/onboarding/search-preferences/{$preference->uuid}", [
         'min_rooms' => 4,
     ]);
 
@@ -100,7 +100,7 @@ it('deletes a search preference', function () {
     $user = User::factory()->create();
     $preference = SearchPreference::factory()->create(['user_id' => $user->id]);
 
-    $response = $this->actingAs($user)->deleteJson("/api/v1/onboarding/search-preferences/{$preference->id}");
+    $response = $this->actingAs($user)->deleteJson("/api/v1/onboarding/search-preferences/{$preference->uuid}");
 
     $response->assertNoContent();
     $this->assertSoftDeleted('search_preferences', ['id' => $preference->id]);
@@ -111,7 +111,7 @@ it('forbids deleting another users search preference', function () {
     $other = User::factory()->create();
     $preference = SearchPreference::factory()->create(['user_id' => $other->id]);
 
-    $response = $this->actingAs($user)->deleteJson("/api/v1/onboarding/search-preferences/{$preference->id}");
+    $response = $this->actingAs($user)->deleteJson("/api/v1/onboarding/search-preferences/{$preference->uuid}");
 
     $response->assertForbidden();
 });

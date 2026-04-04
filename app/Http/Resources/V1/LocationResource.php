@@ -19,8 +19,8 @@ class LocationResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
-            'parent_id' => $this->parent_id,
+            'id' => $this->uuid,
+            'parent' => new self($this->whenLoaded('parent')),
             'type' => $this->type->value,
             'type_label' => $this->type->label(),
             'name' => $this->name,

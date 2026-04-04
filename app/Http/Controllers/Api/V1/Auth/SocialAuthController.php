@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Auth;
 
+use App\Enums\SocialProvider;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\UserResource;
 use App\Services\Auth\SocialAuthService;
@@ -22,7 +23,7 @@ class SocialAuthController extends Controller
     /**
      * Return the OAuth redirect URL for the given provider.
      */
-    public function redirect(string $provider): JsonResponse
+    public function redirect(SocialProvider $provider): JsonResponse
     {
         $url = $this->socialAuthService->getRedirectUrl($provider);
 
@@ -34,7 +35,7 @@ class SocialAuthController extends Controller
     /**
      * Handle the OAuth provider callback and authenticate the user.
      */
-    public function callback(string $provider, Request $request): JsonResponse
+    public function callback(SocialProvider $provider, Request $request): JsonResponse
     {
         $result = $this->socialAuthService->handleProviderCallback($provider);
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\LocationType;
+use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -15,6 +16,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
+ * @property string $uuid
  * @property int|null $parent_id
  * @property LocationType $type
  * @property string $name
@@ -27,7 +29,7 @@ use Illuminate\Support\Carbon;
 #[Fillable(['parent_id', 'type', 'name', 'lat', 'long'])]
 class Location extends Model
 {
-    use HasFactory, SoftDeletes;
+    use HasFactory, HasUuid, SoftDeletes;
 
     /**
      * @return array<string, string>

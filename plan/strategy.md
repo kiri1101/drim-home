@@ -74,7 +74,43 @@ Key indexes per table:
 | `trust_scores` | `[score]` |
 | `user_subscriptions` | `[user_id, status]`, `[ends_at, status]` |
 
-#### 5. App-Layer Soft-Delete Cascading
+#### 5. UUID for External API Exposure (confirmed 2026-04-04)
+Every model table has a `uuid` column (auto-generated, unique, not null). Integer `id` remains the internal PK for FK joins.
+
+- **External layer** (API resources, route model binding, form request validation) uses `uuid` exclusively — never expose integer IDs
+- **Internal layer** (FK columns, DB queries, service logic) uses integer `id` — faster joins, smaller indexes
+- `HasUuid` trait (`App\Models\Concerns\HasUuid`) auto-generates UUID on `creating` event and sets `getRouteKeyName()` to `uuid`
+- Form requests validate with `exists:table,uuid` instead of `exists:table,id`
+- Services resolve incoming UUIDs to internal IDs before DB operations
+- API resources return `uuid` as the `id` field
+
+#### 6. Social Auth Enum (confirmed 2026-04-04)
+Social providers use `App\Enums\SocialProvider` enum (Google, Facebook, Apple). Controller methods accept `SocialProvider` via Laravel implicit enum binding. User model casts `social_provider` to the enum.
+
+#### 7. API Resource Nesting Strategy (confirmed 2026-04-04)
+- **Detail endpoints** (show): return fully nested related objects (e.g., PropertyResource with owner, propertyType, location, amenities, media)
+- **Collection endpoints** (index/search): use `whenLoaded()` for conditional nesting — only includes relations that were eager-loaded
+- **Never nest deeper than one level** — e.g., listing → property → location, but not listing → property → location → parent
+- Related models return `{ id (uuid), name, ... }` objects instead of raw `_id` integers
+
+#### 8. Translation Strategy (deferred to post-MVP, confirmed 2026-04-04)
+Two separate translation concerns:
+
+**UI Labels (implement from day one):**
+- Laravel's built-in localization: `__()` helpers, `lang/` files
+- French as default, English as secondary
+- Low effort, zero DB overhead
+
+**User-Generated Content (deferred):**
+- **Recommended approach:** Spatie Laravel Translatable (`spatie/laravel-translatable`)
+- Stores translations as JSON per column: `{"fr": "Appartement meublé", "en": "Furnished apartment"}`
+- Transparent accessor: `$property->title` returns the current locale's value
+- No schema changes when adding languages — just JSON key expansion
+- Apply to: property titles, descriptions, amenity names, review text
+- **When to implement:** when expanding beyond French-speaking Cameroon (Anglophone regions, other CEMAC countries)
+- **Alternative considered:** separate `translations` table with polymorphic relation — more normalized but more complex queries, less suitable for this use case
+
+#### 9. App-Layer Soft-Delete Cascading
 When a model is soft-deleted, Eloquent `deleting` event soft-deletes related children:
 ```php
 static::deleting(function (User $user) {

@@ -86,9 +86,9 @@ it('shows a location with children', function () {
     $city = Location::factory()->city()->create();
     Location::factory()->neighborhood($city)->count(3)->create();
 
-    $response = $this->getJson("/api/v1/locations/{$city->id}");
+    $response = $this->getJson("/api/v1/locations/{$city->uuid}");
 
     $response->assertOk()
-        ->assertJsonPath('data.id', $city->id)
+        ->assertJsonPath('data.id', $city->uuid)
         ->assertJsonCount(3, 'data.children');
 });

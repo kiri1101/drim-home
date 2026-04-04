@@ -19,8 +19,8 @@ class PropertyResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
-            'owner_id' => $this->owner_id,
+            'id' => $this->uuid,
+            'owner' => new UserResource($this->whenLoaded('owner')),
             'title' => $this->title,
             'description' => $this->description,
             'bedrooms' => $this->bedrooms,

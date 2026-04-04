@@ -765,6 +765,26 @@ Unverified agents can create listings immediately, but with restrictions:
 ### strategy.md updated
 Full architecture now includes all confirmed conventions (SoftDeletes map, FK strategy, indexes, app-layer cascade) and every table has explicit FK types and SoftDeletes annotations.
 
+## 2026-04-04 — Pre-Phase 5 Cleanup: UUID, Social Auth Enum, API Resources
+
+### What happened
+Addressed 4 points of attention from `plan/point_of_attention.md` before starting Phase 5.
+
+### Decisions confirmed and implemented
+
+1. **SocialProvider Enum** — `App\Enums\SocialProvider` (Google, Facebook, Apple). Used in controller (Laravel implicit enum binding), service, User model cast, factory. Replaces raw string validation.
+
+2. **UUID for External API Exposure** — Every model table now has a `uuid` column. `HasUuid` trait (`App\Models\Concerns\HasUuid`) auto-generates UUID on creation and overrides `getRouteKeyName()`. All API resources return `uuid` as `id`. Form requests validate with `exists:table,uuid`. Services resolve UUIDs → internal integer IDs before DB operations. Integer PKs kept for internal FK joins.
+
+3. **API Resource Nesting** — Replaced raw `_id` fields with nested resource objects. Detail endpoints return full nesting (owner, propertyType, location, amenities, media). Collection endpoints use `whenLoaded()` for conditional nesting. Never nest deeper than one level.
+
+4. **Translation Strategy** — Deferred to post-MVP. UI labels: Laravel `__()` + `lang/` files from day one. User content: Spatie Translatable (JSON columns) when multilingual demand emerges. Documented in strategy.md for future reference.
+
+### Files changed
+- New: `app/Enums/SocialProvider.php`, `app/Models/Concerns/HasUuid.php`, migration `add_uuid_to_all_tables`
+- Updated: all 15 models (HasUuid trait), all 12 API resources (uuid + nesting), all form requests (uuid validation), all services (UUID resolution), all test files, UserFactory, SocialAuthController, SocialAuthService
+- All 137 tests pass (325 assertions)
+
 ## Still Open
-- Begin implementation — architecture is reviewed and approved
-- Start with Phase 1: Auth + Roles + Social Login
+- Phase 5: Wallet + CinetPay
+- Phase 6+: remaining implementation phases

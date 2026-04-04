@@ -22,7 +22,7 @@ class StoreMarketActivityRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'property_id' => ['required', 'integer', 'exists:properties,id'],
+            'property_id' => ['required', 'uuid', 'exists:properties,uuid'],
             'type' => ['required', 'string', Rule::in(array_column(MarketActivityType::cases(), 'value'))],
             'price' => ['required', 'numeric', 'min:0'],
             'currency' => ['nullable', 'string', 'max:10'],

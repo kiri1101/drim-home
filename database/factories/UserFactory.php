@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Enums\SocialProvider;
 use App\Models\User;
 use App\Models\Wallet;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -62,8 +63,10 @@ class UserFactory extends Factory
     /**
      * Create a social login user (no password).
      */
-    public function social(string $provider = 'google'): static
+    public function social(SocialProvider|string $provider = SocialProvider::Google): static
     {
+        $provider = $provider instanceof SocialProvider ? $provider : SocialProvider::from($provider);
+
         return $this->state(fn (array $attributes) => [
             'password' => null,
             'social_provider' => $provider,

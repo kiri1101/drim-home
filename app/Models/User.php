@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\SocialProvider;
+use App\Models\Concerns\HasUuid;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -18,6 +20,7 @@ use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
+ * @property string $uuid
  * @property string $first_name
  * @property string $last_name
  * @property string $email
@@ -26,7 +29,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $email_verified_at
  * @property Carbon|null $phone_verified_at
  * @property string|null $password
- * @property string|null $social_provider
+ * @property SocialProvider|null $social_provider
  * @property string|null $social_provider_id
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -49,7 +52,7 @@ use Illuminate\Support\Carbon;
 class User extends Authenticatable
 {
     /** @use HasFactory<UserFactory> */
-    use HasFactory, Notifiable, SoftDeletes;
+    use HasFactory, HasUuid, Notifiable, SoftDeletes;
 
     /**
      * Get the attributes that should be cast.
@@ -62,6 +65,7 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'phone_verified_at' => 'datetime',
             'password' => 'hashed',
+            'social_provider' => SocialProvider::class,
         ];
     }
 

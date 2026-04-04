@@ -26,7 +26,7 @@ class PropertyController extends Controller
     {
         $properties = $request->user()
             ->properties()
-            ->with(['propertyType', 'location', 'amenities', 'media'])
+            ->with(['owner', 'propertyType', 'location', 'amenities', 'media'])
             ->latest()
             ->paginate($request->integer('per_page', 15));
 

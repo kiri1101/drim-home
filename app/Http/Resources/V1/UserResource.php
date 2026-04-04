@@ -4,13 +4,14 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\V1;
 
+use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * API resource for User model.
  *
- * @mixin \App\Models\User
+ * @mixin User
  */
 class UserResource extends JsonResource
 {
@@ -22,7 +23,7 @@ class UserResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
+            'id' => $this->uuid,
             'first_name' => $this->first_name,
             'last_name' => $this->last_name,
             'email' => $this->email,
@@ -30,13 +31,25 @@ class UserResource extends JsonResource
             'phone_code' => $this->phone_code,
             'email_verified_at' => $this->email_verified_at,
             'phone_verified_at' => $this->phone_verified_at,
-            'social_provider' => $this->social_provider,
+            'social_provider' => $this->social_provider?->value,
             'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')),
             'wallet' => $this->whenLoaded('wallet', fn () => [
+                'id' => $this->wallet->uuid,
                 'balance' => $this->wallet->balance,
                 'currency' => $this->wallet->currency,
             ]),
-            'profile' => $this->whenLoaded('profile'),
+            'profile' => $this->whenLoaded('profile', fn () => [
+                'id' => $this->profile->uuid,
+                'username' => $this->profile->username,
+                'active_name' => $this->profile->active_name?->value,
+                'status' => $this->profile->status?->value,
+                'agency_name' => $this->profile->agency_name,
+                'zone_coverage' => $this->profile->zone_coverage,
+                'years_experience' => $this->profile->years_experience,
+                'bio' => $this->profile->bio,
+                'avatar_url' => $this->profile->avatar_url,
+                'tz' => $this->profile->tz,
+            ]),
             'created_at' => $this->created_at,
         ];
     }

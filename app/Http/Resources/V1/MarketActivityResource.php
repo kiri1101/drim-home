@@ -19,7 +19,7 @@ class MarketActivityResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->id,
+            'id' => $this->uuid,
             'type' => $this->type->value,
             'type_label' => $this->type->label(),
             'price' => $this->price,

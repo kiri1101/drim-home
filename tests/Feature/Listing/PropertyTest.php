@@ -58,8 +58,8 @@ it('creates a property', function () {
     $propertyType = PropertyType::factory()->create();
 
     $response = $this->actingAs($agent)->postJson('/api/v1/properties', [
-        'location_id' => $location->id,
-        'property_type_id' => $propertyType->id,
+        'location_id' => $location->uuid,
+        'property_type_id' => $propertyType->uuid,
         'title' => 'Beautiful apartment in Makepe',
         'description' => 'A well-maintained 2-bedroom apartment.',
         'bedrooms' => 2,
@@ -73,8 +73,8 @@ it('creates a property', function () {
         ->assertJsonPath('data.title', 'Beautiful apartment in Makepe')
         ->assertJsonPath('data.bedrooms', 2)
         ->assertJsonPath('data.is_furnished', true)
-        ->assertJsonPath('data.property_type.id', $propertyType->id)
-        ->assertJsonPath('data.location.id', $location->id);
+        ->assertJsonPath('data.property_type.id', $propertyType->uuid)
+        ->assertJsonPath('data.location.id', $location->uuid);
 
     $this->assertDatabaseHas('properties', [
         'owner_id' => $agent->id,
@@ -90,10 +90,10 @@ it('creates a property with amenities', function () {
     $amenities = Amenity::factory()->count(3)->create(['amenity_category_id' => $category->id]);
 
     $response = $this->actingAs($agent)->postJson('/api/v1/properties', [
-        'location_id' => $location->id,
-        'property_type_id' => $propertyType->id,
+        'location_id' => $location->uuid,
+        'property_type_id' => $propertyType->uuid,
         'title' => 'Furnished Studio',
-        'amenity_ids' => $amenities->pluck('id')->toArray(),
+        'amenity_ids' => $amenities->pluck('uuid')->toArray(),
     ]);
 
     $response->assertCreated()
@@ -113,10 +113,10 @@ it('shows a property', function () {
     $agent = createAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
-    $response = $this->actingAs($agent)->getJson("/api/v1/properties/{$property->id}");
+    $response = $this->actingAs($agent)->getJson("/api/v1/properties/{$property->uuid}");
 
     $response->assertOk()
-        ->assertJsonPath('data.id', $property->id);
+        ->assertJsonPath('data.id', $property->uuid);
 });
 
 it('forbids viewing another agents property', function () {
@@ -124,7 +124,7 @@ it('forbids viewing another agents property', function () {
     $other = createAgent();
     $property = Property::factory()->create(['owner_id' => $other->id]);
 
-    $response = $this->actingAs($agent)->getJson("/api/v1/properties/{$property->id}");
+    $response = $this->actingAs($agent)->getJson("/api/v1/properties/{$property->uuid}");
 
     $response->assertForbidden();
 });
@@ -133,7 +133,7 @@ it('updates a property', function () {
     $agent = createAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
-    $response = $this->actingAs($agent)->putJson("/api/v1/properties/{$property->id}", [
+    $response = $this->actingAs($agent)->putJson("/api/v1/properties/{$property->uuid}", [
         'title' => 'Updated Title',
         'bedrooms' => 4,
     ]);
@@ -152,8 +152,8 @@ it('updates property amenities', function () {
 
     $newAmenity = Amenity::factory()->create(['amenity_category_id' => $category->id]);
 
-    $response = $this->actingAs($agent)->putJson("/api/v1/properties/{$property->id}", [
-        'amenity_ids' => [$newAmenity->id],
+    $response = $this->actingAs($agent)->putJson("/api/v1/properties/{$property->uuid}", [
+        'amenity_ids' => [$newAmenity->uuid],
     ]);
 
     $response->assertOk()
@@ -165,7 +165,7 @@ it('forbids updating another agents property', function () {
     $other = createAgent();
     $property = Property::factory()->create(['owner_id' => $other->id]);
 
-    $response = $this->actingAs($agent)->putJson("/api/v1/properties/{$property->id}", [
+    $response = $this->actingAs($agent)->putJson("/api/v1/properties/{$property->uuid}", [
         'title' => 'Hack',
     ]);
 
@@ -176,7 +176,7 @@ it('deletes a property', function () {
     $agent = createAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
-    $response = $this->actingAs($agent)->deleteJson("/api/v1/properties/{$property->id}");
+    $response = $this->actingAs($agent)->deleteJson("/api/v1/properties/{$property->uuid}");
 
     $response->assertNoContent();
     $this->assertSoftDeleted('properties', ['id' => $property->id]);
@@ -187,7 +187,7 @@ it('forbids deleting another agents property', function () {
     $other = createAgent();
     $property = Property::factory()->create(['owner_id' => $other->id]);
 
-    $response = $this->actingAs($agent)->deleteJson("/api/v1/properties/{$property->id}");
+    $response = $this->actingAs($agent)->deleteJson("/api/v1/properties/{$property->uuid}");
 
     $response->assertForbidden();
 });

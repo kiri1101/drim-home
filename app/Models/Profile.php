@@ -6,12 +6,15 @@ namespace App\Models;
 
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
+use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
+ * @property string $uuid
  * @property int $user_id
  * @property string|null $username
  * @property string|null $business_name
@@ -26,9 +29,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string|null $bio
  * @property string|null $avatar_url
  * @property string $tz
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property \Illuminate\Support\Carbon|null $deleted_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
  */
 #[
     Fillable([
@@ -50,7 +53,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ]
 class Profile extends Model
 {
-    use SoftDeletes;
+    use HasUuid, SoftDeletes;
 
     /**
      * Get the attributes that should be cast.

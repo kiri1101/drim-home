@@ -22,8 +22,8 @@ class StoreSearchPreferenceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'property_type_id' => ['nullable', 'integer', 'exists:property_types,id'],
-            'location_id' => ['nullable', 'integer', 'exists:locations,id'],
+            'property_type_id' => ['nullable', 'uuid', 'exists:property_types,uuid'],
+            'location_id' => ['nullable', 'uuid', 'exists:locations,uuid'],
             'min_price' => ['nullable', 'numeric', 'min:0'],
             'max_price' => ['nullable', 'numeric', 'min:0', 'gte:min_price'],
             'min_rooms' => ['nullable', 'integer', 'min:1', 'max:255'],

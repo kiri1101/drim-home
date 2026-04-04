@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\SocialProvider;
 use App\Models\User;
 use App\Models\Wallet;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
@@ -31,7 +33,7 @@ describe('UserFactory', function () {
 
         expect($user->phone_verified_at)->not->toBeNull()
             ->and($user->phone_verified_at)->toBeInstanceOf(
-                \Illuminate\Support\Carbon::class
+                Carbon::class
             );
     });
 
@@ -39,14 +41,14 @@ describe('UserFactory', function () {
         $user = User::factory()->social()->create();
 
         expect($user->password)->toBeNull()
-            ->and($user->social_provider)->toBe('google')
+            ->and($user->social_provider)->toBe(SocialProvider::Google)
             ->and($user->social_provider_id)->not->toBeNull();
     });
 
     it('creates a social login user with a custom provider', function () {
         $user = User::factory()->social('facebook')->create();
 
-        expect($user->social_provider)->toBe('facebook');
+        expect($user->social_provider)->toBe(SocialProvider::Facebook);
     });
 
     it('assigns the given role using withRole state', function () {
