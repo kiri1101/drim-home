@@ -1,0 +1,770 @@
+# Find Your Apartment — Planning Context
+
+## Purpose
+Running context of planning discussions for reference by future sessions.
+
+---
+
+## 2026-04-02 — Initial Setup
+
+- Read all project plan files (context, domains, system prompt).
+- Created strategy.md and context.md in /plan.
+- **Strategy file rule**: only updated when an idea is confirmed by the user as ready for implementation. Always ask before updating.
+- **Context file rule**: captures planning discussions and decisions as they happen, for continuity across sessions.
+- Current status: planning phase — no implementation yet.
+
+## 2026-04-02 — Problem Definition
+
+### The Real-World Problem (Cameroon, Douala)
+Finding housing (house, apartment, room) is extremely painful due to the agent ecosystem:
+
+**How it works today:**
+- "Real estate agents" don't own property — they scout available estates around town
+- They advertise on Facebook, WhatsApp, Telegram groups with photos and details
+- Some have verbal exclusivity agreements with property owners to manage visits
+- Commission = 1 full month's rent per successful deal (e.g., 100,000 FCFA apartment → 100,000 FCFA commission)
+- Agents form organized networks/teams covering multiple streets/zones across town
+- They relay clients to each other based on location/requirement fit — maximizing collective commissions
+
+**Fraud & trust issues:**
+- Scammers create fake ads, collect visit fees (typically 3,000 FCFA), and never deliver visits
+- Some agents overcharge for search services over extended periods with no results
+- Fake listings use photos of properties in other cities entirely
+- Facebook group members actively warn each other about scams (see /plan/assets/estateAds/)
+- Victims have no recourse or reporting mechanism
+
+**Cost structure visible in ads:**
+- Visit fee: 3,000 FCFA (per property visit, non-refundable)
+- Advance typically: 3 months rent + 3 months deposit + 1 month agent commission + caution
+- Agent commission alone adds significant cost burden on renters
+
+### Answers to Open Questions
+- **Primary target:** Renters (people searching for housing)
+- **Position on agents:** Formalize their role — leverage them, don't fight them
+  - Agents have irreplaceable ground-level market penetration
+  - Many renters genuinely need agents (busy workers, tourists, newcomers)
+  - Can't replicate their scouting work or cancel existing owner agreements
+  - Strategy: make the platform more valuable for agents than Facebook
+- **Revenue model:** Open to discussion — to be refined (see discussion below)
+
+### Key Insight: Facebook's Weaknesses = Our Opportunities
+Facebook has massive user base but can't offer:
+- Targeted real estate search/filtering
+- Agent verification or trust signals
+- Structured listing management
+- Scam protection or recourse
+- Persistent agent portfolios (posts get buried)
+
+## 2026-04-02 — Strategy Discussion: Three Pillars
+
+### Pillar 1: Agent Formalization
+- Verified Agent Profiles (ID-verified badge)
+- Persistent listing portfolio (not ephemeral like FB posts)
+- Client/lead management tools
+- Official zone coverage declaration (formalizes the relay network)
+- Reputation system (reviews from renters)
+- Free tier to eliminate onboarding friction
+
+### Pillar 2: Renter Attraction
+- Verified listings (real property, real location, real photos)
+- Agent ratings & reviews (trust before paying)
+- Structured search (location, price, rooms, amenities filters)
+- Visit protection (escrow-like visit fee handling)
+- Report system with consequences (suspension, ban)
+- Saved searches & alerts
+
+### Pillar 3: Revenue Model (under discussion)
+Comparable platforms studied: Meqasa (Ghana), Property24 (South Africa), Zillow (US), Airbnb (trust model)
+
+Proposed phased approach:
+- Phase 0 (launch): Everything free — build user base
+- Phase 1: Verification fees + featured listings
+- Phase 2: Agent subscriptions + visit fee processing commission
+- Phase 3: Lead fees + transaction commissions
+
+Revenue streams identified:
+1. Freemium agent listings (basic free, pay to boost)
+2. Agent subscription tiers (free/pro/premium)
+3. Pay-per-lead (charge agents per qualified contact)
+4. Visit fee processing commission (10-15% on escrow)
+5. Agent verification fee (one-time)
+6. Featured/promoted listings
+7. Transaction commission on closed deals (long term)
+
+### Open Question
+- Visit fee escrow system — core feature or later? (Solves #1 scam pattern: pay-and-ghost)
+
+## 2026-04-02 — Pillar 4: Client Tracking & Property Intelligence
+
+User wants to track renters who become residents and leverage them as data validators.
+
+### Concept: Renter → Resident Transition
+- Before move-in: agent provides listing data (unverified claims)
+- After move-in: resident provides living data (ground truth)
+- Resident reviews validate or contradict agent-provided information
+
+### Resident Review System — Structured Ratings
+
+**Property-level:**
+- Facility size accuracy (vs what was advertised)
+- Build quality (new / renovated / aging / rundown)
+- Water access (frequency, reliability, system type)
+- Electricity (prepaid vs postpaid meter, outage frequency)
+- General condition (plumbing, roofing, walls)
+
+**Environment-level (location intelligence):**
+- Traffic intensity around the street
+- Distance from highways / main roads
+- Noise levels
+- Neighbor interactions / community vibe
+- Flooding risk (critical in Douala)
+- Road accessibility (paved vs unpaved, rainy season)
+
+**Agent-level:**
+- Listing accuracy (did reality match the ad?)
+- Visit professionalism
+- Hidden fees or dishonesty
+
+### Three Strategic Feedback Loops
+1. **Trust loop** — resident reviews police agent honesty automatically
+2. **Data loop** — verified, structured property data accumulates over time (no competitor has this)
+3. **Map loop** — geolocated property registry for reuse in future projects
+
+### Resident Motivation (why they'd review)
+- Gamification (badges, "trusted resident")
+- Access to premium features (neighborhood reports)
+- Community altruism (FB screenshots show people already do this voluntarily)
+- Credits toward future platform services
+
+### User's Vision
+- Build a geographical map of all referenced properties
+- Data asset reusable for other projects beyond this platform
+
+### Open Questions (awaiting user input)
+- Resident identity verification — lease upload, GPS, utility bill, or trust-based?
+- Review timing — one-time or periodic (every 3-6 months)?
+- Geographical map reuse — what other projects are envisioned?
+
+## 2026-04-02 — Onboarding Data Collection: "You Already Live Somewhere"
+
+### Core Insight
+Every new user is already renting somewhere. Their current living situation = free, verified property data from day one. Bootstraps the database from the demand side before agents even join.
+
+### Onboarding Data Collection (proposed tiers)
+
+**Required (30 seconds):**
+- City, neighborhood/quartier
+- Property type (room, studio, apartment, house)
+- Monthly rent amount
+
+**Optional but encouraged (1-2 min):**
+- Building name (many Douala buildings have names)
+- GPS pin or approximate address
+- Water access (reliable / intermittent / none)
+- Electricity meter type (prepaid / postpaid)
+- How they found their current property (agent, word of mouth, Facebook, walking around)
+- If through agent — would they recommend that agent?
+
+**Prompted later (after ~1 week):**
+- Deeper review of current property (full rating form)
+
+### Strategic Value
+1. **Database bootstrapping** — 1,000 signups = 1,000 property data points without any agent listings
+2. **Price transparency** — aggregate rent data per neighborhood (unique in Cameroon market)
+3. **Agent validation from day one** — resident data contradicts false agent claims automatically
+4. **User investment** — contributing data increases engagement (IKEA effect)
+5. **Neighborhood profiles** — "Makepe: avg rent 50-80k, prepaid electricity, reliable water, moderate traffic"
+
+### Future data enrichment ideas (to brainstorm further)
+- Landlord responsiveness (repair speed)
+- Security (gated, guard, open)
+- Parking availability
+- Internet/connectivity options
+- Proximity to landmarks (markets, schools, hospitals)
+- Waste collection reliability
+
+### Ideas raised
+- **Privacy concern:** users may not want current landlord/agent to know they're searching. Should current property data be anonymized (aggregated stats only, no linked review)?
+- **"Moving out" prompt:** when a user finds new housing via the platform, prompt them: "Leaving your current place? Want to list it as available?" — creates natural supply pipeline from departing tenants.
+
+### Open Questions
+- User privacy — anonymize current property data or not?
+- "Moving out" listing prompt — include this feature?
+
+## 2026-04-02 — Authentication, Verification & Map Strategy
+
+### Decisions Made
+- **Social auth at signup** — Google + Facebook (+ phone OTP as fallback). Reduces onboarding friction before collecting property data.
+- **Review timing: periodic & dynamic** — not fixed intervals. AI agent monitors activity and triggers review prompts based on criteria (see below).
+- **Geographical map: for paid users** — interactive property map with insights, recommendations based on user criteria and activity log.
+
+### Progressive Identity Verification (decided)
+Tiered access model — platform useful unverified, most valuable features require verification:
+
+| Level | How | Unlocks |
+|-------|-----|---------|
+| Social login | Google/Facebook/phone | Browse, search, save listings |
+| Phone verified | SMS OTP | Contact agents, book visits, receive alerts |
+| ID verified | CNI/passport upload | Leave reviews, rate properties/agents, access property map, neighborhood insights, priority in search |
+
+Key principle: gate the most attractive features behind verification to incentivize it voluntarily.
+
+### AI-Driven Dynamic Review System (decided)
+No rigid review schedule. AI agent monitors signals and prompts contextually:
+
+**Trigger criteria:**
+- Time-based: first review at ~1 month, then adaptive
+- Event-based: rainy season → flood/road reviews; dry season → water reliability
+- Activity-based: user starts searching again → "what changed? Rate current place" (captures why people leave)
+- Data gaps: property X missing water rating → nudge its residents
+- Contradiction: agent claims "renovated" but reviews say "rundown" → re-confirm with residents
+- Community: new review on user's building → "do you agree?"
+
+AI agent maintains per-user activity log:
+- Last review date
+- Missing data points for their property
+- Seasonal windows
+- Search behavior (dissatisfaction signals)
+
+### Geographical Map Strategy (decided)
+
+**Recommended tech stack:**
+- Base layer: **Leaflet + OpenStreetMap tiles** (free, open-source, no vendor lock-in, active OSM community in Cameroon)
+- Property overlay: colored pins by type/price/rating
+- Heatmaps: rent prices, water reliability, flooding risk, noise — all from resident reviews
+- Geocoding: Nominatim (free, OSM-based), Google Geocoding API as fallback
+- Optional: Mapillary integration for street-level imagery layer
+- Alternatives evaluated: Google Maps (costly at scale), Mapbox (less coverage), Mapillary alone (sparse Douala coverage)
+
+**Map features for paid users:**
+- Property pins with ratings, price, conditions at a glance
+- Heatmaps by criteria (rent, water, flooding, noise, etc.)
+- "Find me a neighborhood" tool: input criteria → map highlights matching zones
+- Route overlay: commute distance from property to key locations
+- AI-driven insights: rent trend detection, seasonal warnings, personalized area recommendations based on user activity log
+
+### Open Questions (resolved — see below)
+- ~~Which social providers to support at launch~~ → Google, Facebook, Apple. Phone OTP TBD.
+- ~~What specific paid tier gets map access?~~ → See tier table below.
+- ~~Mapillary integration~~ → Optional layer on top of Leaflet+OSM, not a replacement.
+
+## 2026-04-02 — Consolidated Decisions (from planning session)
+
+### Visit Fee Escrow — CORE FEATURE (confirmed)
+- Every user gets a **balance account** on the platform
+- Balance loaded via: MTN Mobile Money, Orange Money, Visa, Mastercard, bank transfer
+- Visit fees paid through platform, held in escrow, released to agent after confirmed visit
+- Solves #1 scam: pay-and-ghost
+
+**Payment aggregator: CinetPay**
+- Official PHP SDK (not Laravel-specific, but works natively in Laravel wrapped in a service class)
+- Supports all required payment methods, Flutterwave-backed
+- Community-built Laravel packages exist (`cobaf/cinetpay-sdk-laravel`, `DarylNoupik/CinetPay-Laravel`) but are unofficial — use official PHP SDK directly
+- **Crypto deferred** — COBAC 2022 directive prohibits formal crypto payment facilitation in CEMAC
+- Decision: integrated in Laravel (not separate Node.js microservice) — single codebase, direct model access, simpler infrastructure for pre-launch stage
+
+**Other aggregators evaluated but not selected:**
+- Campay — Cameroon-focused, flat 2% fee, good for mobile money but limited card support
+- Flutterwave — pan-African, huge Laravel community, best for cross-border (future consideration)
+- PayUnit — free APIs, Cameroon-developed, less established
+- Moneroo — multi-provider aggregation, CEMAC-wide
+- WaZaPAY — only one with crypto but poorly documented
+
+### Current Property Data — ANONYMIZED (confirmed)
+- Onboarding data contributes to aggregate stats only
+- No linked review visible to landlords/agents
+- Protects users searching discreetly while still renting
+
+### Social Auth Providers (confirmed)
+- **Google, Facebook, Apple**
+- Email captured for billing, notifications, communication
+- Phone OTP still TBD as additional option
+
+### "Moving Out" Listing Prompt (confirmed)
+- When user finds new housing and updates their address, prompt: "Is your old place becoming available?"
+- User confirms → old property auto-listed as available (no agent needed)
+- Creates organic supply pipeline from user turnover
+
+### Map Access & Pricing Tiers (confirmed — prices tentative, DB-driven)
+Prices stored as **database records** — adjustable without code changes, supports A/B testing.
+
+| Tier | Tentative Price | Access |
+|------|----------------|--------|
+| Free | 0 FCFA | Basic map — property pins (location + price) |
+| Explorer | ~2,000-3,000 FCFA/month | Heatmaps, neighborhood scores, ratings overlay, "find me a neighborhood" tool |
+| Premium | ~5,000-8,000 FCFA/month | AI recommendations, rent trends, commute overlays, priority alerts, detailed reports |
+
+**Pricing rationale:** estimates based on Douala rent ranges (30k-150k FCFA), comparable digital services in region, and affordability. Not validated — to be refined by user behavior post-launch.
+
+**Billing model:** system designed to support multiple models simultaneously:
+- Subscriptions (monthly/annual)
+- Pay-per-use (unlock single reports/views via balance account)
+- Credit packs (buy N detailed views for X FCFA)
+- Escrow commission (automatic on every transaction — churn-proof)
+
+### Move-Out Exit Review System (proposed, awaiting confirmation)
+
+**Capture:** Structured exit form when user marks "moved out":
+- Primary reason (dropdown: water, electricity, maintenance, landlord, neighborhood, rent increase, personal, etc.)
+- Would you recommend? (Yes / No / With reservations)
+- Free text: "What should the next tenant know?"
+- Did conditions worsen during stay? (Yes/No + when)
+
+**Verify:** Multi-layer approach:
+- Cross-reference against user's own periodic reviews (inconsistency detection)
+- Cross-reference against other residents' reviews of same building
+- Seasonal pattern matching (AI agent)
+- Community corroboration: nudge current residents to confirm/deny claims (anonymized)
+- Confidence scoring: 1 source = "Reported", 2-3 = "Multiple reports", 4+ = "Confirmed"
+- AI detects suspicious patterns (contradictions, copy-paste, fresh accounts)
+
+**Warn:** Surface insights to renters:
+- Condition badges on listings ("Water: Intermittent — 4 residents report")
+- Trend arrows (improving/worsening over time)
+- Exit review summaries
+- Map color-coding (green/yellow/red)
+- Proactive alerts when saving flagged properties
+
+**Monetize:** Integrated into tier system:
+- Free: see that badges exist but **blurred/locked** (creates upgrade pull)
+- Explorer: full condition badges + exit review summaries
+- Premium: trend data + individual exit reviews + heatmaps + proactive alerts
+- Landlord revenue: paid public responses to reviews + "verified improvement" badge after fixing issues
+
+### Revenue Resilience — "Solve and Leave" Churn (parked for later)
+Housing search is temporary — users find a home and leave. Strategies identified:
+1. Pay-per-use alongside subscriptions
+2. Escrow commission (churn-proof)
+3. Post-move-in value (resident features: neighborhood alerts, landlord comms, community)
+4. Annual billing discount
+5. Referral credits
+6. Agent-side revenue (agents are permanent users)
+7. Data/insights as product (neighborhood reports for businesses, investors, planners)
+
+Decision: design system to support multiple billing models from day one. Exact strategy by user behavior.
+
+## 2026-04-03 — Open Questions Resolved
+
+### Phone OTP — DEFERRED to post-revenue (confirmed)
+- Social auth (Google, Facebook, Apple) covers the target audience — every smartphone user has at least one account
+- Facebook penetration in Cameroon is very high (2025 presidential election traffic as evidence)
+- SMS costs from day zero with no revenue is not justified
+- Will be added as convenience/fallback once platform generates stable income
+
+### Visit Fee Escrow Flow — SILENCE = CONSENT model (confirmed)
+Inspired by Alibaba/Alipay escrow:
+
+| Scenario | Renter | Agent | Outcome |
+|----------|--------|-------|---------|
+| Happy path | "Visit done" | "Visit done" | Fee released immediately |
+| Silence rule | *No response* | "Visit done" | Fee released after deadline |
+| Renter disputes | "No visit" | "Visit done" | Dispute opened |
+| Agent no-show | "No visit" | *No response* | Fee refunded |
+| Both silent | *No response* | *No response* | Fee refunded |
+
+- **Deadline duration**: DB-configurable value, adjustable as platform learns behavior
+- **Dispute evidence**: GPS proximity logs + platform chat history + trust scores + pattern analysis
+- **No photo/video proof**: deepfake risk makes media verification unreliable — eliminated entirely
+- **Repeat offenders**: trust score degradation → loss of escrow protection
+
+### Platform Strategy — PWA FIRST (confirmed)
+- Web app (PWA) built in Nuxt as the launch platform
+- Mobile app deferred to post-revenue phase
+- Avoids Play Store (15%) and App Store (30%) fees on payment processing
+- Single codebase to maintain and scale
+- GPS via Browser Geolocation API on smartphones (~5-30m accuracy) — sufficient combined with other evidence
+- Architecture designed for future mobile wrapper (Capacitor/React Native)
+
+### Chat System — LARAVEL REVERB (confirmed)
+Laravel's built-in WebSocket server. Native integration, no third-party costs, self-hosted.
+
+**Required features at launch:**
+- Text messaging with rich formatting
+- Edit sent messages
+- Delete for everyone ("This message was deleted")
+- Voice notes
+- Image/file sharing
+- Read receipts
+- Typing indicators
+
+**Deleted messages policy:**
+- "Deleted" = hidden from UI, retained server-side for fraud investigation
+- Accessible only by platform moderators during dispute resolution
+- Transparent in Terms of Service
+- NOT monetized (selling deleted messages would destroy trust, push users to WhatsApp)
+
+**Strategic purpose:** Keep all agent-renter communication on-platform to maintain escrow control, preserve dispute evidence, track agent responsiveness, prevent off-platform arrangements.
+
+### Exit Review System — CONFIRMED (Capture → Verify → Warn → Monetize)
+
+**Capture** — structured exit form when user marks "moved out":
+- Primary reason (dropdown: water, electricity, maintenance, landlord, neighborhood, rent increase, personal, etc.)
+- Would you recommend? (Yes / No / With reservations)
+- Free text: "What should the next tenant know?"
+- Did conditions worsen during stay? (Yes/No + when)
+
+**Verify** — multi-layer:
+- Cross-reference user's own periodic reviews (inconsistency detection)
+- Cross-reference other residents' reviews of same building
+- Seasonal pattern matching (AI)
+- Community corroboration: nudge current residents to confirm/deny (anonymized)
+- Confidence scoring: 1 source = "Reported", 2-3 = "Multiple reports", 4+ = "Confirmed"
+- AI suspicious pattern detection (contradictions, copy-paste, fresh accounts)
+
+**Warn** — surface to renters:
+- Condition badges ("Water: Intermittent — 4 residents report")
+- Trend arrows (improving/worsening)
+- Exit review summaries
+- Map color-coding (green/yellow/red)
+- Proactive alerts on flagged saved properties
+
+**Monetize** — integrated into tiers:
+- Free: badges visible but blurred/locked
+- Explorer: full badges + exit review summaries
+- Premium: trends + individual reviews + heatmaps + proactive alerts
+- Landlord: paid public responses + "verified improvement" badge
+
+### Landlord Role — DEFERRED to Phase 2 (confirmed)
+- Launch with 3 user types: **Renter, Agent, Admin**
+- Landlords interact indirectly through agents (mirrors real-world dynamic)
+- Phase 2: users can claim a property as their own
+- Verification: property tax receipt, land title, or corroboration from 2+ residents
+- Multiple co-landlords per property supported (family-owned buildings common)
+- Claimed property gets "Landlord active" badge
+- Landlord features: respond to reviews, "verified improvement" updates, tenant satisfaction dashboard
+
+### AI Review Agent — CONFIRMED, dynamic triggers (confirmed)
+No rigid schedules. AI monitors signals and prompts contextually:
+- Time-based: first review ~1 month after move-in, then adaptive
+- Event-based: seasonal triggers (rainy season → flood reviews, dry season → water reliability)
+- Activity-based: user starts searching → "What changed?" (captures why people leave)
+- Data gaps: property missing specific rating → nudge its residents
+- Contradiction: agent claims vs resident reviews mismatch → re-confirm
+- Community: new review on user's building → "Do you agree?"
+
+**Irregular user strategy (3-touchpoint model):**
+1. **Onboarding capture** — current property data on signup (guaranteed moment)
+2. **Search-triggered capture** — "Quick update on your place?" when they return to search (high-intent moment)
+3. **Move-out capture** — exit review form (guaranteed moment)
+4. **Passive data** — search behavior, filters, neighborhoods viewed = data without active input
+5. **Micro-prompts** — single-question prompts ("Is water still reliable? 👍/👎") during brief visits
+
+### Pricing Strategy — CURRENT PLAN MAINTAINED, SCALABLE (confirmed)
+- Current tier structure (Free / Explorer / Premium) and billing models (subscriptions, pay-per-use, credit packs, escrow commission) are approved as the starting point
+- All pricing values stored as DB records — configurable without code changes
+- System designed to support multiple billing models simultaneously
+- **Strategy will evolve** with ongoing planning and post-launch user behavior data
+- Architecture must ensure pricing/billing is modular and extensible — no hardcoded assumptions
+
+### Security Principles (established)
+- No photo/video as proof (deepfake vulnerability)
+- GPS as supporting evidence, not sole proof
+- Server-side immutable audit log for all chat messages
+- Trust scores gate access to escrow features
+- Pattern detection for repeat dispute abuse
+- Always evaluate security implications of every feature
+
+### Escrow Deadline — 48 HOURS initial value (confirmed)
+- Renter has 48h after scheduled visit time to dispute
+- If no dispute within 48h → payment auto-releases to agent (silence = consent)
+- Value stored in DB, adjustable based on platform learnings
+- Notifications: renter receives reminder at 24h and 6h before deadline
+
+### Dispute Resolution — AI TRIAGE + ADMIN ESCALATION (confirmed)
+**AI auto-resolve (clear-cut cases):**
+- Auto-refund renter: agent has multiple prior disputes + no GPS proximity + no chat activity around visit time
+- Auto-release to agent: GPS confirms both near property + chat shows scheduling + renter has refund-gaming history
+
+**Escalate to admin (ambiguous cases):**
+- Mixed evidence, first dispute for both parties, or edge cases
+- Admin reviews: GPS logs, chat history, trust scores, dispute patterns
+- Admin makes final judgment
+
+**Appeal process:** losing party can appeal once. Re-reviewed by a different admin.
+
+### Agent Subscription Tiers (confirmed — tentative prices, DB-driven, scalable)
+
+| Tier | Price | Features |
+|------|-------|----------|
+| **Free** | 0 FCFA | Verified profile, up to 5 active listings, basic messaging, accept visit bookings |
+| **Pro** | ~5,000 FCFA/mo | Unlimited listings, lead management tools, response time badge, listing analytics, zone coverage declaration |
+| **Premium** | ~10,000 FCFA/mo | Everything in Pro + featured/promoted listings, priority in search results, client CRM dashboard, monthly performance report |
+
+- Prices tentative — will evolve based on traction post-launch
+- All tier features and prices stored as DB records (configurable without code changes)
+- Designed to be scalable — tiers, features, and pricing can be adjusted at any time
+
+## 2026-04-03 — MVP Scope (confirmed)
+
+### MVP (v1 Launch) — "Trust the Search"
+Core value: more trustworthy than Facebook groups, with escrow protection.
+
+**Auth & Onboarding:**
+- Social auth (Google, Facebook, Apple)
+- Progressive identity verification (social → phone verified → ID verified)
+- Renter onboarding: current property data collection (required + optional fields)
+
+**Listings & Search:**
+- Agent profiles (verified badge, portfolio)
+- Property listings: create, browse, search with filters (location, price, rooms, type)
+- Listing status lifecycle (draft → active → rented)
+- Media uploads (photos for listings)
+- Saved listings & search alerts
+
+**Map:**
+- Basic Leaflet + OSM map with property pins (location + price)
+- Geocoding (Nominatim, Google fallback)
+
+**Trust & Escrow:**
+- Balance account (load via CinetPay: Mobile Money, cards)
+- Visit booking with escrow (silence = consent, 48h deadline)
+- Dispute flow (AI triage + admin)
+- Agent ratings & reviews (post-visit)
+- Report system (flag scam listings → admin review)
+- Trust scores (basic — from reviews + dispute history)
+
+**Chat:**
+- Laravel Reverb real-time messaging
+- Full features (edit, delete, voice notes, files, read receipts, typing indicators)
+
+**Admin:**
+- Admin dashboard (manage users, listings, disputes, reports)
+
+### Phase 2 — "Know Your Neighborhood"
+Once there's enough users and data:
+- Exit review system (Capture → Verify → Warn → Monetize)
+- AI review agent (dynamic triggers, micro-prompts)
+- Heatmaps & neighborhood scores
+- "Find me a neighborhood" tool
+- Agent subscription tiers (Pro/Premium)
+- Renter tiers (Explorer/Premium)
+- Landlord role (claim property, respond to reviews)
+- Periodic resident reviews
+
+### Phase 3 — "Intelligence Layer"
+Revenue and data dependent:
+- AI recommendations & rent trend analysis
+- Commute overlays
+- Phone OTP auth
+- Mobile app (Capacitor/React Native)
+- Data/insights as product
+- Credit packs & advanced billing
+- "Moving out" auto-listing prompt
+
+## 2026-04-03 — Onboarding Flows
+
+### Renter Onboarding Flow (in progress)
+
+**Step 1 — Landing & Auth**
+- User arrives at platform
+- Signs up with Google, Facebook, or Apple (one-tap)
+- Account created → social login level
+
+**Step 2 — "Tell Us About Your Situation" (situation-based branching, confirmed)**
+First question: *What describes you best?*
+- "I'm currently renting" → collect current property data (city, neighborhood, type, rent, optional extras)
+- "I'm looking for my first rental" → skip property data, go to search preferences
+- "I've rented before but not currently" → optionally collect data on last rental (neighborhood, likes/dislikes — feeds recommendations)
+- "I'm searching for someone else" → who for? (child, family, other) — tailors search results
+
+Note: not every user is currently renting. First-time renters, returning renters, homeowners searching for others, etc. are all valid user types.
+
+**Step 3 — Search Preferences**
+- What are you looking for? (type, budget range, preferred neighborhoods)
+- When do you need to move? (urgently / 1-3 months / just browsing)
+- Seeds saved search and enables alerts from day one
+
+**Step 4 — Into the Platform**
+- Dropped into search/map view with results matching preferences
+- Phone verification prompted when user tries to: contact an agent, book a visit
+- ID verification prompted when user tries to: leave a review, access map insights
+
+### Identity Verification — HYBRID approach (confirmed)
+
+**MVP: Manual admin review**
+- User uploads photo of CNI (national ID) or passport
+- User takes a live selfie (camera capture, not gallery upload — liveness check)
+- Admin compares document photo to selfie, checks document legitimacy
+- Sufficient at MVP scale
+
+**Post-MVP: Automated KYC API**
+- When volume makes manual review a bottleneck, integrate third-party KYC service (Smile ID, Veriff, Onfido, or Jumio)
+- Upload flow built from day one to be pluggable — swap manual review for API without changing user-facing flow
+- Typical cost: $0.50-2 per verification
+
+**Security requirements (MUST be enforced in technical architecture):**
+- Document photos stored encrypted at rest (sensitive personal data)
+- Selfie must be live camera capture, not gallery upload (prevents using someone else's photo)
+- CNI/passport numbers must be unique in the system (prevents one document → multiple accounts)
+- Failed verifications have a cooldown before retry (prevents brute-force with different documents)
+- Verification data access restricted to admin role only
+- Audit log for all verification actions (who reviewed, when, outcome)
+
+### Renter Step 2 — SOFT GATE (confirmed)
+- User can skip situation/property data on signup
+- Prompted again after first search: "Help the community by sharing your situation"
+- Balances low-friction onboarding with data collection
+
+### Agent Onboarding Flow (confirmed)
+
+**Step 1 — Auth**
+- Same social auth (Google, Facebook, Apple)
+- Selects role "I'm an agent" during signup
+
+**Step 2 — Profile Setup**
+- Full name, phone number
+- Profile photo
+- Agency name (if applicable) or independent
+- Zone coverage: which neighborhoods they operate in (multi-select from location hierarchy)
+- Years of experience (optional)
+
+**Step 3 — Identity Verification**
+- Same hybrid system as renters: CNI/passport upload + live selfie
+- Admin review at MVP, automated KYC API post-MVP
+- Agent can use platform while verification is pending (with restrictions — see below)
+
+**Step 4 — First Listing**
+- Guided flow to create first property listing
+- Property details, photos, pricing, location (pin on map)
+
+**Step 5 — Into the Platform**
+- Agent dashboard: active listings, incoming visit requests, messages, reviews
+
+### Unverified Agent Listing Policy — LIVE BUT LIMITED (confirmed)
+
+Unverified agents can create listings immediately, but with restrictions:
+- Listings **rank lower** in search results (verified agents get priority)
+- **No escrow-protected visits** — renters cannot pay visit fees to unverified agents through the platform
+- Persistent prompt to verify: "Verify your identity to unlock full visibility and escrow-protected visits"
+
+**Why this works:**
+- No onboarding friction — agents can sign up and list immediately
+- Legitimate agents verify within hours to unlock full features
+- Scammers can't monetize — no escrow access means no way to extract money through the platform
+- Self-selecting — the system design filters out bad actors automatically, no policing needed
+- Scales without admin bottleneck (unlike per-listing approval)
+
+## 2026-04-03 — Notification Strategy (confirmed)
+
+### Channels (PWA launch)
+- **In-app** — always available, works in any browser
+- **Email** — important events, works when user is offline
+- **Browser push** — PWA push permission (reliable on Android, limited on iOS Safari)
+
+### Notification Matrix
+
+**Critical (in-app + email + push):**
+| Event | Recipient | Notes |
+|-------|-----------|-------|
+| Visit booked (new) | Agent | Someone wants to visit your property |
+| Visit confirmed by both parties | Renter + Agent | Fee released |
+| Dispute opened | Renter + Agent | Action required |
+| Dispute resolved | Renter + Agent | Outcome + fee disposition |
+| Escrow deadline approaching (6h left) | Renter | "Dispute now or payment releases" |
+| Account verification approved/rejected | User | Access unlocked or retry needed |
+| Account suspended/warned | User | Trust violation |
+
+**Important (in-app + email):**
+| Event | Recipient | Notes |
+|-------|-----------|-------|
+| New message in chat | Recipient | Only if not currently in chat |
+| New review received | Agent | Someone rated you |
+| Listing reported | Agent | Your listing was flagged |
+| Saved search alert | Renter | New listing matches criteria |
+| Visit reminder (24h before) | Renter + Agent | Upcoming visit |
+
+**Informational (in-app only):**
+| Event | Recipient | Notes |
+|-------|-----------|-------|
+| Balance loaded successfully | User | Payment confirmed |
+| Listing view stats (weekly) | Agent | "Your listings got X views this week" |
+| Soft gate prompt | Renter | "Share your situation to help the community" |
+| Micro-review prompt | Resident | "Is water still reliable? 👍/👎" |
+| Profile completion reminder | User | "Add a photo to build trust" |
+
+### Key Principles
+- Users can configure notification preferences (opt out of non-critical channels)
+- Email frequency capped — max 3-4/day, batch low-priority into digest
+- Push permission prompted at meaningful moments (e.g. after booking a visit), not on first page load
+
+### Notification History & Page
+- **Every notification sent must be recorded** in the database (type, channel, recipient, timestamp, read/unread status, payload)
+- All in-app notifications displayed in a **dedicated notification page** accessible from the main UI
+- Notification page structure and UX to be designed during technical architecture phase
+
+### Scalability Requirement
+- Notification matrix must be **DB-driven and configurable** — event types, channels, and priority mappings stored as database records, not hardcoded
+- Adding new notification types, changing channels, or adjusting priority should require no code changes on client or server
+- Client app reads notification configuration from API — new notification types appear automatically
+- This allows post-launch evolution (new events, new channels like SMS when Phone OTP is added, etc.) without breaking existing functionality
+
+## 2026-04-03 — Technical Architecture Session
+
+### What happened
+- Explored entire codebase: 9 models, 13 migrations, no controllers/routes/services yet
+- Designed complete technical architecture for MVP — schema, API, module boundaries, file storage, packages, implementation sequence
+- Architecture written to strategy.md (confirmed) and session plan file
+
+### Key decisions made
+1. **Roles: Model + pivot table** — `roles` table + `role_user` many-to-many, not enum column, not Spatie. Seeded with renter/agent/admin. Allows multi-role users in future.
+2. **Strings over enums (global convention)** — all existing and new enum() columns replaced with string() columns. PHP Enums handle validation + labels. Avoids PostgreSQL enum migration pain.
+3. **Existing migrations need refactoring** — enum→string for profiles (active_name, status), locations (type), market_activities (type, status), media (type)
+4. **Existing schema gaps** — locations missing `name` column, media missing mime_type/size/alt_text, profiles need agent fields (agency_name, zone_coverage, bio, etc.)
+
+### Schema domains designed (all in strategy.md)
+- Roles & social auth (users alterations + roles + role_user)
+- Identity verification (verifications + audit logs)
+- Onboarding (renter_situations + search_preferences)
+- Saved listings & alerts
+- Wallet & payments (wallets + wallet_transactions + payment_transactions)
+- Visits & escrow (visits with state machine)
+- Disputes & reports
+- Reviews & trust scores
+- Chat via Reverb (conversations + participants + messages)
+- Notifications (DB-driven: notification_types + preferences + Laravel notifications extended)
+- Subscriptions (DB-driven: plans + features + pivot + user_subscriptions)
+- Platform config (platform_settings key-value)
+
+### Architecture highlights
+- API versioned under `/api/v1/`, ~80 endpoints across 17 domain groups
+- Module structure: thin Controllers → Services (business logic) → Jobs (async) → Events/Listeners (side effects)
+- Generic `DrimNotification` reads DB config — new notification = insert row, no code
+- `FeatureGateService` checks subscription features via plan → pivot → value
+- File storage: public disk for listings/avatars, encrypted local for verification docs, signed URLs for chat media
+- New packages: socialite, reverb, socialiteproviders/apple, intervention/image
+- 13-phase implementation sequence with dependency ordering
+
+### Discussion status
+- Architecture was proposed but **not yet fully discussed with user** — session ended before deep review
+- User confirmed the roles + enum→string decisions specifically
+- Full API endpoint list, escrow state machine, trust formula, notification system, etc. need user review in next session
+
+## 2026-04-04 — Architecture Review Session (top-to-bottom walkthrough)
+
+### What happened
+- Walked through the entire technical architecture top to bottom with the user
+- Reviewed every domain schema: verification, onboarding, wallet, visits/escrow, disputes, reports, reviews/trust, chat, notifications, subscriptions, platform config
+- User raised important concerns and all were resolved
+
+### New decisions confirmed
+1. **SoftDeletes broadly applied** — all tables except append-only system tables (audit logs, wallet_transactions, payment_transactions, platform_settings, notifications, pure pivots)
+2. **`restrictOnDelete()` as default FK strategy** — prevents accidental hard-delete cascading. App-layer handles soft-delete cascading via Eloquent `deleting` events. `nullOnDelete()` only for audit/log FKs (`performed_by`, `reviewed_by`, `resolved_by`, `deleted_by`, `sender_id`). `cascadeOnDelete()` only on pure pivots without SoftDeletes (`amenity_property`, `plan_feature`).
+3. **FK on every `_id` column** — no exceptions. User caught missing FKs on `renter_situations.user_id`, `search_preferences.user_id`, and others. All fixed.
+4. **`verification_audit_logs.admin_id` renamed to `performed_by`** — clearer naming, FK → users with `nullOnDelete()`. Allows future system/AI actions to be logged too.
+5. **Wallet created on user registration** — no lazy creation, simplifies code.
+6. **Nullable `sender_id` on messages** — for system-generated chat messages (type = `system`). No dedicated system user.
+7. **Performance optimization** — composite indexes on all high-traffic query patterns, cursor pagination for chat, eager loading in API resources, `select()` on heavy queries.
+8. **`plan_feature` pivot `value` column explained and confirmed** — stores the feature's value per plan (e.g., `"5"`, `"true"`, `"unlimited"`), interpreted via `value_type` on the feature.
+
+### User concerns raised and resolved
+- **Why no FK on some tables?** → Oversight, all fixed. Rule: every `_id` column must have FK constraint.
+- **What is `admin_id` in audit logs?** → Renamed to `performed_by` with FK → users (`nullOnDelete`).
+- **SoftDeletes + cascadeOnDelete conflict** → Explained that `cascadeOnDelete` bypasses SoftDeletes at DB level. Switched to `restrictOnDelete` as default to prevent data loss.
+- **What is `value` on `plan_feature` pivot?** → Explained: holds the plan-specific value for each feature (e.g., max listings = 5 for Free, unlimited for Pro).
+
+### strategy.md updated
+Full architecture now includes all confirmed conventions (SoftDeletes map, FK strategy, indexes, app-layer cascade) and every table has explicit FK types and SoftDeletes annotations.
+
+## Still Open
+- Begin implementation — architecture is reviewed and approved
+- Start with Phase 1: Auth + Roles + Social Login

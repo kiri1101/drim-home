@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Models;
+
+use App\Enums\MediaType;
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+
+/**
+ * @property int $id
+ * @property string $mediable_type
+ * @property int $mediable_id
+ * @property MediaType $type
+ * @property string $url
+ * @property string|null $mime_type
+ * @property int|null $size
+ * @property string|null $alt_text
+ * @property bool $is_primary
+ * @property int $order
+ * @property \Illuminate\Support\Carbon|null $created_at
+ * @property \Illuminate\Support\Carbon|null $updated_at
+ */
+#[
+    Fillable([
+        'mediable_type',
+        'mediable_id',
+        'type',
+        'url',
+        'mime_type',
+        'size',
+        'alt_text',
+        'is_primary',
+        'order',
+    ])
+]
+class Media extends Model
+{
+    /**
+     * Get the attributes that should be cast.
+     *
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'type' => MediaType::class,
+            'is_primary' => 'boolean',
+        ];
+    }
+}

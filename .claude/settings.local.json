@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "allow": [
+      "mcp__laravel-boost__search-docs",
+      "WebSearch",
+      "Bash(php artisan:*)",
+      "Bash(php -l database/migrations/2026_04_04_015827_alter_media_type_enum_to_string.php)",
+      "Bash(php -l database/migrations/2026_04_04_015846_add_missing_columns_to_locations.php)",
+      "Bash(php -l database/migrations/2026_04_04_015847_add_missing_columns_to_media.php)",
+      "Bash(php -l database/migrations/2026_04_04_015847_add_missing_columns_to_profiles.php)",
+      "Bash(php -l database/migrations/2026_04_04_015848_add_social_auth_columns_to_users.php)",
+      "Bash(php -l app/Models/Role.php)",
+      "Bash(php -l app/Models/Wallet.php)",
+      "Bash(php -l app/Models/User.php)",
+      "Bash(php -l app/Models/Location.php)",
+      "Bash(php -l app/Models/Media.php)",
+      "Bash(composer show:*)",
+      "Bash(php vendor/bin/pest --version)",
+      "Bash(vendor/bin/pint --dirty --format agent)",
+      "Bash(mv tests/Unit/Models/RoleTest.php tests/Feature/Models/RoleTest.php)",
+      "Bash(mv tests/Unit/Models/UserTest.php tests/Feature/Models/UserTest.php)",
+      "Bash(mv tests/Unit/Models/WalletTest.php tests/Feature/Models/WalletTest.php)",
+      "Bash(mv tests/Unit/Models/UserRoleRelationshipTest.php tests/Feature/Models/UserRoleRelationshipTest.php)",
+      "Bash(mv tests/Unit/Factories/UserFactoryTest.php tests/Feature/Factories/UserFactoryTest.php)",
+      "Bash(php -m)",
+      "Bash(git branch:*)",
+      "Bash(git add:*)"
+    ]
+  },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "laravel-boost"
+  ]
+}

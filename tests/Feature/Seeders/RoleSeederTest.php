@@ -1,0 +1,53 @@
+<?php
+
+declare(strict_types=1);
+
+use App\Models\Role;
+use Database\Seeders\RoleSeeder;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+
+uses(RefreshDatabase::class);
+
+describe('RoleSeeder', function () {
+    it('seeds the three default roles', function () {
+        $this->seed(RoleSeeder::class);
+
+        expect(Role::count())->toBe(3);
+        expect(Role::pluck('name')->sort()->values()->all())
+            ->toBe(['admin', 'agent', 'renter']);
+    });
+
+    it('uses updateOrCreate so running twice does not duplicate', function () {
+        $this->seed(RoleSeeder::class);
+        $this->seed(RoleSeeder::class);
+
+        expect(Role::count())->toBe(3);
+    });
+
+    it('seeds the renter role with correct label and description', function () {
+        $this->seed(RoleSeeder::class);
+
+        $role = Role::where('name', 'renter')->first();
+
+        expect($role->label)->toBe('Renter')
+            ->and($role->description)->toBe('A user looking for properties to rent.');
+    });
+
+    it('seeds the agent role with correct label and description', function () {
+        $this->seed(RoleSeeder::class);
+
+        $role = Role::where('name', 'agent')->first();
+
+        expect($role->label)->toBe('Agent')
+            ->and($role->description)->toBe('A property agent who lists and manages properties.');
+    });
+
+    it('seeds the admin role with correct label and description', function () {
+        $this->seed(RoleSeeder::class);
+
+        $role = Role::where('name', 'admin')->first();
+
+        expect($role->label)->toBe('Admin')
+            ->and($role->description)->toBe('Platform administrator with full access.');
+    });
+});
