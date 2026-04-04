@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
+use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
+use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -31,6 +33,16 @@ Route::prefix('v1')->group(function () {
         Route::prefix('auth')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
             Route::get('/me', [AuthController::class, 'me']);
+        });
+
+        // Onboarding
+        Route::prefix('onboarding')->group(function () {
+            Route::get('/situation', [RenterSituationController::class, 'show']);
+            Route::post('/situation', [RenterSituationController::class, 'store']);
+            Route::put('/situation', [RenterSituationController::class, 'update']);
+            Route::post('/situation/complete', [RenterSituationController::class, 'complete']);
+
+            Route::apiResource('search-preferences', SearchPreferenceController::class);
         });
     });
 
