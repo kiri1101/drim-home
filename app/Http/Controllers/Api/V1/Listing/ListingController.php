@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Controllers\Api\V1\Listing;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Listing\MapListingRequest;
 use App\Http\Requests\Listing\SearchListingRequest;
 use App\Http\Requests\Listing\StoreMarketActivityRequest;
 use App\Http\Requests\Listing\UpdateMarketActivityRequest;
@@ -19,6 +20,16 @@ class ListingController extends Controller
     public function __construct(
         private ListingService $listingService,
     ) {}
+
+    /**
+     * Lightweight pin data for map rendering (public).
+     */
+    public function map(MapListingRequest $request): JsonResponse
+    {
+        $result = $this->listingService->mapPins($request->validated());
+
+        return response()->json($result);
+    }
 
     /**
      * Browse active listings (public).

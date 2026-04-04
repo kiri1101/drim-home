@@ -6,6 +6,7 @@ namespace App\Services\Listing;
 
 use App\Enums\MarketActivityStatus;
 use App\Models\MarketActivity;
+use App\Models\Property;
 use App\Models\SavedListing;
 use App\Models\User;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -124,6 +125,123 @@ class ListingService
         $perPage = $filters['per_page'] ?? 15;
 
         return $query->paginate($perPage);
+    }
+
+    /**
+     * Fetch lightweight pin data for the map viewport.
+     *
+     * @param  array<string, mixed>  $filters
+     * @return array{data: array<int, array<string, mixed>>, meta: array{total: int, bounds_limited: bool}}
+     */
+    public function mapPins(array $filters): array
+    {
+        $pinCap = 500;
+
+        $query = MarketActivity::query()
+            ->where('market_activities.status', MarketActivityStatus::ACTIVE)
+            ->join('properties', 'market_activities.property_id', '=', 'properties.id')
+            ->join('locations', 'properties.location_id', '=', 'locations.id')
+            ->join('property_types', 'properties.property_type_id', '=', 'property_types.id')
+            ->leftJoin('media', function ($join) {
+                $join->on('media.mediable_id', '=', 'properties.id')
+                    ->where('media.mediable_type', '=', Property::class)
+                    ->where('media.is_primary', '=', true);
+            })
+            ->select([
+                'market_activities.id',
+                'locations.lat',
+                'locations.long as lng',
+                'market_activities.price',
+                'market_activities.currency',
+                'market_activities.type',
+                'properties.title',
+                'properties.bedrooms',
+                'properties.is_furnished',
+                'property_types.name as property_type',
+                'media.url as primary_image_url',
+            ]);
+
+        if (isset($filters['bounds'])) {
+            $bounds = explode(',', $filters['bounds']);
+            if (count($bounds) === 4) {
+                [$swLat, $swLng, $neLat, $neLng] = $bounds;
+                $query->whereBetween('locations.lat', [(float) $swLat, (float) $neLat])
+                    ->whereBetween('locations.long', [(float) $swLng, (float) $neLng]);
+            }
+        }
+
+        if (isset($filters['type'])) {
+            $query->where('market_activities.type', $filters['type']);
+        }
+
+        if (isset($filters['min_price'])) {
+            $query->where('market_activities.price', '>=', $filters['min_price']);
+        }
+
+        if (isset($filters['max_price'])) {
+            $query->where('market_activities.price', '<=', $filters['max_price']);
+        }
+
+        if (isset($filters['property_type_id'])) {
+            $query->where('properties.property_type_id', $filters['property_type_id']);
+        }
+
+        if (isset($filters['min_bedrooms'])) {
+            $query->where('properties.bedrooms', '>=', $filters['min_bedrooms']);
+        }
+
+        if (isset($filters['is_furnished'])) {
+            $query->where('properties.is_furnished', $filters['is_furnished']);
+        }
+
+        if (! empty($filters['amenity_ids'])) {
+            $amenityIds = $filters['amenity_ids'];
+            $query->whereExists(function ($sub) use ($amenityIds) {
+                $sub->selectRaw('1')
+                    ->from('amenity_property')
+                    ->whereColumn('amenity_property.property_id', 'properties.id')
+                    ->whereIn('amenity_property.amenity_id', $amenityIds)
+                    ->groupBy('amenity_property.property_id')
+                    ->havingRaw('COUNT(DISTINCT amenity_property.amenity_id) = ?', [count($amenityIds)]);
+            });
+        }
+
+        $total = $query->count();
+        $boundsLimited = $total > $pinCap;
+
+        $pins = $query->limit($pinCap)->get()->map(function ($pin) {
+            $pin->price_label = $this->abbreviatePrice((float) $pin->price);
+
+            return $pin;
+        });
+
+        return [
+            'data' => $pins->toArray(),
+            'meta' => [
+                'total' => $total,
+                'bounds_limited' => $boundsLimited,
+            ],
+        ];
+    }
+
+    /**
+     * Abbreviate a price for map pin display (e.g. 75000 → "75K", 1200000 → "1.2M").
+     */
+    private function abbreviatePrice(float $price): string
+    {
+        if ($price >= 1_000_000) {
+            $value = $price / 1_000_000;
+
+            return ($value == (int) $value ? (int) $value : number_format($value, 1)).'M';
+        }
+
+        if ($price >= 1_000) {
+            $value = $price / 1_000;
+
+            return ($value == (int) $value ? (int) $value : number_format($value, 1)).'K';
+        }
+
+        return (string) (int) $price;
     }
 
     /**

@@ -38,10 +38,12 @@ Route::prefix('v1')->group(function () {
     // Public reference data
     Route::get('/property-types', [PropertyTypeController::class, 'index']);
     Route::get('/amenities', [AmenityController::class, 'index']);
+    Route::get('/locations/tree', [LocationController::class, 'tree']);
     Route::get('/locations', [LocationController::class, 'index']);
     Route::get('/locations/{location}', [LocationController::class, 'show']);
 
-    // Public listings (browse & search)
+    // Public listings (browse, search & map)
+    Route::get('/listings/map', [ListingController::class, 'map']);
     Route::get('/listings', [ListingController::class, 'index']);
     Route::get('/listings/{listing}', [ListingController::class, 'show']);
 
