@@ -2,6 +2,13 @@
 
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
+use App\Http\Controllers\Api\V1\Listing\AmenityController;
+use App\Http\Controllers\Api\V1\Listing\ListingController;
+use App\Http\Controllers\Api\V1\Listing\LocationController;
+use App\Http\Controllers\Api\V1\Listing\MediaController;
+use App\Http\Controllers\Api\V1\Listing\PropertyController;
+use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
+use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use Illuminate\Http\Request;
@@ -28,6 +35,16 @@ Route::prefix('v1')->group(function () {
         Route::get('/social/{provider}/callback', [SocialAuthController::class, 'callback']);
     });
 
+    // Public reference data
+    Route::get('/property-types', [PropertyTypeController::class, 'index']);
+    Route::get('/amenities', [AmenityController::class, 'index']);
+    Route::get('/locations', [LocationController::class, 'index']);
+    Route::get('/locations/{location}', [LocationController::class, 'show']);
+
+    // Public listings (browse & search)
+    Route::get('/listings', [ListingController::class, 'index']);
+    Route::get('/listings/{listing}', [ListingController::class, 'show']);
+
     // Auth routes (authenticated)
     Route::middleware('auth:sanctum')->group(function () {
         Route::prefix('auth')->group(function () {
@@ -44,6 +61,28 @@ Route::prefix('v1')->group(function () {
 
             Route::apiResource('search-preferences', SearchPreferenceController::class);
         });
+
+        // Agent properties & listings (role: agent)
+        Route::middleware('role:agent')->group(function () {
+            Route::apiResource('properties', PropertyController::class);
+
+            Route::get('/my-listings', [ListingController::class, 'myListings']);
+            Route::post('/listings', [ListingController::class, 'store']);
+            Route::put('/listings/{listing}', [ListingController::class, 'update']);
+            Route::post('/listings/{listing}/publish', [ListingController::class, 'publish']);
+            Route::post('/listings/{listing}/archive', [ListingController::class, 'archive']);
+            Route::delete('/listings/{listing}', [ListingController::class, 'destroy']);
+
+            // Media management
+            Route::post('/properties/{property}/media', [MediaController::class, 'store']);
+            Route::post('/media/{medium}/primary', [MediaController::class, 'setPrimary']);
+            Route::delete('/media/{medium}', [MediaController::class, 'destroy']);
+        });
+
+        // Saved listings (any authenticated user)
+        Route::get('/saved-listings', [SavedListingController::class, 'index']);
+        Route::post('/saved-listings/{listing}', [SavedListingController::class, 'store']);
+        Route::delete('/saved-listings/{listing}', [SavedListingController::class, 'destroy']);
     });
 
 });

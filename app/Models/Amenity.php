@@ -1,29 +1,46 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $amenity_category_id
+ * @property string $name
+ * @property bool $is_active
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
+ */
 #[Fillable(['name', 'amenity_category_id', 'is_active'])]
 class Amenity extends Model
 {
-    use SoftDeletes;
+    use HasFactory, SoftDeletes;
 
-    protected function casts()
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
         ];
     }
 
-    /**
-     * Get all of the properties for the Amenity
-     *
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsToMany
-     */
+    public function category(): BelongsTo
+    {
+        return $this->belongsTo(AmenityCategory::class, 'amenity_category_id');
+    }
+
     public function properties(): BelongsToMany
     {
         return $this->belongsToMany(Property::class);

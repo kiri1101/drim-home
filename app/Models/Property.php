@@ -1,12 +1,35 @@
 <?php
 
+declare(strict_types=1);
+
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
+/**
+ * @property int $id
+ * @property int $owner_id
+ * @property int $location_id
+ * @property int $property_type_id
+ * @property string $title
+ * @property string|null $description
+ * @property int|null $bedrooms
+ * @property int|null $bathrooms
+ * @property int|null $toilets
+ * @property string|null $size
+ * @property bool $is_furnished
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
+ */
 #[
     Fillable([
         'owner_id',
@@ -23,39 +46,45 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ]
 class Property extends Model
 {
-    use SoftDeletes;
+    use HasFactory, SoftDeletes;
 
     /**
-     * Get the owner of the property.
+     * @return array<string, string>
      */
-    public function owner()
+    protected function casts(): array
+    {
+        return [
+            'is_furnished' => 'boolean',
+        ];
+    }
+
+    public function owner(): BelongsTo
     {
         return $this->belongsTo(User::class, 'owner_id');
     }
 
-    /**
-     * Get the type of the property.
-     */
-    public function propertyType()
+    public function propertyType(): BelongsTo
     {
-        return $this->belongsTo(PropertyType::class, 'property_type_id');
+        return $this->belongsTo(PropertyType::class);
     }
 
-    /**
-     * Get the location of the property.
-     */
-    public function location()
+    public function location(): BelongsTo
     {
-        return $this->belongsTo(Location::class, 'location_id');
+        return $this->belongsTo(Location::class);
     }
 
-    /**
-     * Get all of the amenities for the Property
-     *
-     * @return \Illuminate\Database\Eloquent\Relations\BelongsToMany
-     */
     public function amenities(): BelongsToMany
     {
         return $this->belongsToMany(Amenity::class);
+    }
+
+    public function marketActivities(): HasMany
+    {
+        return $this->hasMany(MarketActivity::class);
+    }
+
+    public function media(): MorphMany
+    {
+        return $this->morphMany(Media::class, 'mediable');
     }
 }

@@ -1,0 +1,29 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Http\Controllers\Api\V1\Listing;
+
+use App\Http\Controllers\Controller;
+use App\Http\Resources\V1\AmenityCategoryResource;
+use App\Models\AmenityCategory;
+use Illuminate\Http\JsonResponse;
+
+class AmenityController extends Controller
+{
+    /**
+     * List amenity categories with their amenities.
+     */
+    public function index(): JsonResponse
+    {
+        $categories = AmenityCategory::query()
+            ->where('is_active', true)
+            ->with(['amenities' => fn ($q) => $q->where('is_active', true)->orderBy('name')])
+            ->orderBy('name')
+            ->get();
+
+        return response()->json([
+            'data' => AmenityCategoryResource::collection($categories),
+        ]);
+    }
+}

@@ -7,8 +7,12 @@ namespace App\Models;
 use App\Enums\MarketActivityStatus;
 use App\Enums\MarketActivityType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
@@ -18,10 +22,10 @@ use Illuminate\Database\Eloquent\SoftDeletes;
  * @property string $price
  * @property string $currency
  * @property MarketActivityStatus $status
- * @property \Illuminate\Support\Carbon|null $available_from
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
- * @property \Illuminate\Support\Carbon|null $deleted_at
+ * @property Carbon|null $available_from
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
  */
 #[
     Fillable([
@@ -36,11 +40,9 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 ]
 class MarketActivity extends Model
 {
-    use SoftDeletes;
+    use HasFactory, SoftDeletes;
 
     /**
-     * Get the attributes that should be cast.
-     *
      * @return array<string, string>
      */
     protected function casts(): array
@@ -50,5 +52,20 @@ class MarketActivity extends Model
             'status' => MarketActivityStatus::class,
             'available_from' => 'date',
         ];
+    }
+
+    public function property(): BelongsTo
+    {
+        return $this->belongsTo(Property::class);
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    public function media(): MorphMany
+    {
+        return $this->morphMany(Media::class, 'mediable');
     }
 }

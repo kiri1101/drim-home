@@ -108,6 +108,30 @@ class User extends Authenticatable
     }
 
     /**
+     * Get the properties owned by this user.
+     */
+    public function properties(): HasMany
+    {
+        return $this->hasMany(Property::class, 'owner_id');
+    }
+
+    /**
+     * Get the market activities (listings) created by this user.
+     */
+    public function marketActivities(): HasMany
+    {
+        return $this->hasMany(MarketActivity::class);
+    }
+
+    /**
+     * Get the user's saved listings.
+     */
+    public function savedListings(): HasMany
+    {
+        return $this->hasMany(SavedListing::class);
+    }
+
+    /**
      * Check if the user has the given role.
      */
     public function hasRole(string $role): bool

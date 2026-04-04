@@ -6,7 +6,10 @@ namespace App\Models;
 
 use App\Enums\MediaType;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
+use Illuminate\Support\Carbon;
 
 /**
  * @property int $id
@@ -19,8 +22,8 @@ use Illuminate\Database\Eloquent\Model;
  * @property string|null $alt_text
  * @property bool $is_primary
  * @property int $order
- * @property \Illuminate\Support\Carbon|null $created_at
- * @property \Illuminate\Support\Carbon|null $updated_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
  */
 #[
     Fillable([
@@ -37,9 +40,9 @@ use Illuminate\Database\Eloquent\Model;
 ]
 class Media extends Model
 {
+    use HasFactory;
+
     /**
-     * Get the attributes that should be cast.
-     *
      * @return array<string, string>
      */
     protected function casts(): array
@@ -48,5 +51,10 @@ class Media extends Model
             'type' => MediaType::class,
             'is_primary' => 'boolean',
         ];
+    }
+
+    public function mediable(): MorphTo
+    {
+        return $this->morphTo();
     }
 }

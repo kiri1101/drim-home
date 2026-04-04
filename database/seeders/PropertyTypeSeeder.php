@@ -2,7 +2,6 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 
@@ -14,6 +13,12 @@ class PropertyTypeSeeder extends Seeder
     public function run(): void
     {
         DB::table('property_types')->insert([
+            [
+                'name' => 'Room',
+                'description' => 'A single room within a shared building.',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ],
             [
                 'name' => 'Studio',
                 'description' => 'A small apartment with a single main room.',
