@@ -1,0 +1,204 @@
+# Development Changelog
+
+All changes to the codebase, including internal tooling, tests, configs, and refactors.
+
+---
+
+## [2026-04-05] Phase 6: Visits + Escrow
+
+**Commit:** `e700cd7`
+**Scope:** Visit booking, dual-party confirmation, escrow hold/release/refund, silence-is-consent deadline processing, dispute flow
+
+### Added
+- Enums: `VisitStatus` (pending, scheduled, completed, cancelled, disputed, expired), `EscrowStatus` (pending_payment, paid, confirmed, completed, disputed, expired, cancelled, resolved)
+- Migration: `create_visits_table` — composite indexes on (status, escrow_deadline_at), (renter_id, status), (agent_id, status), (scheduled_at). GPS coordinate columns for both parties.
+- Model: `Visit` with HasUuid, SoftDeletes, factory with 9 states (pending, scheduled, agentConfirmed, renterConfirmed, bothConfirmed, cancelled, disputed, pastDeadline, pastDeadlineAgentConfirmed)
+- Services:
+  - `EscrowService` — hold (debit renter), release (credit agent), refund (credit renter). Wraps WalletService with Visit as morph reference.
+  - `VisitService` — book (validates listing active, not own, no duplicate, holds escrow), cancel (refund), confirm (dual-party with GPS, agent confirms → SCHEDULED, both confirm → immediate release), dispute (renter-only, freezes escrow), listForUser (role/status filters)
+- Command: `escrow:process-deadlines` — scheduled every 15 min, queries visits past deadline with PAID/CONFIRMED escrow, applies silence rules (agent confirmed + renter silent → release; otherwise → refund)
+- Form Requests: `BookVisitRequest`, `ConfirmVisitRequest`, `ListVisitRequest`
+- Resource: `VisitResource`
+- Controller: `VisitController` with 6 endpoints (index, store, show, confirm, cancel, dispute)
+- Routes: `api/v1/visits/*` (authenticated)
+- Tests: 27 new (190 total, 462 assertions)
+
+### Changed
+- `WalletService` — `$reference` parameter broadened from `?PaymentTransaction` to `?Model` for morph polymorphism (Visit as escrow reference)
+- `User` model — Added `visitsAsRenter()` and `visitsAsAgent()` relationships
+- `routes/console.php` — Registered `escrow:process-deadlines` schedule (every 15 min)
+
+---
+
+## [2026-04-05] Security Hardening + Code Quality Fixes
+
+**Commit:** `aa6957b`
+**Scope:** Cross-check audit — 25 security findings + 35 code quality findings resolved
+
+### Security Fixes
+
+#### CRITICAL
+- **Webhook HMAC authentication** — `PaymentWebhookController` now verifies `X-CinetPay-Signature` header using HMAC-SHA256 with `services.cinetpay.secret_key`. Requests without a valid signature get 403.
+- **Hardcoded `notify_url`** — `PaymentService::initializeTopUp()` no longer accepts user-supplied `notify_url`. Always uses `route('api.v1.payments.webhook')`. `return_url` validated against `app.frontend_url` host via new `resolveReturnUrl()` method.
+- **Draft listings blocked publicly** — `ListingController::show()` now returns 404 for any listing where `status !== ACTIVE`.
+
+#### HIGH
+- **Rate limiting** — Auth routes: `throttle:10,1` (10 req/min). Wallet top-up/withdraw: `throttle:5,1`. Webhook: `throttle:30,1`.
+- **IDOR fix on listing creation** — `StoreMarketActivityRequest` now validates that the `property_id` belongs to the authenticated user (`owner_id` check).
+- **$fillable hardening** — Removed dangerous fields from mass-assignment:
+  - `Wallet`: removed `is_frozen`
+  - `MarketActivity`: removed `user_id`
+  - `RenterSituation`: removed `user_id`
+  - `SearchPreference`: removed `user_id`
+  - `SavedListing`: removed `user_id`
+  - `Property`: removed `owner_id`
+  - `Profile`: removed `user_id`
+- **Relationship-based creation** — `ListingService::store()` now uses `$user->marketActivities()->create()` instead of setting `user_id` in data array.
+- **Withdrawal cooldown** — 5-minute minimum interval between withdrawal requests per wallet.
+
+#### MEDIUM
+- **LocationController input validation** — `index()` now validates `type` against `LocationType` enum and `parent_id` as UUID with existence check. Resolves UUID to internal ID.
+- **per_page cap** — All paginated endpoints capped at `min($perPage, 100)`: `ListingController::myListings()`, `PropertyController::index()`, `SavedListingController::index()`, `ListingService::search()`, `WalletService::getTransactions()`.
+- **CORS max_age** — Changed from `0` to `86400` (24h) in `config/cors.php`.
+- **Payment idempotency** — `TopUpRequest` accepts optional `idempotency_key` (max 64 chars). `PaymentService` checks for existing payment with same user+key before creating new one.
+- **Webhook amount verification** — `handleWebhook()` compares gateway-confirmed amount against stored amount. Logs critical + marks payment failed on mismatch.
+- **Sort whitelist** — `ListingService::search()` only allows `created_at`, `price`, `available_from` as `sort_by`. Direction forced to `asc` or `desc`.
+
+#### LOW
+- **Social auth lookup order** — `SocialAuthService` now looks up by `(provider, provider_id)` first, then falls back to email match.
+- **Token expiration** — Sanctum tokens now expire after 30 days (`config/sanctum.php` `expiration` = 43200 minutes).
+- **Token cleanup on login** — `AuthService::login()` revokes all existing tokens before creating a new one.
+- **UUID file paths** — `MediaService::uploadForProperty()` stores files under `properties/{uuid}` instead of `properties/{id}`.
+- **`/api/user` route** — Returns `UserResource` with eager-loaded relations instead of raw model.
+- **EnsureRole message** — No longer leaks required role name in 403 response. Just returns "Forbidden."
+- **MIME validation** — `StoreMediaRequest` adds `mimetypes` rule alongside `mimes` for defense-in-depth.
+
+### Code Quality Fixes
+
+- **N+1 on role checks** — `User::hasRole()` checks `relationLoaded('roles')` before querying DB. `EnsureRole` middleware calls `$user->loadMissing('roles')`.
+- **MediaService::setPrimary()** — No longer lazy-loads polymorphic `mediable` relation. Uses direct query with `mediable_type` and `mediable_id`.
+- **MediaController morph safety** — New `resolveOwnerProperty()` handles both `Property` and `MarketActivity` morph types when checking ownership.
+- **strict_types on 6 enums** — Added `declare(strict_types=1)` to: `LocationType`, `MarketActivityStatus`, `MarketActivityType`, `MediaType`, `ProfileActiveName`, `ProfileStatus`.
+- **Consistent token creation** — `AuthService::register()` now returns `array{user, token}` matching `login()` signature. Controller updated accordingly.
+- **LocationController::tree()** — Uses `Location::query()` (relies on SoftDeletes scope) instead of manual `whereNull('deleted_at')`.
+- **Money precision** — `WalletService::credit()` and `debit()` accept `string|float` instead of just `float`.
+- **Profile model** — Added `HasFactory` trait and created `ProfileFactory` with sensible defaults.
+
+### Migrations
+
+1. `2026_04_05_115221_add_idempotency_key_and_status_index_to_payment_transactions`
+   - Adds `idempotency_key` (varchar 64, nullable) column
+   - Adds unique index on `(user_id, idempotency_key)`
+   - Adds index on `status`
+
+2. `2026_04_05_115705_add_unique_user_id_to_profiles`
+   - Adds unique constraint on `user_id`
+
+### Test Changes
+
+- `ReferenceDataTest` — Updated to use UUID (`$city->uuid`) instead of internal ID for `parent_id` query param.
+- `WalletTest` (models) — Updated fillable assertion to exclude `is_frozen`.
+- `WalletTest` (wallet) — Added `postWebhook()` helper that sets `services.cinetpay.secret_key` config and signs requests with HMAC-SHA256. All 4 webhook tests updated.
+
+### Files Changed: 42 | Tests: 163 passing (402 assertions)
+
+---
+
+## [2026-04-05] Phase 5: Wallet + CinetPay
+
+**Commit:** `07d214c`
+**Scope:** Wallet balance, top-up via CinetPay, withdrawal, webhook processing
+
+### Added
+- Enums: `WalletTransactionType`, `PaymentMethod`, `PaymentStatus`
+- Migrations: `wallet_transactions`, `payment_transactions` (both append-only)
+- Models: `WalletTransaction`, `PaymentTransaction`
+- Services: `WalletService` (credit/debit with `lockForUpdate` + `DB::transaction`), `PaymentService` (CinetPay HTTP client)
+- Form Requests: `TopUpRequest`, `WithdrawalRequest`, `TransactionHistoryRequest`
+- Resources: `WalletResource`, `WalletTransactionResource`, `PaymentTransactionResource`
+- Controllers: `WalletController`, `PaymentWebhookController`
+- Routes: `/wallet/balance`, `/wallet/transactions`, `/wallet/top-up`, `/wallet/withdraw`, `/payments/webhook`
+- Config: `services.cinetpay` (api_key, site_id, secret_key, base_url)
+- Tests: 26 new (163 total, 402 assertions)
+
+---
+
+## [2026-04-04] Pre-Phase 5 Cleanup: UUID + Social Auth Enum + API Resources
+
+**Commit:** `4419245`
+**Scope:** External-facing UUIDs on all models, SocialProvider enum, nested API resources
+
+### Added
+- `HasUuid` trait (`app/Models/Concerns/HasUuid.php`) — auto-generates UUID, overrides route key
+- `SocialProvider` enum (Google, Facebook, Apple)
+- Migration: `add_uuid_to_all_tables` — uuid column on all 15 model tables
+
+### Changed
+- All 15 models updated with `HasUuid` trait
+- All 12 API resources return `uuid` as `id`, nested resource objects replace raw `_id` fields
+- All form requests validate with `exists:table,uuid`, services resolve UUIDs to internal IDs
+- All tests updated to use UUID in URLs and request data
+
+---
+
+## [2026-04-04] Phase 4 Backend: Map Integration
+
+**Commit:** `5b2e2af`
+**Scope:** Map pins endpoint, location tree, CORS config
+
+### Added
+- `GET /listings/map` — lightweight pin data with bounding box filter, 500-pin cap
+- `GET /locations/tree` — recursive location hierarchy with active listing counts
+- `MapListingRequest` with bounds regex validation
+- CORS config published, scoped to Nuxt dev origins
+- Frontend brief at `plan/client/phase-4-map.md`
+- Tests: 15 new (137 total, 325 assertions)
+
+---
+
+## [2026-04-03] Phase 3: Listings, Search, Media
+
+**Commit:** `c83c895`
+**Scope:** Property CRUD, listing browse/filter/search, media upload
+
+### Added
+- Models: `SavedListing`, `SavedSearchAlert` + factories for all listing-related models
+- Services: `PropertyService`, `ListingService`, `MediaService`
+- Controllers: `PropertyController`, `ListingController`, `MediaController`, `SavedListingController`, `LocationController`, `PropertyTypeController`, `AmenityController`
+- Full search/filter: type, price range, location, property type, bedrooms, furnished, amenities, sort, pagination
+- Seeders: `LocationSeeder` (Cameroon > Douala > 13 neighborhoods), `PropertyTypeSeeder` updated
+- Tests: 54 new (122 total, 273 assertions)
+
+### Changed
+- FK strategy: `cascadeOnDelete` -> `restrictOnDelete` on properties, market_activities, locations
+- Added SoftDeletes to locations table
+
+---
+
+## [2026-04-03] Phase 2: Onboarding
+
+**Commit:** `f37c35e`
+**Scope:** Renter situations and search preferences
+
+### Added
+- Models: `RenterSituation`, `SearchPreference`
+- Service: `OnboardingService`
+- Enums: `RenterSituation`, `SearchUrgency`
+- Routes: `/onboarding/situation`, `/onboarding/search-preferences`
+- Tests: 20 new (68 total)
+
+---
+
+## [2026-04-02] Phase 1: Auth + Roles + Social Login
+
+**Commit:** `e41487d`
+**Scope:** User registration, login, logout, social OAuth, role-based access
+
+### Added
+- Models: `User`, `Role`, `Wallet`, `Profile`
+- Services: `AuthService`, `SocialAuthService`
+- Middleware: `EnsureRole`
+- Enums: `UserRole`, `ProfileActiveName`, `ProfileStatus`
+- Routes: `/auth/register`, `/auth/login`, `/auth/logout`, `/auth/me`, `/auth/social/{provider}/*`
+- Seeders: `RoleSeeder` (renter, agent, admin)
+- Tests: 48 passing

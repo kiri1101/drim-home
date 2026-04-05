@@ -1,0 +1,226 @@
+# Production Changelog
+
+Deployment-relevant changes: migrations to run, env vars needed, breaking changes, security patches.
+
+---
+
+## [2026-04-05] Phase 6: Visits + Escrow
+
+**Commit:** `e700cd7`
+
+### Pre-deployment checklist
+
+- [ ] Run migration: `create_visits_table`
+- [ ] Set up cron scheduler (if not already): `* * * * * php artisan schedule:run >> /dev/null 2>&1`
+- [ ] Verify `escrow:process-deadlines` runs every 15 min: `php artisan schedule:list`
+
+### Migrations to run
+
+```bash
+php artisan migrate --force
+```
+
+1. **`create_visits_table`**
+   - Creates `visits` table with composite indexes
+   - GPS coordinate columns for proof-of-presence
+   - No data prerequisites
+
+### New routes
+
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| GET | `/api/v1/visits` | Yes | List user's visits (filter by role/status) |
+| POST | `/api/v1/visits` | Yes | Book a visit on a listing |
+| GET | `/api/v1/visits/{visit}` | Yes | Show visit details |
+| POST | `/api/v1/visits/{visit}/confirm` | Yes | Confirm visit attendance (with optional GPS) |
+| POST | `/api/v1/visits/{visit}/cancel` | Yes | Cancel visit (refunds escrow) |
+| POST | `/api/v1/visits/{visit}/dispute` | Yes | Dispute visit (renter only) |
+
+### Scheduled commands
+
+| Command | Frequency | Purpose |
+|---------|-----------|---------|
+| `escrow:process-deadlines` | Every 15 min | Auto-resolve visits past 48h deadline using silence rules |
+
+### Business rules
+
+- **Visit fee**: default 3,000 XAF, held from renter wallet on booking
+- **Silence-is-consent**: if deadline passes with agent confirmed + renter silent → funds released to agent
+- **All other deadline cases**: funds refunded to renter (both silent, renter confirmed only)
+- **Both parties confirm before deadline**: immediate release to agent
+
+---
+
+## [2026-04-05] Security Hardening + Code Quality Fixes
+
+**Commit:** `aa6957b`
+**Priority:** HIGH — contains critical security patches
+
+### Pre-deployment checklist
+
+- [ ] Run migrations (2 new)
+- [ ] Set `CINETPAY_SECRET_KEY` env var (required — webhook auth will reject all requests without it)
+- [ ] Verify `FRONTEND_URL` env var is set (used for `return_url` validation)
+
+### Migrations to run
+
+```bash
+php artisan migrate --force
+```
+
+1. **`add_idempotency_key_and_status_index_to_payment_transactions`**
+   - Adds `idempotency_key` column (nullable varchar 64)
+   - Adds unique index on `(user_id, idempotency_key)`
+   - Adds index on `status` — improves webhook lookup performance
+
+2. **`add_unique_user_id_to_profiles`**
+   - Adds unique constraint on `user_id` — will fail if duplicate `user_id` rows exist. Verify data integrity before running.
+
+### Breaking changes
+
+- **Webhook endpoint now requires HMAC signature** — All `POST /api/v1/payments/webhook` requests must include `X-CinetPay-Signature` header (HMAC-SHA256 of request body using `CINETPAY_SECRET_KEY`). Unsigned requests return 403.
+- **`/api/user` response format changed** — Now returns `UserResource` wrapper instead of raw model. Clients expecting flat user object need to read from `data` key.
+- **Login revokes all existing tokens** — Users will be logged out of other sessions on next login.
+
+### Security patches
+
+- Webhook authentication (was completely open)
+- Draft/archived listings no longer accessible via public `GET /listings/{uuid}`
+- Rate limiting: auth 10/min, wallet actions 5/min, webhook 30/min
+- IDOR fix: agents can only create listings for their own properties
+- Mass-assignment hardening: `is_frozen`, `user_id`, `owner_id` removed from fillable
+- Withdrawal cooldown: 5-minute minimum between requests
+- Sanctum tokens now expire after 30 days
+- `return_url` validated against frontend domain (no more open redirect)
+- Webhook verifies payment amount matches stored amount
+
+### New env vars
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `CINETPAY_SECRET_KEY` | Yes | `''` | HMAC signature verification for webhooks |
+| `FRONTEND_URL` | Recommended | `http://localhost:3000` | Return URL validation domain |
+
+### Config changes
+
+- `config/cors.php` — `max_age` changed from `0` to `86400`
+- `config/sanctum.php` — `expiration` changed from `null` to `43200` (30 days in minutes)
+
+---
+
+## [2026-04-05] Phase 5: Wallet + CinetPay
+
+**Commit:** `07d214c`
+
+### Pre-deployment checklist
+
+- [ ] Run migrations (2 new: `wallet_transactions`, `payment_transactions`)
+- [ ] Set CinetPay env vars: `CINETPAY_API_KEY`, `CINETPAY_SITE_ID`, `CINETPAY_SECRET_KEY`
+- [ ] Configure CinetPay dashboard webhook URL to `{APP_URL}/api/v1/payments/webhook`
+
+### New env vars
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `CINETPAY_API_KEY` | Yes | `''` | CinetPay API authentication |
+| `CINETPAY_SITE_ID` | Yes | `''` | CinetPay site identifier |
+| `CINETPAY_SECRET_KEY` | Yes | `''` | CinetPay webhook signature key |
+| `CINETPAY_BASE_URL` | No | `https://api-checkout.cinetpay.com/v2` | CinetPay API base URL |
+
+### New routes
+
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| GET | `/api/v1/wallet/balance` | Yes | Get wallet balance |
+| GET | `/api/v1/wallet/transactions` | Yes | Transaction history |
+| POST | `/api/v1/wallet/top-up` | Yes | Initialize CinetPay top-up |
+| POST | `/api/v1/wallet/withdraw` | Yes | Request withdrawal |
+| POST | `/api/v1/payments/webhook` | No* | CinetPay notification |
+
+*Webhook is public but verified by HMAC signature (after security patch).
+
+---
+
+## [2026-04-04] Pre-Phase 5 Cleanup: UUID + API Resources
+
+**Commit:** `4419245`
+
+### Pre-deployment checklist
+
+- [ ] Run migration: `add_uuid_to_all_tables` (adds uuid column to 15 tables)
+
+### Breaking changes
+
+- **All API resources now return `uuid` as `id`** — Internal integer IDs are no longer exposed. All endpoints accept and return UUIDs.
+- **Nested resources** — Related objects are now nested resource objects instead of raw `_id` fields.
+
+---
+
+## [2026-04-04] Phase 4 Backend: Map Integration
+
+**Commit:** `5b2e2af`
+
+### Pre-deployment checklist
+
+- [ ] Set `FRONTEND_URL` env var if not already set
+- [ ] No new migrations
+
+### New routes
+
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| GET | `/api/v1/listings/map` | No | Map pin data with bounding box |
+| GET | `/api/v1/locations/tree` | No | Location hierarchy with counts |
+
+### Config changes
+
+- `config/cors.php` published — allows `localhost:3000`, `localhost:3001`, and `FRONTEND_URL`
+
+---
+
+## [2026-04-03] Phase 3: Listings, Search, Media
+
+**Commit:** `c83c895`
+
+### Pre-deployment checklist
+
+- [ ] Run migrations (FK fixes, SoftDeletes on locations, saved_listings, saved_search_alerts)
+- [ ] Run seeders: `php artisan db:seed --class=LocationSeeder`
+- [ ] Ensure `storage/app/public` is linked: `php artisan storage:link`
+
+### Breaking changes
+
+- FK strategy changed to `restrictOnDelete` — deleting a location/property type with associated records will now fail instead of cascade.
+
+---
+
+## [2026-04-03] Phase 2: Onboarding
+
+**Commit:** `f37c35e`
+
+### Pre-deployment checklist
+
+- [ ] Run migrations (renter_situations, search_preferences)
+
+---
+
+## [2026-04-02] Phase 1: Auth + Roles + Social Login
+
+**Commit:** `e41487d`
+
+### Pre-deployment checklist
+
+- [ ] Run all initial migrations
+- [ ] Run seeder: `php artisan db:seed --class=RoleSeeder`
+- [ ] Set social OAuth env vars if using social login: `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, etc.
+
+### New env vars
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `GOOGLE_CLIENT_ID` | If social login | - | Google OAuth |
+| `GOOGLE_CLIENT_SECRET` | If social login | - | Google OAuth |
+| `GOOGLE_REDIRECT_URI` | If social login | - | Google OAuth callback |
+| `FACEBOOK_CLIENT_ID` | If social login | - | Facebook OAuth |
+| `FACEBOOK_CLIENT_SECRET` | If social login | - | Facebook OAuth |
+| `FACEBOOK_REDIRECT_URI` | If social login | - | Facebook OAuth callback |
