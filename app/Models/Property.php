@@ -34,7 +34,6 @@ use Illuminate\Support\Carbon;
  */
 #[
     Fillable([
-        'owner_id',
         'location_id',
         'property_type_id',
         'title',

@@ -28,7 +28,7 @@ class PropertyController extends Controller
             ->properties()
             ->with(['owner', 'propertyType', 'location', 'amenities', 'media'])
             ->latest()
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(min($request->integer('per_page', 15), 100));
 
         return response()->json(
             PropertyResource::collection($properties)->response()->getData(true),

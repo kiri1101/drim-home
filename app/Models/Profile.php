@@ -7,7 +7,9 @@ namespace App\Models;
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
 use App\Models\Concerns\HasUuid;
+use Database\Factories\ProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
@@ -35,7 +37,6 @@ use Illuminate\Support\Carbon;
  */
 #[
     Fillable([
-        'user_id',
         'username',
         'business_name',
         'business_mailing_address',
@@ -53,7 +54,8 @@ use Illuminate\Support\Carbon;
 ]
 class Profile extends Model
 {
-    use HasUuid, SoftDeletes;
+    /** @use HasFactory<ProfileFactory> */
+    use HasFactory, HasUuid, SoftDeletes;
 
     /**
      * Get the attributes that should be cast.

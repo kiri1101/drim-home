@@ -23,14 +23,13 @@ class ListingService
      */
     public function store(User $user, array $data): MarketActivity
     {
-        $data['user_id'] = $user->id;
         $data['status'] = MarketActivityStatus::DRAFT->value;
 
         if (isset($data['property_id'])) {
             $data['property_id'] = Property::where('uuid', $data['property_id'])->value('id');
         }
 
-        $listing = MarketActivity::create($data);
+        $listing = $user->marketActivities()->create($data);
 
         return $listing->load(['property.propertyType', 'property.location', 'property.amenities']);
     }
@@ -127,11 +126,12 @@ class ListingService
             });
         }
 
-        $sortBy = $filters['sort_by'] ?? 'created_at';
-        $sortDirection = $filters['sort_direction'] ?? 'desc';
+        $allowedSorts = ['created_at', 'price', 'available_from'];
+        $sortBy = in_array($filters['sort_by'] ?? null, $allowedSorts, true) ? $filters['sort_by'] : 'created_at';
+        $sortDirection = ($filters['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
         $query->orderBy($sortBy, $sortDirection);
 
-        $perPage = $filters['per_page'] ?? 15;
+        $perPage = min((int) ($filters['per_page'] ?? 15), 100);
 
         return $query->paginate($perPage);
     }

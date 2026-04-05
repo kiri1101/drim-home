@@ -32,7 +32,6 @@ use Illuminate\Support\Carbon;
 #[
     Fillable([
         'property_id',
-        'user_id',
         'type',
         'price',
         'currency',

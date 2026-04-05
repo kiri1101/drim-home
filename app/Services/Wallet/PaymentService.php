@@ -37,13 +37,27 @@ class PaymentService
     /**
      * Initialize a top-up payment via CinetPay.
      *
-     * @param  array{amount: float, currency?: string, return_url?: string, notify_url?: string, payment_method?: string}  $data
+     * @param  array{amount: float, currency?: string, return_url?: string, payment_method?: string}  $data
      * @return array{payment_url: string, payment_transaction_id: string}
      *
      * @throws ConnectionException
      */
     public function initializeTopUp(User $user, array $data): array
     {
+        // Idempotency: return existing payment if same key used
+        if (! empty($data['idempotency_key'])) {
+            $existing = PaymentTransaction::where('user_id', $user->id)
+                ->where('idempotency_key', $data['idempotency_key'])
+                ->first();
+
+            if ($existing) {
+                return [
+                    'payment_url' => $existing->gateway_response['data']['payment_url'] ?? null,
+                    'payment_transaction_id' => $existing->uuid,
+                ];
+            }
+        }
+
         $wallet = $this->walletService->getOrCreateWallet($user);
         $transactionId = 'DH-'.Str::upper(Str::random(12));
 
@@ -56,6 +70,7 @@ class PaymentService
             'currency' => $data['currency'] ?? 'XAF',
             'payment_method' => isset($data['payment_method']) ? PaymentMethod::tryFrom($data['payment_method']) : null,
             'status' => PaymentStatus::PENDING,
+            'idempotency_key' => $data['idempotency_key'] ?? null,
         ]);
 
         $response = Http::post("{$this->baseUrl}/payment", [
@@ -65,8 +80,8 @@ class PaymentService
             'amount' => (int) $data['amount'],
             'currency' => $data['currency'] ?? 'XAF',
             'description' => 'Wallet top-up',
-            'return_url' => $data['return_url'] ?? config('app.frontend_url').'/wallet',
-            'notify_url' => $data['notify_url'] ?? route('api.v1.payments.webhook'),
+            'return_url' => $this->resolveReturnUrl($data['return_url'] ?? null),
+            'notify_url' => route('api.v1.payments.webhook'),
             'channels' => 'ALL',
             'customer_name' => $user->last_name,
             'customer_surname' => $user->first_name,
@@ -138,6 +153,19 @@ class PaymentService
         ]);
 
         if ($status['payment_status'] === PaymentStatus::COMPLETED) {
+            // Verify the gateway-confirmed amount matches our stored amount
+            $gatewayAmount = $status['raw_response']['data']['amount'] ?? null;
+            if ($gatewayAmount !== null && bccomp((string) $payment->amount, (string) $gatewayAmount, 2) !== 0) {
+                Log::critical('CinetPay webhook: amount mismatch', [
+                    'transaction_id' => $transactionId,
+                    'expected' => $payment->amount,
+                    'received' => $gatewayAmount,
+                ]);
+                $payment->update(['status' => PaymentStatus::FAILED]);
+
+                return;
+            }
+
             $this->walletService->credit(
                 wallet: $payment->wallet,
                 amount: (float) $payment->amount,
@@ -180,6 +208,27 @@ class PaymentService
             'payment_method' => $paymentMethod,
             'raw_response' => $rawResponse,
         ];
+    }
+
+    /**
+     * Resolve and validate the return URL against the allowed frontend domain.
+     */
+    private function resolveReturnUrl(?string $url): string
+    {
+        $default = config('app.frontend_url').'/wallet';
+
+        if (! $url) {
+            return $default;
+        }
+
+        $frontendHost = parse_url(config('app.frontend_url'), PHP_URL_HOST);
+        $urlHost = parse_url($url, PHP_URL_HOST);
+
+        if ($urlHost !== $frontendHost) {
+            return $default;
+        }
+
+        return $url;
     }
 
     /**

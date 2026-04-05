@@ -11,6 +11,7 @@ use App\Http\Requests\Wallet\TransactionHistoryRequest;
 use App\Http\Requests\Wallet\WithdrawalRequest;
 use App\Http\Resources\V1\WalletResource;
 use App\Http\Resources\V1\WalletTransactionResource;
+use App\Models\WalletTransaction;
 use App\Services\Wallet\PaymentService;
 use App\Services\Wallet\WalletService;
 use Illuminate\Http\JsonResponse;
@@ -61,11 +62,22 @@ class WalletController extends Controller
     }
 
     /**
-     * Request a withdrawal from the wallet.
+     * Request a withdrawal from the wallet (5-minute cooldown between withdrawals).
      */
     public function withdraw(WithdrawalRequest $request): JsonResponse
     {
         $wallet = $this->walletService->getOrCreateWallet($request->user());
+
+        $recentWithdrawal = WalletTransaction::where('wallet_id', $wallet->id)
+            ->where('type', WalletTransactionType::WITHDRAWAL)
+            ->where('created_at', '>=', now()->subMinutes(5))
+            ->exists();
+
+        if ($recentWithdrawal) {
+            return response()->json([
+                'message' => 'Please wait at least 5 minutes between withdrawal requests.',
+            ], 429);
+        }
 
         $transaction = $this->walletService->debit(
             wallet: $wallet,

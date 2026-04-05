@@ -25,7 +25,7 @@ class MediaService
         $media = [];
 
         foreach ($files as $index => $file) {
-            $path = $file->store("properties/{$property->id}", 'public');
+            $path = $file->store("properties/{$property->uuid}", 'public');
 
             $media[] = $property->media()->create([
                 'type' => $this->resolveMediaType($file)->value,
@@ -55,7 +55,10 @@ class MediaService
      */
     public function setPrimary(Media $media): void
     {
-        $media->mediable->media()->update(['is_primary' => false]);
+        Media::where('mediable_type', $media->mediable_type)
+            ->where('mediable_id', $media->mediable_id)
+            ->update(['is_primary' => false]);
+
         $media->update(['is_primary' => true]);
     }
 

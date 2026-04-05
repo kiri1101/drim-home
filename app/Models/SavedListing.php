@@ -22,7 +22,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
-#[Fillable(['user_id', 'market_activity_id'])]
+#[Fillable(['market_activity_id'])]
 class SavedListing extends Model
 {
     /** @use HasFactory<SavedListingFactory> */

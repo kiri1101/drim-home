@@ -21,7 +21,7 @@ class StoreMediaRequest extends FormRequest
     {
         return [
             'files' => ['required', 'array', 'min:1', 'max:10'],
-            'files.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,mp4,mov', 'max:51200'],
+            'files.*' => ['required', 'file', 'mimes:jpg,jpeg,png,webp,mp4,mov', 'mimetypes:image/jpeg,image/png,image/webp,video/mp4,video/quicktime', 'max:51200'],
             'alt_text' => ['nullable', 'string', 'max:255'],
         ];
     }

@@ -11,6 +11,7 @@ use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
+use Laravel\Sanctum\PersonalAccessToken;
 
 /**
  * Handles user registration, login, and logout logic.
@@ -21,8 +22,9 @@ class AuthService
      * Register a new user with role, wallet, and profile.
      *
      * @param  array{first_name: string, last_name: string, email: string, password: string, phone?: string|null, phone_code?: string|null, role?: string|null}  $data
+     * @return array{user: User, token: string}
      */
-    public function register(array $data): User
+    public function register(array $data): array
     {
         return DB::transaction(function () use ($data): User {
             $user = User::create([
@@ -48,7 +50,10 @@ class AuthService
                 'tz' => 'Africa/Douala',
             ]);
 
-            return $user->load(['roles', 'wallet', 'profile']);
+            $user->load(['roles', 'wallet', 'profile']);
+            $token = $user->createToken('auth-token')->plainTextToken;
+
+            return ['user' => $user, 'token' => $token];
         });
     }
 
@@ -69,6 +74,9 @@ class AuthService
             ]);
         }
 
+        // Revoke all existing tokens for this user on login
+        $user->tokens()->delete();
+
         $token = $user->createToken('auth-token')->plainTextToken;
 
         return [
@@ -82,7 +90,7 @@ class AuthService
      */
     public function logout(User $user): void
     {
-        /** @var \Laravel\Sanctum\PersonalAccessToken|null $token */
+        /** @var PersonalAccessToken|null $token */
         $token = $user->currentAccessToken();
 
         $token?->delete();

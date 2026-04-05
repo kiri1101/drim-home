@@ -10,9 +10,26 @@ use App\Models\Wallet;
 use App\Models\WalletTransaction;
 use App\Services\Wallet\WalletService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Foundation\Testing\TestCase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
+
+/**
+ * Post a webhook request with a valid HMAC signature.
+ */
+function postWebhook(TestCase $test, array $payload): TestResponse
+{
+    config(['services.cinetpay.secret_key' => 'test-webhook-secret']);
+
+    $body = json_encode($payload);
+    $signature = hash_hmac('sha256', $body, 'test-webhook-secret');
+
+    return $test->postJson('/api/v1/payments/webhook', $payload, [
+        'X-CinetPay-Signature' => $signature,
+    ]);
+}
 
 // ── Balance endpoint ──────────────────────────────────────────────
 
@@ -237,7 +254,7 @@ it('processes a successful payment webhook', function () {
         'status' => PaymentStatus::PROCESSING,
     ]);
 
-    $response = $this->postJson('/api/v1/payments/webhook', [
+    $response = postWebhook($this, [
         'cpm_trans_id' => 'DH-TEST123',
     ]);
 
@@ -278,7 +295,7 @@ it('handles failed payment webhook', function () {
         'status' => PaymentStatus::PROCESSING,
     ]);
 
-    $response = $this->postJson('/api/v1/payments/webhook', [
+    $response = postWebhook($this, [
         'cpm_trans_id' => 'DH-FAIL456',
     ]);
 
@@ -307,7 +324,7 @@ it('ignores webhook for already completed payment', function () {
         'amount' => 10000,
     ]);
 
-    $response = $this->postJson('/api/v1/payments/webhook', [
+    $response = postWebhook($this, [
         'cpm_trans_id' => 'DH-DONE789',
     ]);
 
@@ -318,7 +335,7 @@ it('ignores webhook for already completed payment', function () {
 });
 
 it('ignores webhook with unknown transaction id', function () {
-    $response = $this->postJson('/api/v1/payments/webhook', [
+    $response = postWebhook($this, [
         'cpm_trans_id' => 'UNKNOWN-ID',
     ]);
 

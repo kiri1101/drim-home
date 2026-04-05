@@ -24,7 +24,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
-#[Fillable(['user_id', 'balance', 'currency', 'is_frozen'])]
+#[Fillable(['user_id', 'balance', 'currency'])]
 class Wallet extends Model
 {
     use HasFactory, HasUuid, SoftDeletes;

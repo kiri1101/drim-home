@@ -785,6 +785,124 @@ Addressed 4 points of attention from `plan/point_of_attention.md` before startin
 - Updated: all 15 models (HasUuid trait), all 12 API resources (uuid + nesting), all form requests (uuid validation), all services (UUID resolution), all test files, UserFactory, SocialAuthController, SocialAuthService
 - All 137 tests pass (325 assertions)
 
+## 2026-04-05 — Phase 5: Wallet + CinetPay
+
+### What happened
+Implemented the full wallet and payment system with CinetPay integration.
+
+### Timezone discussion (pre-Phase 5)
+- Confirmed that `config/app.php` timezone is already UTC — all DB timestamps stored in UTC
+- User's timezone already stored in `profiles.tz` column (set during onboarding/profile update)
+- `UserResource` already exposes the `tz` field to the frontend
+- Strategy: API always returns UTC, frontend (Nuxt) converts using user's `tz` via `Intl.DateTimeFormat`
+- No backend datetime conversion in API resources — clean separation of concerns
+
+### CinetPay SDK decision
+- Official `cinetpay/cinetpay-php` composer package is dead — GitHub repo returns 404
+- Decision: use Laravel's HTTP client (`Http::post()`) directly against CinetPay REST API
+- Benefits: no external dependency, fully testable with `Http::fake()`, cleaner code
+- All CinetPay config via `config/services.cinetpay` → env vars (CINETPAY_API_KEY, CINETPAY_SITE_ID, CINETPAY_SECRET_KEY)
+
+### What was built
+- **Enums**: WalletTransactionType (topup, withdrawal, escrow_hold/release/refund, platform_fee), PaymentMethod (MTN MoMo, Orange Money, Visa, MC), PaymentStatus (pending, processing, completed, failed, cancelled, refunded)
+- **Migrations**: wallet_transactions (append-only, uuid, morph reference, composite indexes), payment_transactions (append-only, uuid, gateway_transaction_id unique)
+- **Models**: WalletTransaction, PaymentTransaction — both with HasUuid, proper casts, relationships
+- **Wallet model updated**: added transactions() and paymentTransactions() HasMany relationships
+- **WalletService**: getOrCreateWallet, credit/debit with `lockForUpdate()` + `DB::transaction(attempts: 3)`, getTransactions with type filter + pagination
+- **PaymentService**: initializeTopUp (CinetPay HTTP), handleWebhook (idempotent), verifyTransaction, mapPaymentMethod
+- **Form Requests**: TopUpRequest (100-1M XAF), WithdrawalRequest (500-500K, phone), TransactionHistoryRequest (type filter, per_page)
+- **Resources**: WalletResource, WalletTransactionResource, PaymentTransactionResource
+- **Controllers**: WalletController (balance, transactions, topUp, withdraw), PaymentWebhookController
+- **Routes**: authenticated `/wallet/*`, public `/payments/webhook` (named: api.v1.payments.webhook)
+
+### Key technical decisions
+- Wallet operations use pessimistic locking (`lockForUpdate()`) inside DB transactions with deadlock retry (3 attempts)
+- `bcadd`/`bcsub` for decimal arithmetic — avoids floating point precision issues
+- Webhook handler is idempotent — ignores already-completed payments
+- Wallet auto-created on first access (getOrCreateWallet) — user always has a wallet
+- Factories include state helpers: `withBalance()`, `frozen()`, `topup()`, `withdrawal()`, `completed()`, `failed()`
+- 163 tests passing (402 assertions), 26 new wallet tests
+
+## 2026-04-05 — Cross-Check Audit (PAUSED — resume next session)
+
+### Status: Findings collected, fixes NOT yet applied
+
+Two parallel sub-agents completed thorough audits: Security (25 findings) and Code Quality (35 findings). Context file updated. No code changes made yet — all fixes pending.
+
+### Security Audit — 25 findings (3 Critical, 7 High, 7 Medium, 8 Low)
+
+**CRITICAL:**
+1. **Webhook has NO authentication** — POST /payments/webhook accepts any caller. CinetPay secret_key loaded but never used for signature verification. No IP whitelist. Attacker can flood with fake transaction IDs causing outbound HTTP to CinetPay verify endpoint. Fix: add HMAC signature check using secret_key, add IP whitelist middleware, add rate limiting.
+2. **User-controlled `notify_url`** — PHPDoc on `initializeTopUp` declares `notify_url` param (not currently in form request validation, but intent exists). Also `return_url` accepts any URL — phishing vector. Fix: hardcode notify_url, validate return_url against frontend domain allowlist.
+3. **Public listing `show` exposes drafts/archived** — `ListingController::show()` has no status check. Any UUID → any listing regardless of status. Fix: add `if ($listing->status !== ACTIVE) abort(404)`.
+
+**HIGH:**
+4. **No rate limiting anywhere** — login, register, top-up, withdrawal all unthrottled. Brute-force and DoS risk. Fix: add `throttle` middleware.
+5. **IDOR on property_id in listing creation** — agent can reference any property UUID, not just their own. Fix: add `owner_id` check in validation rule.
+6. **`is_frozen` in Wallet $fillable** — mass assignment could let user unfreeze wallet. Fix: remove from fillable.
+7. **`user_id` in $fillable on MarketActivity, RenterSituation, SearchPreference, SavedListing** — defense-in-depth risk. Fix: remove from fillable, use relationship methods only.
+8. **`owner_id` in Property $fillable** — same issue. Fix: remove from fillable.
+9. **Withdrawal has no secondary verification** — instant debit with no OTP/cooldown. Fix: add cooldown or threshold-based admin approval.
+
+**MEDIUM:**
+10. LocationController uses raw unvalidated input (type, parent_id).
+11. `per_page` unvalidated on myListings, PropertyController, SavedListingController — DoS via per_page=999999.
+12. CORS max_age=0 — doubles preflight requests.
+13. TopUpRequest return_url accepts any URL (phishing).
+14. `status` in MarketActivity $fillable — could bypass publish workflow.
+15. No idempotency protection on top-up initialization.
+16. Webhook doesn't verify payment amount matches stored amount.
+
+**LOW:**
+17. Social auth matches by email not (provider, provider_id) — account hijack risk.
+18. Password nullable for social users (future dual-access concern).
+19. Sanctum tokens never expire.
+20. Old tokens not revoked on login.
+21. File upload path uses internal integer ID.
+22. `extra_data` accepts unvalidated nested arrays.
+23. EnsureRole leaks required role name in 403 response.
+24. Default `/api/user` route returns raw model not UserResource.
+25. Media upload validates extension not MIME content.
+
+### Code Quality Audit — 35 findings (8 Must Fix, 16 Should Fix, 11 Nice to Have)
+
+**MUST FIX:**
+1. **N+1 on EnsureRole** — `hasRole()` always queries DB even when roles loaded. Fix: check `relationLoaded('roles')` first.
+2. **Roles never eager-loaded in middleware** — extra DB hit every agent request. Fix: `loadMissing('roles')`.
+3. **MediaService::setPrimary N+1** — lazy-loads polymorphic mediable. Fix: pass parent model.
+4. **MediaController assumes mediable is always Property** — no morph type check. Fix: check mediable_type.
+5. **6 enums missing `declare(strict_types=1)`** — ProfileStatus, ProfileActiveName, LocationType, MarketActivityType, MarketActivityStatus, MediaType.
+6. **ListingController::show() exposes drafts** — duplicate of security #3.
+7. **Token creation inconsistency** — register creates token in controller, login in service.
+8. **payment_transactions missing status index**.
+
+**SHOULD FIX:**
+9. Enum case naming inconsistency (UPPER_CASE vs TitleCase) — project guidelines say TitleCase.
+10. Profile model missing HasFactory trait, no ProfileFactory.
+11-14. Multiple models missing PHPDoc on relations (Property, Location, Amenity, RenterSituation, etc.).
+15. Authorization logic duplicated across controllers — should use Policies.
+16. `resolveUuids()` duplicated across 3 services — extract to shared trait.
+17. LocationController::tree() uses manual `whereNull('deleted_at')` instead of relying on SoftDeletes scope.
+18. LocationController::tree() has business logic in controller — move to service.
+19. Date formatting inconsistency across API resources.
+20. ListingService::search() sort_by should be whitelisted at service level too (defense in depth).
+21. WalletService credit/debit accept `float` for money — should accept `string` to preserve precision.
+
+**NICE TO HAVE:**
+22. UserResource inlines wallet/profile instead of using dedicated resources.
+23. RoleResource defined but never used.
+24. profiles table missing unique constraint on user_id.
+25. LocationController::index() accepts unvalidated input.
+26-35. Various factory improvements, unused parameters, config reading patterns.
+
+### Next steps (when resuming)
+1. Fix all CRITICAL and HIGH security issues first
+2. Fix MUST FIX code quality issues
+3. Fix MEDIUM security + SHOULD FIX quality items
+4. Run Pint + full test suite
+5. Commit as "Security hardening + code quality fixes"
+
 ## Still Open
-- Phase 5: Wallet + CinetPay
-- Phase 6+: remaining implementation phases
+- Security/quality audit fixes (PAUSED)
+- Phase 6: Visits + Escrow (after audit fixes)
+- Phase 7+: remaining implementation phases

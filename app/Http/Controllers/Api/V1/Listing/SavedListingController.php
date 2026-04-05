@@ -26,7 +26,7 @@ class SavedListingController extends Controller
             ->savedListings()
             ->with(['marketActivity.property.propertyType', 'marketActivity.property.location', 'marketActivity.property.media'])
             ->latest()
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(min($request->integer('per_page', 15), 100));
 
         return response()->json(
             SavedListingResource::collection($savedListings)->response()->getData(true),

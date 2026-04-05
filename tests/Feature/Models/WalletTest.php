@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\User;
 use App\Models\Wallet;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -16,7 +17,6 @@ describe('Wallet model', function () {
             'user_id',
             'balance',
             'currency',
-            'is_frozen',
         ]);
     });
 
@@ -34,7 +34,7 @@ describe('Wallet model', function () {
         $wallet = Wallet::factory()->create();
 
         expect($wallet->user())->toBeInstanceOf(
-            \Illuminate\Database\Eloquent\Relations\BelongsTo::class
+            BelongsTo::class
         )
             ->and($wallet->user)->toBeInstanceOf(User::class);
     });

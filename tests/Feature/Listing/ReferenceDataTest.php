@@ -76,7 +76,7 @@ it('lists child locations by parent', function () {
     Location::factory()->neighborhood($city)->count(4)->create();
     Location::factory()->neighborhood()->count(2)->create();
 
-    $response = $this->getJson("/api/v1/locations?parent_id={$city->id}");
+    $response = $this->getJson("/api/v1/locations?parent_id={$city->uuid}");
 
     $response->assertOk()
         ->assertJsonCount(4, 'data');

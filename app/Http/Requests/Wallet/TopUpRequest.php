@@ -26,6 +26,7 @@ class TopUpRequest extends FormRequest
             'currency' => ['sometimes', 'string', 'in:XAF,XOF'],
             'payment_method' => ['nullable', 'string', Rule::enum(PaymentMethod::class)],
             'return_url' => ['nullable', 'url', 'max:500'],
+            'idempotency_key' => ['nullable', 'string', 'max:64'],
         ];
     }
 }

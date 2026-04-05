@@ -42,7 +42,7 @@ class WalletService
      */
     public function credit(
         Wallet $wallet,
-        float $amount,
+        string|float $amount,
         WalletTransactionType $type,
         ?string $description = null,
         ?PaymentTransaction $reference = null,
@@ -83,7 +83,7 @@ class WalletService
      */
     public function debit(
         Wallet $wallet,
-        float $amount,
+        string|float $amount,
         WalletTransactionType $type,
         ?string $description = null,
         ?PaymentTransaction $reference = null,
@@ -134,6 +134,6 @@ class WalletService
             $query->where('type', $filters['type']);
         }
 
-        return $query->paginate($filters['per_page'] ?? 15);
+        return $query->paginate(min((int) ($filters['per_page'] ?? 15), 100));
     }
 }

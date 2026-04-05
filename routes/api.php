@@ -13,10 +13,11 @@ use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use App\Http\Controllers\Api\V1\Wallet\PaymentWebhookController;
 use App\Http\Controllers\Api\V1\Wallet\WalletController;
+use App\Http\Resources\V1\UserResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/user', fn (Request $request) => $request->user())->middleware('auth:sanctum');
+Route::get('/user', fn (Request $request) => new UserResource($request->user()->load(['roles', 'wallet', 'profile'])))->middleware('auth:sanctum');
 
 Route::get('/timezone', fn () => response()->json([
     'timezones' => timezone_identifiers_list(),
@@ -29,12 +30,13 @@ Route::get('/timezone', fn () => response()->json([
 */
 Route::prefix('v1')->group(function () {
 
-    // Payment webhooks (no auth — verified by gateway)
+    // Payment webhooks (no auth — verified by gateway signature)
     Route::post('/payments/webhook', [PaymentWebhookController::class, 'handle'])
+        ->middleware('throttle:30,1')
         ->name('api.v1.payments.webhook');
 
-    // Auth routes (public)
-    Route::prefix('auth')->group(function () {
+    // Auth routes (public, rate-limited)
+    Route::prefix('auth')->middleware('throttle:10,1')->group(function () {
         Route::post('/register', [AuthController::class, 'register']);
         Route::post('/login', [AuthController::class, 'login']);
         Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect']);
@@ -92,12 +94,12 @@ Route::prefix('v1')->group(function () {
         Route::post('/saved-listings/{listing}', [SavedListingController::class, 'store']);
         Route::delete('/saved-listings/{listing}', [SavedListingController::class, 'destroy']);
 
-        // Wallet
+        // Wallet (rate-limited: 5 top-ups/withdrawals per minute)
         Route::prefix('wallet')->group(function () {
             Route::get('/balance', [WalletController::class, 'balance']);
             Route::get('/transactions', [WalletController::class, 'transactions']);
-            Route::post('/top-up', [WalletController::class, 'topUp']);
-            Route::post('/withdraw', [WalletController::class, 'withdraw']);
+            Route::post('/top-up', [WalletController::class, 'topUp'])->middleware('throttle:5,1');
+            Route::post('/withdraw', [WalletController::class, 'withdraw'])->middleware('throttle:5,1');
         });
     });
 

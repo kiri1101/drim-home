@@ -28,12 +28,14 @@ class EnsureRole
             return response()->json(['message' => 'Unauthenticated.'], 401);
         }
 
+        $user->loadMissing('roles');
+
         foreach ($roles as $role) {
             if ($user->hasRole($role)) {
                 return $next($request);
             }
         }
 
-        return response()->json(['message' => 'Forbidden. Required role: ' . implode(' or ', $roles)], 403);
+        return response()->json(['message' => 'Forbidden.'], 403);
     }
 }

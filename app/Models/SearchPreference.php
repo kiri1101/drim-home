@@ -30,7 +30,6 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $deleted_at
  */
 #[Fillable([
-    'user_id',
     'property_type_id',
     'location_id',
     'min_price',

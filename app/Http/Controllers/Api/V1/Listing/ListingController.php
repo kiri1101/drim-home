@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Listing;
 
+use App\Enums\MarketActivityStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Listing\MapListingRequest;
 use App\Http\Requests\Listing\SearchListingRequest;
@@ -48,6 +49,10 @@ class ListingController extends Controller
      */
     public function show(MarketActivity $listing): JsonResponse
     {
+        if ($listing->status !== MarketActivityStatus::ACTIVE) {
+            abort(404);
+        }
+
         $listing->load(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'media']);
 
         return response()->json([
@@ -64,7 +69,7 @@ class ListingController extends Controller
             ->marketActivities()
             ->with(['property.propertyType', 'property.location', 'media'])
             ->latest()
-            ->paginate($request->integer('per_page', 15));
+            ->paginate(min($request->integer('per_page', 15), 100));
 
         return response()->json(
             MarketActivityResource::collection($listings)->response()->getData(true),

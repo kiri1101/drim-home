@@ -46,11 +46,17 @@ class SocialAuthService
         return DB::transaction(function () use ($provider, $socialUser): array {
             $isNew = false;
 
-            // Try to find existing user by email
-            $user = User::where('email', $socialUser->getEmail())->first();
+            // Try to find existing user by (provider, provider_id) first, then by email
+            $user = User::where('social_provider', $provider)
+                ->where('social_provider_id', $socialUser->getId())
+                ->first();
+
+            if (! $user) {
+                $user = User::where('email', $socialUser->getEmail())->first();
+            }
 
             if ($user) {
-                // Link social account if different provider or missing social data
+                // Link social account if not yet linked to this provider
                 if ($user->social_provider !== $provider || $user->social_provider_id !== $socialUser->getId()) {
                     $user->update([
                         'social_provider' => $provider,

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Listing;
 
+use App\Enums\LocationType;
 use App\Enums\MarketActivityStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\LocationResource;
@@ -12,6 +13,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class LocationController extends Controller
 {
@@ -20,15 +22,21 @@ class LocationController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        $validated = $request->validate([
+            'type' => ['sometimes', 'string', Rule::enum(LocationType::class)],
+            'parent_id' => ['sometimes', 'uuid', 'exists:locations,uuid'],
+        ]);
+
         $query = Location::query();
 
-        if ($request->has('type')) {
-            $query->where('type', $request->input('type'));
+        if (isset($validated['type'])) {
+            $query->where('type', $validated['type']);
         }
 
-        if ($request->has('parent_id')) {
-            $query->where('parent_id', $request->input('parent_id'));
-        } elseif (! $request->has('type')) {
+        if (isset($validated['parent_id'])) {
+            $parentId = Location::where('uuid', $validated['parent_id'])->value('id');
+            $query->where('parent_id', $parentId);
+        } elseif (! isset($validated['type'])) {
             $query->whereNull('parent_id');
         }
 
@@ -63,7 +71,7 @@ class LocationController extends Controller
             ->groupBy('properties.location_id')
             ->pluck('count', 'location_id');
 
-        $locations = Location::whereNull('deleted_at')
+        $locations = Location::query()
             ->orderBy('name')
             ->get();
 

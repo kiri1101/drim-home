@@ -26,13 +26,11 @@ class AuthController extends Controller
      */
     public function register(RegisterRequest $request): JsonResponse
     {
-        $user = $this->authService->register($request->validated());
-
-        $token = $user->createToken('auth-token')->plainTextToken;
+        $result = $this->authService->register($request->validated());
 
         return response()->json([
-            'data' => new UserResource($user),
-            'token' => $token,
+            'data' => new UserResource($result['user']),
+            'token' => $result['token'],
             'token_type' => 'Bearer',
         ], 201);
     }

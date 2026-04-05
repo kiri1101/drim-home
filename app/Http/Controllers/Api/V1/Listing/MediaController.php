@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Listing;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Listing\StoreMediaRequest;
 use App\Http\Resources\V1\MediaResource;
+use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Property;
 use App\Services\Listing\MediaService;
@@ -44,7 +45,7 @@ class MediaController extends Controller
      */
     public function setPrimary(Request $request, Media $medium): JsonResponse
     {
-        $property = Property::find($medium->mediable_id);
+        $property = $this->resolveOwnerProperty($medium);
 
         if (! $property || $property->owner_id !== $request->user()->id) {
             return response()->json(['message' => 'Forbidden.'], 403);
@@ -62,7 +63,7 @@ class MediaController extends Controller
      */
     public function destroy(Request $request, Media $medium): JsonResponse
     {
-        $property = Property::find($medium->mediable_id);
+        $property = $this->resolveOwnerProperty($medium);
 
         if (! $property || $property->owner_id !== $request->user()->id) {
             return response()->json(['message' => 'Forbidden.'], 403);
@@ -71,5 +72,24 @@ class MediaController extends Controller
         $this->mediaService->delete($medium);
 
         return response()->json(null, 204);
+    }
+
+    /**
+     * Resolve the owning Property from a media item, regardless of morph type.
+     */
+    private function resolveOwnerProperty(Media $medium): ?Property
+    {
+        if ($medium->mediable_type === Property::class) {
+            return Property::find($medium->mediable_id);
+        }
+
+        // Media attached to MarketActivity — resolve via its property
+        if ($medium->mediable_type === MarketActivity::class) {
+            $listing = MarketActivity::find($medium->mediable_id);
+
+            return $listing?->property;
+        }
+
+        return null;
     }
 }
