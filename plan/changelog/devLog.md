@@ -4,6 +4,27 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-05] Scramble API Docs Setup
+
+**Scope:** API documentation generation with 4-layer security for dev/test/production environments
+
+### Added
+- Published and configured `config/scramble.php` — api_path scoped to `api/v1`, Sanctum bearer auth scheme, project info/title
+- `AppServiceProvider::configureApiDocs()` — 4-layer security: require-dev only, route suppression in production, `viewApiDocs` gate (local/testing = open, test VPS = admin only), `RestrictedDocsAccess` middleware with conditional `auth` for non-local environments
+- `VerifyProductionSafety` command (`app:verify-production-safety`) — deployment guard that asserts Scramble is absent, APP_DEBUG is false, and APP_ENV is production. Returns exit code 1 on failure to block deploys.
+- `.env.example` updated with CinetPay, FRONTEND_URL, and API documentation vars
+- 5 new tests: docs UI access, JSON spec content, security scheme presence, production safety command checks
+- **195 tests, 471 assertions — all passing**
+
+### Security layers
+1. `require-dev` only → `composer install --no-dev` removes Scramble from production
+2. `Scramble::ignoreDefaultRoutes()` in production → no routes even if package leaks
+3. `viewApiDocs` gate → local/testing open, test VPS requires admin role
+4. Config middleware → `auth` added on non-local/non-testing environments before `RestrictedDocsAccess`
+5. `app:verify-production-safety` → deploy pipeline guard, fails if Scramble detected or debug on
+
+---
+
 ## [2026-04-05] Phase 6: Visits + Escrow
 
 **Commit:** `e700cd7`

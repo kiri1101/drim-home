@@ -941,6 +941,49 @@ All 25 security + 35 code quality findings fixed, tests green (163/402). See `pl
 - Visit fee default 3,000 XAF, configurable per booking (500-100,000 range)
 - 27 new feature tests, 190 total passing (462 assertions)
 
+## 2026-04-05 — Scramble API Docs Setup (IN PROGRESS)
+
+### Status: Package installed, configuration pending
+
+**Scramble v0.13.17** installed as `require-dev` dependency. Still needs:
+1. Publish and configure `config/scramble.php` (api_path → api/v1, info, Sanctum bearer auth)
+2. Configure `AppServiceProvider::boot()` with 3 security layers:
+   - `Scramble::ignoreDefaultRoutes()` + manual registration only outside production
+   - `viewApiDocs` gate: local → anyone, test/staging → admin only, production → never
+   - Middleware: `auth:sanctum` + `role:admin` on test VPS
+3. Create `VerifyProductionSafety` command (asserts Scramble not installed + APP_DEBUG false)
+4. Update `.env.example` with environment documentation
+5. Run tests, Pint, commit
+
+### Deployment environments (confirmed)
+- **Local** (dev PC) — full Scramble access, no auth required
+- **Test** (future VPS) — Scramble behind auth:sanctum + admin role, for QA and field testers
+- **Production** (future VPS) — Scramble physically absent (`composer install --no-dev`), plus deployment guard command
+
+### Security strategy: 4 layers
+1. `require-dev` only → `--no-dev` in production = zero code on disk
+2. Environment gate + route suppression → routes only register outside production
+3. Middleware on test → auth:sanctum + role:admin
+4. Deployment safety command → `php artisan app:verify-production` blocks deploy if Scramble detected
+
+### Decision: NOT stripping composer.json in deploy scripts
+User proposed stripping Scramble from composer.json during test→production migration. Decided against because `composer install --no-dev` already handles this, and editing lockfiles mid-deploy risks corruption. Post-deploy verification command (Layer 4) is safer.
+
+## 2026-04-05 — Scramble API Docs Setup (COMPLETE)
+
+### What was built
+- Published `config/scramble.php` — api_path = `api/v1`, Sanctum bearer auth, project title/description
+- `AppServiceProvider::configureApiDocs()` — 4-layer security (require-dev, route suppression, viewApiDocs gate, conditional auth middleware)
+- `VerifyProductionSafety` command — deploy pipeline guard (exit 1 if Scramble installed or debug on)
+- `.env.example` updated with all missing env vars
+- 5 new tests (195 total, 471 assertions)
+
+### Docs access by environment
+- **Local**: open at `/docs/api`, no auth
+- **Testing**: open (gate allows), for automated tests
+- **Test VPS**: behind `auth` middleware + admin role gate
+- **Production**: routes suppressed + package absent (`--no-dev`)
+
 ## Still Open
 - Phase 7: Chat (Reverb) — real-time messaging, depends on Auth + Visits
 - Phase 8: Reviews + Trust Scores — post-visit ratings, depends on Visits

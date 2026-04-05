@@ -4,6 +4,21 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-05] Scramble API Docs Setup
+
+### Deployment notes
+
+- **No migrations** — this is a dev-only tooling change
+- **No production impact** — Scramble is `require-dev` only, absent from production builds
+- **New deployment guard**: add `php artisan app:verify-production-safety` to deploy pipeline. It will block deployment if:
+  - `dedoc/scramble` is installed (forgot `--no-dev`)
+  - `APP_DEBUG` is true
+  - `APP_ENV` is not production (warning only)
+- **Test VPS**: API docs accessible at `/docs/api` — requires admin authentication
+- **`.env.example` updated** with CinetPay, FRONTEND_URL, and API_VERSION vars
+
+---
+
 ## [2026-04-05] Phase 6: Visits + Escrow
 
 **Commit:** `e700cd7`
