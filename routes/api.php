@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
+use App\Http\Controllers\Api\V1\Visit\VisitController;
 use App\Http\Controllers\Api\V1\Wallet\PaymentWebhookController;
 use App\Http\Controllers\Api\V1\Wallet\WalletController;
 use App\Http\Resources\V1\UserResource;
@@ -93,6 +94,16 @@ Route::prefix('v1')->group(function () {
         Route::get('/saved-listings', [SavedListingController::class, 'index']);
         Route::post('/saved-listings/{listing}', [SavedListingController::class, 'store']);
         Route::delete('/saved-listings/{listing}', [SavedListingController::class, 'destroy']);
+
+        // Visits
+        Route::prefix('visits')->group(function () {
+            Route::get('/', [VisitController::class, 'index']);
+            Route::post('/', [VisitController::class, 'store']);
+            Route::get('/{visit}', [VisitController::class, 'show']);
+            Route::post('/{visit}/confirm', [VisitController::class, 'confirm']);
+            Route::post('/{visit}/cancel', [VisitController::class, 'cancel']);
+            Route::post('/{visit}/dispute', [VisitController::class, 'dispute']);
+        });
 
         // Wallet (rate-limited: 5 top-ups/withdrawals per minute)
         Route::prefix('wallet')->group(function () {

@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace App\Services\Wallet;
 
 use App\Enums\WalletTransactionType;
-use App\Models\PaymentTransaction;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use InvalidArgumentException;
 use RuntimeException;
@@ -45,7 +45,7 @@ class WalletService
         string|float $amount,
         WalletTransactionType $type,
         ?string $description = null,
-        ?PaymentTransaction $reference = null,
+        ?Model $reference = null,
         ?array $metadata = null,
     ): WalletTransaction {
         if ($amount <= 0) {
@@ -86,7 +86,7 @@ class WalletService
         string|float $amount,
         WalletTransactionType $type,
         ?string $description = null,
-        ?PaymentTransaction $reference = null,
+        ?Model $reference = null,
         ?array $metadata = null,
     ): WalletTransaction {
         if ($amount <= 0) {

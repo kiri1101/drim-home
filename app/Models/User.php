@@ -136,6 +136,22 @@ class User extends Authenticatable
     }
 
     /**
+     * Get visits where this user is the renter.
+     */
+    public function visitsAsRenter(): HasMany
+    {
+        return $this->hasMany(Visit::class, 'renter_id');
+    }
+
+    /**
+     * Get visits where this user is the agent.
+     */
+    public function visitsAsAgent(): HasMany
+    {
+        return $this->hasMany(Visit::class, 'agent_id');
+    }
+
+    /**
      * Check if the user has the given role.
      */
     public function hasRole(string $role): bool
