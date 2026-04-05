@@ -152,6 +152,22 @@ class User extends Authenticatable
     }
 
     /**
+     * Get conversations the user participates in.
+     */
+    public function conversationParticipants(): HasMany
+    {
+        return $this->hasMany(ConversationParticipant::class);
+    }
+
+    /**
+     * Get messages sent by this user.
+     */
+    public function messages(): HasMany
+    {
+        return $this->hasMany(Message::class, 'sender_id');
+    }
+
+    /**
      * Check if the user has the given role.
      */
     public function hasRole(string $role): bool

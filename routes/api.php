@@ -2,6 +2,8 @@
 
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
+use App\Http\Controllers\Api\V1\Chat\ConversationController;
+use App\Http\Controllers\Api\V1\Chat\MessageController;
 use App\Http\Controllers\Api\V1\Listing\AmenityController;
 use App\Http\Controllers\Api\V1\Listing\ListingController;
 use App\Http\Controllers\Api\V1\Listing\LocationController;
@@ -103,6 +105,23 @@ Route::prefix('v1')->group(function () {
             Route::post('/{visit}/confirm', [VisitController::class, 'confirm']);
             Route::post('/{visit}/cancel', [VisitController::class, 'cancel']);
             Route::post('/{visit}/dispute', [VisitController::class, 'dispute']);
+        });
+
+        // Chat
+        Route::prefix('conversations')->group(function () {
+            Route::get('/', [ConversationController::class, 'index']);
+            Route::post('/', [ConversationController::class, 'store']);
+            Route::get('/{conversation}', [ConversationController::class, 'show']);
+            Route::patch('/{conversation}/read', [ConversationController::class, 'markRead']);
+            Route::post('/{conversation}/typing', [ConversationController::class, 'typing']);
+            Route::get('/{conversation}/messages', [MessageController::class, 'index']);
+            Route::post('/{conversation}/messages', [MessageController::class, 'store']);
+        });
+
+        Route::prefix('messages')->group(function () {
+            Route::patch('/{message}', [MessageController::class, 'update']);
+            Route::delete('/{message}', [MessageController::class, 'destroy']);
+            Route::get('/{message}/download', [MessageController::class, 'download'])->name('api.v1.messages.download');
         });
 
         // Wallet (rate-limited: 5 top-ups/withdrawals per minute)
