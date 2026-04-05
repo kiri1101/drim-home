@@ -902,7 +902,52 @@ Two parallel sub-agents completed thorough audits: Security (25 findings) and Co
 4. Run Pint + full test suite
 5. Commit as "Security hardening + code quality fixes"
 
+## 2026-04-05 — Audit Fixes Applied (commit `aa6957b`)
+
+All 25 security + 35 code quality findings fixed, tests green (163/402). See `plan/changelog/devLog.md` for full details.
+
+## 2026-04-05 — Documentation Decisions
+
+### Technical Documentation at End of Project
+- At the end of development + deployment phases, produce comprehensive technical documentation
+- Must include architectural reasoning and security explanations (the "why", not just the "what")
+- Examples: mass-assignment hardening via relationship-based FK injection, HMAC webhook verification, UUID external ID strategy, rate limiting rationale
+- Target audience: a new developer joining the project
+
+### Changelogs
+- `plan/changelog/devLog.md` — full technical detail for developers (every commit)
+- `plan/changelog/prodLog.md` — deployment-focused for ops (migrations, env vars, breaking changes)
+
+## 2026-04-05 — Phase 6: Visits + Escrow (commit `e700cd7`)
+
+### What was built
+- **Enums**: VisitStatus (pending, scheduled, completed, cancelled, disputed, expired), EscrowStatus (pending_payment, paid, confirmed, completed, disputed, expired, cancelled, resolved) with `label()` and `isFrozen()` helpers
+- **Migration**: `create_visits_table` — composite indexes on (status, escrow_deadline_at), (renter_id, status), (agent_id, status), (scheduled_at). GPS coordinate columns for both parties (decimal:7). SoftDeletes.
+- **Model**: Visit with HasUuid, HasFactory, SoftDeletes, relationships (marketActivity, renter, agent, walletTransactions morphMany)
+- **Factory**: VisitFactory with 9 states (pending, scheduled, agentConfirmed, renterConfirmed, bothConfirmed, cancelled, disputed, pastDeadline, pastDeadlineAgentConfirmed)
+- **EscrowService**: hold (debit renter wallet), release (credit agent wallet), refund (credit renter wallet). All pass Visit as morph reference for wallet transaction audit trail.
+- **VisitService**: book (validates listing active, not own listing, no duplicate active visit, holds escrow), cancel (refund + state update), confirm (dual-party with GPS, agent confirms → SCHEDULED, both confirm → immediate escrow release), dispute (renter-only, freezes escrow), listForUser (role/status filter, paginated)
+- **ProcessEscrowDeadlines command**: `escrow:process-deadlines` scheduled every 15 min. Queries visits past deadline with PAID/CONFIRMED escrow. Silence rules: agent confirmed + renter silent → release to agent; all other cases → refund to renter. lockForUpdate + DB::transaction with error logging.
+- **Form Requests**: BookVisitRequest (market_activity_id uuid, scheduled_at, visit_fee), ConfirmVisitRequest (optional GPS coords), ListVisitRequest (role, status, per_page)
+- **VisitResource**: returns uuid as id, nested listing/renter/agent via whenLoaded
+- **VisitController**: 6 endpoints (index, store, show, confirm, cancel, dispute)
+- **Routes**: `/api/v1/visits/*` under auth:sanctum middleware
+- **Schedule**: registered in `routes/console.php`
+
+### Key technical decisions
+- WalletService `$reference` parameter broadened from `?PaymentTransaction` to `?Model` — enables Visit morph polymorphism for escrow wallet transactions
+- User model gained `visitsAsRenter()` and `visitsAsAgent()` relationships
+- Escrow deadline is 48h from scheduled_at, set on booking (if scheduled_at provided) or on agent confirmation (if not)
+- Visit fee default 3,000 XAF, configurable per booking (500-100,000 range)
+- 27 new feature tests, 190 total passing (462 assertions)
+
 ## Still Open
-- Security/quality audit fixes (PAUSED)
-- Phase 6: Visits + Escrow (after audit fixes)
-- Phase 7+: remaining implementation phases
+- Phase 7: Chat (Reverb) — real-time messaging, depends on Auth + Visits
+- Phase 8: Reviews + Trust Scores — post-visit ratings, depends on Visits
+- Phase 9: Disputes + Reports — admin dispute resolution, depends on Visits + Escrow
+- Phase 10: Notifications — DB-driven, cross-cutting
+- Phase 11: Subscriptions + Feature Gating — agent tiers, depends on Auth
+- Phase 12: Admin Dashboard — depends on all
+- Phase 13: Identity Verification — KYC/document upload, can parallel
+- Phase 4 Frontend — Nuxt 4 + Leaflet map (separate project)
+- Final technical documentation (after development + deployment complete)
