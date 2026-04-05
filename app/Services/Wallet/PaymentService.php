@@ -1,0 +1,204 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Wallet;
+
+use App\Enums\PaymentMethod;
+use App\Enums\PaymentStatus;
+use App\Enums\WalletTransactionType;
+use App\Models\PaymentTransaction;
+use App\Models\User;
+use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
+use RuntimeException;
+
+class PaymentService
+{
+    private string $apiKey;
+
+    private string $siteId;
+
+    private string $secretKey;
+
+    private string $baseUrl;
+
+    public function __construct(
+        private WalletService $walletService,
+    ) {
+        $this->apiKey = config('services.cinetpay.api_key', '');
+        $this->siteId = config('services.cinetpay.site_id', '');
+        $this->secretKey = config('services.cinetpay.secret_key', '');
+        $this->baseUrl = config('services.cinetpay.base_url', 'https://api-checkout.cinetpay.com/v2');
+    }
+
+    /**
+     * Initialize a top-up payment via CinetPay.
+     *
+     * @param  array{amount: float, currency?: string, return_url?: string, notify_url?: string, payment_method?: string}  $data
+     * @return array{payment_url: string, payment_transaction_id: string}
+     *
+     * @throws ConnectionException
+     */
+    public function initializeTopUp(User $user, array $data): array
+    {
+        $wallet = $this->walletService->getOrCreateWallet($user);
+        $transactionId = 'DH-'.Str::upper(Str::random(12));
+
+        $payment = PaymentTransaction::create([
+            'user_id' => $user->id,
+            'wallet_id' => $wallet->id,
+            'gateway' => 'cinetpay',
+            'gateway_transaction_id' => $transactionId,
+            'amount' => $data['amount'],
+            'currency' => $data['currency'] ?? 'XAF',
+            'payment_method' => isset($data['payment_method']) ? PaymentMethod::tryFrom($data['payment_method']) : null,
+            'status' => PaymentStatus::PENDING,
+        ]);
+
+        $response = Http::post("{$this->baseUrl}/payment", [
+            'apikey' => $this->apiKey,
+            'site_id' => $this->siteId,
+            'transaction_id' => $transactionId,
+            'amount' => (int) $data['amount'],
+            'currency' => $data['currency'] ?? 'XAF',
+            'description' => 'Wallet top-up',
+            'return_url' => $data['return_url'] ?? config('app.frontend_url').'/wallet',
+            'notify_url' => $data['notify_url'] ?? route('api.v1.payments.webhook'),
+            'channels' => 'ALL',
+            'customer_name' => $user->last_name,
+            'customer_surname' => $user->first_name,
+            'customer_email' => $user->email,
+            'customer_phone_number' => $user->phone ?? '',
+            'customer_address' => '',
+            'customer_city' => '',
+            'customer_country' => 'CM',
+        ]);
+
+        if ($response->failed() || $response->json('code') !== '201') {
+            $payment->update([
+                'status' => PaymentStatus::FAILED,
+                'gateway_response' => $response->json(),
+            ]);
+
+            Log::error('CinetPay payment initialization failed', [
+                'transaction_id' => $transactionId,
+                'response' => $response->json(),
+            ]);
+
+            throw new RuntimeException('Payment initialization failed. Please try again.');
+        }
+
+        $payment->update([
+            'status' => PaymentStatus::PROCESSING,
+            'gateway_response' => $response->json(),
+        ]);
+
+        return [
+            'payment_url' => $response->json('data.payment_url'),
+            'payment_transaction_id' => $payment->uuid,
+        ];
+    }
+
+    /**
+     * Handle CinetPay webhook notification.
+     *
+     * @param  array{cpm_trans_id: string}  $payload
+     */
+    public function handleWebhook(array $payload): void
+    {
+        $transactionId = $payload['cpm_trans_id'] ?? null;
+
+        if (! $transactionId) {
+            Log::warning('CinetPay webhook missing transaction ID', $payload);
+
+            return;
+        }
+
+        $payment = PaymentTransaction::where('gateway_transaction_id', $transactionId)->first();
+
+        if (! $payment) {
+            Log::warning('CinetPay webhook: payment not found', ['transaction_id' => $transactionId]);
+
+            return;
+        }
+
+        if ($payment->status === PaymentStatus::COMPLETED) {
+            return;
+        }
+
+        $status = $this->verifyTransaction($transactionId);
+
+        $payment->update([
+            'status' => $status['payment_status'],
+            'payment_method' => $status['payment_method'],
+            'gateway_response' => $status['raw_response'],
+        ]);
+
+        if ($status['payment_status'] === PaymentStatus::COMPLETED) {
+            $this->walletService->credit(
+                wallet: $payment->wallet,
+                amount: (float) $payment->amount,
+                type: WalletTransactionType::TOPUP,
+                description: 'Top-up via '.($status['payment_method']?->label() ?? 'CinetPay'),
+                reference: $payment,
+            );
+        }
+    }
+
+    /**
+     * Verify a transaction status with CinetPay.
+     *
+     * @return array{payment_status: PaymentStatus, payment_method: ?PaymentMethod, raw_response: array<string, mixed>}
+     *
+     * @throws ConnectionException
+     */
+    public function verifyTransaction(string $transactionId): array
+    {
+        $response = Http::post("{$this->baseUrl}/payment/check", [
+            'apikey' => $this->apiKey,
+            'site_id' => $this->siteId,
+            'transaction_id' => $transactionId,
+        ]);
+
+        $data = $response->json('data', []);
+        $rawResponse = $response->json();
+
+        $paymentStatus = match ($data['status'] ?? null) {
+            'ACCEPTED' => PaymentStatus::COMPLETED,
+            'REFUSED' => PaymentStatus::FAILED,
+            'CANCELLED' => PaymentStatus::CANCELLED,
+            default => PaymentStatus::PENDING,
+        };
+
+        $paymentMethod = $this->mapPaymentMethod($data['payment_method'] ?? null);
+
+        return [
+            'payment_status' => $paymentStatus,
+            'payment_method' => $paymentMethod,
+            'raw_response' => $rawResponse,
+        ];
+    }
+
+    /**
+     * Map CinetPay payment method strings to our enum.
+     */
+    private function mapPaymentMethod(?string $method): ?PaymentMethod
+    {
+        if (! $method) {
+            return null;
+        }
+
+        $method = Str::upper($method);
+
+        return match (true) {
+            str_contains($method, 'MTN') => PaymentMethod::MTN_MOMO,
+            str_contains($method, 'ORANGE') => PaymentMethod::ORANGE_MONEY,
+            str_contains($method, 'VISA') => PaymentMethod::VISA,
+            str_contains($method, 'MASTERCARD'), str_contains($method, 'MC') => PaymentMethod::MASTERCARD,
+            default => null,
+        };
+    }
+}

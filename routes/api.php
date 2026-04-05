@@ -11,6 +11,8 @@ use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
+use App\Http\Controllers\Api\V1\Wallet\PaymentWebhookController;
+use App\Http\Controllers\Api\V1\Wallet\WalletController;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
@@ -26,6 +28,10 @@ Route::get('/timezone', fn () => response()->json([
 |--------------------------------------------------------------------------
 */
 Route::prefix('v1')->group(function () {
+
+    // Payment webhooks (no auth — verified by gateway)
+    Route::post('/payments/webhook', [PaymentWebhookController::class, 'handle'])
+        ->name('api.v1.payments.webhook');
 
     // Auth routes (public)
     Route::prefix('auth')->group(function () {
@@ -85,6 +91,14 @@ Route::prefix('v1')->group(function () {
         Route::get('/saved-listings', [SavedListingController::class, 'index']);
         Route::post('/saved-listings/{listing}', [SavedListingController::class, 'store']);
         Route::delete('/saved-listings/{listing}', [SavedListingController::class, 'destroy']);
+
+        // Wallet
+        Route::prefix('wallet')->group(function () {
+            Route::get('/balance', [WalletController::class, 'balance']);
+            Route::get('/transactions', [WalletController::class, 'transactions']);
+            Route::post('/top-up', [WalletController::class, 'topUp']);
+            Route::post('/withdraw', [WalletController::class, 'withdraw']);
+        });
     });
 
 });
