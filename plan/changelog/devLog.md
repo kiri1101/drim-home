@@ -4,6 +4,42 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-05] Phase 7: Chat (Reverb)
+
+**Commit:** `0a78c54`
+**Scope:** Real-time messaging via Laravel Reverb — conversations, messages, file sharing, broadcast events
+
+### Added
+- Installed `laravel/reverb` v1.10.0, published `config/broadcasting.php` and `routes/channels.php`
+- Enums: `MessageType` (TEXT, IMAGE, FILE, VOICE_NOTE, SYSTEM) with `label()` and `isMedia()` helpers
+- Migrations: `create_conversations_table` (uuid, visit/listing FK nullable nullOnDelete, SoftDeletes), `create_conversation_participants_table` (unique [conversation_id, user_id], last_read_at, SoftDeletes), `create_messages_table` (uuid, file columns, edited_at, deleted_by FK, index [conversation_id, created_at])
+- Models: `Conversation` (HasUuid, SoftDeletes, relationships: visit, marketActivity, participants HasMany, messages, latestMessage), `ConversationParticipant` (full Model not Pivot — has id, SoftDeletes, last_read_at), `Message` (HasUuid, SoftDeletes, relationships: conversation, sender nullable, deletedByUser)
+- Factories: ConversationFactory (states: withVisit, withListing, withParticipants), ConversationParticipantFactory (state: read), MessageFactory (states: image, file, voiceNote, system, edited, deleted)
+- `ChatService` — core business logic: createConversation (duplicate prevention for visit/listing+user combos), listConversations (with latest message + participants), showConversation, markAsRead, listMessages (cursor pagination desc), sendMessage (file uploads to `chat/{uuid}/`), editMessage (sender only, text only, sets edited_at), deleteMessage (sets deleted_by, soft-deletes), sendSystemMessage (null sender), ensureParticipant (private auth helper)
+- Form Requests: CreateConversationRequest (visit_id or market_activity_id), SendMessageRequest (type enum excluding SYSTEM, body/file conditional), EditMessageRequest, ListMessagesRequest (cursor + per_page), ListConversationsRequest
+- Resources: ConversationResource (uuid as id, whenLoaded participants/latestMessage/visit/marketActivity), ConversationParticipantResource (nested UserResource, last_read_at), MessageResource (uuid as id, type value+label, file_url via named route, whenLoaded sender)
+- Controllers: ConversationController (index, store, show, markRead, typing), MessageController (index, store, update, destroy, download — streams file after participant check)
+- Events: MessageSent, MessageEdited, MessageDeleted (ShouldBroadcast on `private-conversation.{uuid}`), TypingStarted, TypingStopped (ShouldBroadcastNow — ephemeral)
+- Channel authorization: `conversation.{uuid}` verifies user is active participant (not soft-deleted)
+- Routes: 10 new chat endpoints under `auth:sanctum` (conversations CRUD + read/typing, messages CRUD + download)
+- Tests: 28 new (223 total, 523 assertions) across 3 files: ConversationTest (10), MessageTest (14), ChatBroadcastTest (4)
+
+### Changed
+- `User` model — added `conversationParticipants()` HasMany and `messages()` HasMany relationships
+- `Visit` model — added `conversation()` HasOne relationship
+- `MarketActivity` model — added `conversations()` HasMany relationship
+- `bootstrap/app.php` — added `channels` to `withRouting`
+- `.env.example` — added Reverb env vars (REVERB_APP_ID, KEY, SECRET, HOST, PORT, SCHEME)
+
+### Technical notes
+- Reverb needs `ext-pcntl` (Linux only) — Windows local dev uses `BROADCAST_CONNECTION=log`, tests use `Event::fake()`
+- Files stored on `local` disk at `chat/{conversation_uuid}/{uuid}.{ext}` — downloaded via dedicated endpoint (local driver has no `temporaryUrl()`)
+- ConversationParticipant is a full Model (not Pivot) because it has its own id, SoftDeletes, and independently-updated `last_read_at`
+- Soft-deleted messages retained in DB for dispute investigation
+- Conversation deduplication: same visit_id, or same user+listing combination
+
+---
+
 ## [2026-04-05] Scramble API Docs Setup
 
 **Scope:** API documentation generation with 4-layer security for dev/test/production environments

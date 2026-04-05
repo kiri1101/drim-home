@@ -984,8 +984,32 @@ User proposed stripping Scramble from composer.json during test→production mig
 - **Test VPS**: behind `auth` middleware + admin role gate
 - **Production**: routes suppressed + package absent (`--no-dev`)
 
+## 2026-04-05 — Phase 7: Chat (Reverb) (commit `0a78c54`)
+
+### What was built
+- Installed `laravel/reverb` v1.10.0 with broadcasting infrastructure
+- 3 migrations: conversations, conversation_participants, messages
+- `MessageType` enum (TEXT, IMAGE, FILE, VOICE_NOTE, SYSTEM)
+- 3 models: Conversation, ConversationParticipant (full Model, not Pivot), Message
+- 3 factories with comprehensive states
+- `ChatService` — createConversation, sendMessage, editMessage, deleteMessage, markAsRead, listConversations/Messages, sendSystemMessage, ensureParticipant
+- 5 form requests, 3 API resources, 2 controllers (10 endpoints)
+- 5 broadcast events: MessageSent, MessageEdited, MessageDeleted (ShouldBroadcast), TypingStarted, TypingStopped (ShouldBroadcastNow)
+- Channel authorization: `conversation.{uuid}` — only active participants
+- File download endpoint (local disk has no temporaryUrl)
+- 28 new tests (223 total, 523 assertions)
+
+### Key decisions
+- ConversationParticipant is a full Model — has its own id, SoftDeletes, last_read_at
+- Reverb needs pcntl (Linux only) — Windows dev uses BROADCAST_CONNECTION=log, tests use Event::fake()
+- Conversation deduplication: same visit_id, or same user+listing combination
+- Deleted messages hidden from UI but retained in DB for dispute investigation
+- System messages have sender_id=null, type=SYSTEM
+- Files stored at `chat/{conversation_uuid}/{uuid}.{ext}` on local disk
+- Cursor pagination for messages (infinite scroll ready)
+- Authorization in service layer (ensureParticipant), not Policies
+
 ## Still Open
-- Phase 7: Chat (Reverb) — real-time messaging, depends on Auth + Visits
 - Phase 8: Reviews + Trust Scores — post-visit ratings, depends on Visits
 - Phase 9: Disputes + Reports — admin dispute resolution, depends on Visits + Escrow
 - Phase 10: Notifications — DB-driven, cross-cutting

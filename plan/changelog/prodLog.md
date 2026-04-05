@@ -4,6 +4,67 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-05] Phase 7: Chat (Reverb)
+
+**Commit:** `0a78c54`
+
+### Pre-deployment checklist
+
+- [ ] Run migrations (3 new: conversations, conversation_participants, messages)
+- [ ] Set Reverb env vars: `REVERB_APP_ID`, `REVERB_APP_KEY`, `REVERB_APP_SECRET`, `REVERB_HOST`, `REVERB_PORT`, `REVERB_SCHEME`
+- [ ] Start Reverb server: `php artisan reverb:start` (Linux VPS only — requires ext-pcntl)
+- [ ] Ensure `storage/app/private/chat/` directory is writable (file uploads)
+
+### Migrations to run
+
+```bash
+php artisan migrate --force
+```
+
+1. **`create_conversations_table`** — conversations with visit/listing FKs (nullable), SoftDeletes
+2. **`create_conversation_participants_table`** — unique (conversation_id, user_id), last_read_at, SoftDeletes
+3. **`create_messages_table`** — uuid, file columns, edited_at, deleted_by, index on (conversation_id, created_at)
+
+### New routes
+
+| Method | Path | Auth | Purpose |
+|--------|------|------|---------|
+| GET | `/api/v1/conversations` | Yes | List user's conversations |
+| POST | `/api/v1/conversations` | Yes | Create conversation (visit or listing) |
+| GET | `/api/v1/conversations/{conversation}` | Yes | Show conversation with participants |
+| PATCH | `/api/v1/conversations/{conversation}/read` | Yes | Mark conversation as read |
+| POST | `/api/v1/conversations/{conversation}/typing` | Yes | Broadcast typing indicator |
+| GET | `/api/v1/conversations/{conversation}/messages` | Yes | List messages (cursor paginated) |
+| POST | `/api/v1/conversations/{conversation}/messages` | Yes | Send message (text/image/file/voice) |
+| PATCH | `/api/v1/messages/{message}` | Yes | Edit own text message |
+| DELETE | `/api/v1/messages/{message}` | Yes | Soft-delete own message |
+| GET | `/api/v1/messages/{message}/download` | Yes | Download file attachment |
+
+### WebSocket channels
+
+| Channel | Auth | Purpose |
+|---------|------|---------|
+| `private-conversation.{uuid}` | Participant only | Real-time message events |
+
+### New env vars
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `REVERB_APP_ID` | Yes | - | Reverb application ID |
+| `REVERB_APP_KEY` | Yes | - | Reverb application key |
+| `REVERB_APP_SECRET` | Yes | - | Reverb application secret |
+| `REVERB_HOST` | No | `localhost` | Reverb server host |
+| `REVERB_PORT` | No | `8080` | Reverb server port |
+| `REVERB_SCHEME` | No | `http` | Reverb connection scheme |
+
+### Infrastructure requirements
+
+- **Reverb server** must run as a background process on VPS (use systemd or supervisor)
+- Reverb requires `ext-pcntl` PHP extension (Linux only — not available on Windows)
+- File uploads stored on `local` disk — ensure adequate storage for chat media (max 10MB per file)
+
+---
+
 ## [2026-04-05] Scramble API Docs Setup
 
 ### Deployment notes
