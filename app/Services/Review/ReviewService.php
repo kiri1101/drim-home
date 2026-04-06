@@ -1,0 +1,128 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Review;
+
+use App\Enums\VisitStatus;
+use App\Models\Review;
+use App\Models\User;
+use App\Models\Visit;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use RuntimeException;
+
+class ReviewService
+{
+    public function __construct(
+        private TrustScoreService $trustScoreService,
+    ) {}
+
+    /**
+     * Submit a review for a completed visit.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    public function submit(User $renter, array $data): Review
+    {
+        $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
+
+        if ($visit->status !== VisitStatus::COMPLETED) {
+            throw new RuntimeException('You can only review completed visits.');
+        }
+
+        if ($visit->renter_id !== $renter->id) {
+            throw new RuntimeException('You can only review visits you participated in as a renter.');
+        }
+
+        if (! $renter->isIdentityVerified()) {
+            throw new RuntimeException('Identity verification is required to leave reviews.');
+        }
+
+        if (Review::where('visit_id', $visit->id)->exists()) {
+            throw new RuntimeException('A review has already been submitted for this visit.');
+        }
+
+        $overallRating = round(
+            ($data['listing_accuracy'] + $data['professionalism'] + $data['hidden_fees']) / 3,
+            2,
+        );
+
+        $review = Review::create([
+            'visit_id' => $visit->id,
+            'reviewer_id' => $renter->id,
+            'agent_id' => $visit->agent_id,
+            'listing_accuracy' => $data['listing_accuracy'],
+            'professionalism' => $data['professionalism'],
+            'hidden_fees' => $data['hidden_fees'],
+            'overall_rating' => $overallRating,
+            'comment' => $data['comment'] ?? null,
+        ]);
+
+        $this->trustScoreService->recompute($visit->agent_id);
+
+        return $review->load(['visit', 'reviewer', 'agent']);
+    }
+
+    /**
+     * Get visible reviews for an agent.
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    public function getAgentReviews(User $agent, array $filters = []): LengthAwarePaginator
+    {
+        $perPage = min((int) ($filters['per_page'] ?? 15), 100);
+
+        return Review::where('agent_id', $agent->id)
+            ->visible()
+            ->with(['reviewer', 'visit'])
+            ->latest()
+            ->paginate($perPage);
+    }
+
+    /**
+     * Get a single review with relationships.
+     */
+    public function show(Review $review): Review
+    {
+        return $review->load(['visit', 'reviewer', 'agent']);
+    }
+
+    /**
+     * List all reviews for admin (including hidden).
+     *
+     * @param  array<string, mixed>  $filters
+     */
+    public function adminIndex(array $filters = []): LengthAwarePaginator
+    {
+        $perPage = min((int) ($filters['per_page'] ?? 15), 100);
+
+        $query = Review::with(['reviewer', 'agent', 'visit']);
+
+        if (isset($filters['agent_id'])) {
+            $agent = User::where('uuid', $filters['agent_id'])->first();
+            if ($agent) {
+                $query->where('agent_id', $agent->id);
+            }
+        }
+
+        if (isset($filters['is_visible'])) {
+            $query->where('is_visible', filter_var($filters['is_visible'], FILTER_VALIDATE_BOOLEAN));
+        }
+
+        return $query->latest()->paginate($perPage);
+    }
+
+    /**
+     * Toggle a review's visibility (admin action).
+     */
+    public function toggleVisibility(Review $review): Review
+    {
+        $review->update([
+            'is_visible' => ! $review->is_visible,
+        ]);
+
+        $this->trustScoreService->recompute($review->agent_id);
+
+        return $review->refresh()->load(['reviewer', 'agent', 'visit']);
+    }
+}

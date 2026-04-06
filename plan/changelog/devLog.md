@@ -4,6 +4,37 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-06] Phase 8: Reviews + Trust Scores
+
+**Commit:** `pending`
+**Scope:** Post-visit agent reviews, trust score computation, admin moderation
+
+### Added
+- Config: `config/trust.php` — formula weights (base 50, rating ±10, disputes ±2/5, reports -3), gate thresholds (escrow_revoked <20, rank_penalty <40, trusted_badge >=70)
+- Migrations: `create_reviews_table` (uuid, visit_id unique FK, reviewer_id, agent_id, 3 rating columns, overall_rating decimal, comment, is_visible, SoftDeletes, composite index), `create_trust_scores_table` (uuid, user_id unique FK, score decimal default 50, counter fields, avg_rating, last_computed_at, SoftDeletes, score index)
+- Models: `Review` (HasUuid, SoftDeletes, scopeVisible, relations: visit/reviewer/agent), `TrustScore` (HasUuid, SoftDeletes, helpers: isTrusted/isEscrowRevoked/hasRankPenalty reading from config gates, relation: user)
+- Factories: `ReviewFactory` (states: fiveStars, oneStar, hidden, withComment), `TrustScoreFactory` (states: trusted, lowScore, withReviews)
+- Services: `ReviewService` (submit with guards: completed visit/renter-only/ID-verified/no-duplicate, auto-compute overall_rating, trigger trust recompute; getAgentReviews visible-only; adminIndex with filters; toggleVisibility with trust recompute), `TrustScoreService` (recompute: aggregate visible reviews + apply config formula + clamp; getScore: firstOrCreate with defaults)
+- Form Requests: `StoreReviewRequest` (visit_id uuid, 3 ratings 1-5, comment max:2000), `ListAgentReviewsRequest` (per_page max:100), `AdminListReviewsRequest` (agent_id uuid, is_visible, per_page)
+- Resources: `ReviewResource` (uuid as id, ratings, comment, is_visible conditional for admin, whenLoaded relations), `TrustScoreResource` (score, total_reviews, avg_rating, is_trusted helper)
+- Controllers: `ReviewController` (store/show/agentReviews/adminIndex/toggleVisibility), `TrustScoreController` (show)
+- Routes: 6 new endpoints — `GET /agents/{user}/reviews` + `GET /trust-scores/{user}` (public), `POST /reviews` (auth + verified.id), `GET /reviews/{review}` (auth), `GET /admin/reviews` + `PATCH /admin/reviews/{review}/visibility` (admin)
+- Tests: 33 new (281 total, 671 assertions) covering submission, computed rating, trust recompute, validation, guards (unauth/unverified/non-renter/non-completed/duplicate), public agent reviews, admin list/filter/toggle, trust score formula/gates/clamping
+
+### Changed
+- `User` model — added reviewsGiven(), reviewsReceived(), trustScore() relationships
+- `Visit` model — added review() HasOne relationship
+- `routes/api.php` — added review + trust score + admin review route groups
+
+### Technical notes
+- Trust formula weights are config-driven (`config/trust.php`), not hardcoded — easy to migrate to platform_settings table when built
+- disputes_won/disputes_lost fields exist but stay 0 until Phase 9 implements dispute resolution — recompute() already reads them
+- overall_rating computed at service layer as avg of 3 ratings, stored as decimal(3,2)
+- Trust score recomputed synchronously after review submission and admin visibility toggle
+- Public endpoints (agent reviews, trust scores) require no auth — accessible to all
+
+---
+
 ## [2026-04-06] Phase 13: Identity Verification
 
 **Commit:** `9ce3910`

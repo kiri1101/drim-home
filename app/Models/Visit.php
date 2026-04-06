@@ -109,4 +109,12 @@ class Visit extends Model
     {
         return $this->morphMany(WalletTransaction::class, 'reference');
     }
+
+    /**
+     * Get the review for this visit.
+     */
+    public function review(): HasOne
+    {
+        return $this->hasOne(Review::class);
+    }
 }

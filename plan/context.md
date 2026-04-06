@@ -1009,12 +1009,56 @@ User proposed stripping Scramble from composer.json during test→production mig
 - Cursor pagination for messages (infinite scroll ready)
 - Authorization in service layer (ensureParticipant), not Policies
 
+## 2026-04-06 — Phase 13: Identity Verification
+
+Built Phase 13 before Phase 8 — identity verification is a trust foundation that Reviews + Trust scores can build on.
+
+### What was built
+- 3 enums: DocumentType (CNI, Passport), VerificationStatus (pending/approved/rejected), VerificationAction (submitted/approved/rejected/resubmitted)
+- Config file (`config/verification.php`) instead of platform_settings table — max_attempts=3, cooldown_hours=24, disk=local
+- 2 migrations: identity_verifications (uuid, doc hash, file paths, status, attempt tracking, cooldown, SoftDeletes) + verification_audit_logs (append-only, no updated_at, no SoftDeletes)
+- IdentityVerification model + VerificationAuditLog model
+- VerificationService: submit (attempt/cooldown/duplicate doc checks, file storage), approve, reject, getStatus, listPending — all with audit logging
+- 6 API endpoints: user submit + status, admin list + review + download doc/selfie
+- EnsureIdVerified middleware registered as `verified.id` but NOT applied to existing routes
+- User model: identityVerifications(), latestVerification(), isIdentityVerified()
+- 25 new tests (248 total, 588 assertions)
+- Commit: `9ce3910`
+
+### Key decisions
+- document_number_hash uses regular index (not unique) — uniqueness enforced at service layer against APPROVED records of other users only, to handle same-user resubmissions and soft-deleted records
+- Config-driven limits instead of platform_settings table — table doesn't exist yet, config is sufficient and easy to migrate later
+- verified.id middleware registered but not applied — adding it to agent routes would be a breaking change, defer to deliberate follow-up
+- Audit logs are append-only for compliance/dispute evidence
+- Files stored on local disk at verifications/{user_id}/ — admin-only access via streamed download endpoints
+
+## 2026-04-06 — Phase 8: Reviews + Trust Scores (PENDING COMMIT)
+
+### What was built
+- Config: `config/trust.php` — formula weights and gate thresholds (config-driven, not hardcoded)
+- 2 migrations: reviews (uuid, visit_id unique, 3 ratings, overall_rating, comment, is_visible, composite index), trust_scores (uuid, user_id unique, score/counters, score index)
+- 2 models: Review (HasUuid, SoftDeletes, scopeVisible), TrustScore (HasUuid, SoftDeletes, isTrusted/isEscrowRevoked/hasRankPenalty)
+- 2 factories: ReviewFactory (fiveStars/oneStar/hidden/withComment), TrustScoreFactory (trusted/lowScore/withReviews)
+- ReviewService: submit (guards: completed visit, renter-only, ID-verified, no duplicate; auto-compute overall_rating; trust recompute), getAgentReviews, adminIndex, toggleVisibility
+- TrustScoreService: recompute (aggregate visible reviews, config formula, clamp 0-100), getScore (firstOrCreate)
+- 3 form requests, 2 resources, 2 controllers
+- 6 API endpoints: public (agent reviews, trust scores), auth (submit review, show review), admin (list, toggle visibility)
+- User model: reviewsGiven(), reviewsReceived(), trustScore()
+- Visit model: review() HasOne
+- 33 new tests (281 total, 671 assertions)
+
+### Key decisions
+- Trust formula weights in config/trust.php — easy to migrate to platform_settings when built
+- disputes_won/disputes_lost stay at 0 until Phase 9 — recompute() already reads them
+- overall_rating = avg of 3 ratings, computed at service layer
+- Trust recomputed synchronously (single aggregate query + arithmetic)
+- Public endpoints for agent reviews and trust scores (no auth)
+- is_visible in ReviewResource exposed only to admins (conditional)
+
 ## Still Open
-- Phase 8: Reviews + Trust Scores — post-visit ratings, depends on Visits
 - Phase 9: Disputes + Reports — admin dispute resolution, depends on Visits + Escrow
 - Phase 10: Notifications — DB-driven, cross-cutting
 - Phase 11: Subscriptions + Feature Gating — agent tiers, depends on Auth
 - Phase 12: Admin Dashboard — depends on all
-- Phase 13: Identity Verification — KYC/document upload, can parallel
 - Phase 4 Frontend — Nuxt 4 + Leaflet map (separate project)
 - Final technical documentation (after development + deployment complete)

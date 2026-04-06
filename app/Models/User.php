@@ -169,6 +169,30 @@ class User extends Authenticatable
     }
 
     /**
+     * Get reviews written by this user (as renter).
+     */
+    public function reviewsGiven(): HasMany
+    {
+        return $this->hasMany(Review::class, 'reviewer_id');
+    }
+
+    /**
+     * Get reviews received by this user (as agent).
+     */
+    public function reviewsReceived(): HasMany
+    {
+        return $this->hasMany(Review::class, 'agent_id');
+    }
+
+    /**
+     * Get the user's trust score.
+     */
+    public function trustScore(): HasOne
+    {
+        return $this->hasOne(TrustScore::class);
+    }
+
+    /**
      * Get the user's identity verifications.
      */
     public function identityVerifications(): HasMany

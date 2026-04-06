@@ -4,6 +4,32 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-06] Phase 8: Reviews + Trust Scores
+
+**Commit:** `pending`
+
+### Migrations to run
+1. `2026_04_06_131159_create_reviews_table` — new table
+2. `2026_04_06_131201_create_trust_scores_table` — new table
+
+### New config
+- `config/trust.php` — trust score formula weights and gate thresholds (no env vars, all hardcoded defaults)
+
+### New routes
+- `GET /api/v1/agents/{user}/reviews` — public, agent's visible reviews
+- `GET /api/v1/trust-scores/{user}` — public, user's trust score
+- `POST /api/v1/reviews` — auth + verified.id, submit review
+- `GET /api/v1/reviews/{review}` — auth, view single review
+- `GET /api/v1/admin/reviews` — admin, list all reviews
+- `PATCH /api/v1/admin/reviews/{review}/visibility` — admin, toggle visibility
+
+### Notes
+- No new env vars needed
+- Trust formula weights configurable via config/trust.php — can be migrated to DB-driven platform_settings later
+- disputes_won/disputes_lost fields exist but stay at 0 until Phase 9
+
+---
+
 ## [2026-04-06] Phase 13: Identity Verification
 
 **Commit:** `9ce3910`

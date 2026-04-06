@@ -13,6 +13,8 @@ use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
+use App\Http\Controllers\Api\V1\Review\ReviewController;
+use App\Http\Controllers\Api\V1\Review\TrustScoreController;
 use App\Http\Controllers\Api\V1\Verification\VerificationController;
 use App\Http\Controllers\Api\V1\Visit\VisitController;
 use App\Http\Controllers\Api\V1\Wallet\PaymentWebhookController;
@@ -59,6 +61,10 @@ Route::prefix('v1')->group(function () {
     Route::get('/listings', [ListingController::class, 'index']);
     Route::get('/listings/{listing}', [ListingController::class, 'show']);
 
+    // Public: Agent reviews & trust scores
+    Route::get('/agents/{user}/reviews', [ReviewController::class, 'agentReviews']);
+    Route::get('/trust-scores/{user}', [TrustScoreController::class, 'show']);
+
     // Auth routes (authenticated)
     Route::middleware('auth:sanctum')->group(function () {
         Route::prefix('auth')->group(function () {
@@ -97,6 +103,10 @@ Route::prefix('v1')->group(function () {
         Route::get('/saved-listings', [SavedListingController::class, 'index']);
         Route::post('/saved-listings/{listing}', [SavedListingController::class, 'store']);
         Route::delete('/saved-listings/{listing}', [SavedListingController::class, 'destroy']);
+
+        // Reviews
+        Route::post('/reviews', [ReviewController::class, 'store'])->middleware('verified.id');
+        Route::get('/reviews/{review}', [ReviewController::class, 'show']);
 
         // Visits
         Route::prefix('visits')->group(function () {
@@ -137,6 +147,12 @@ Route::prefix('v1')->group(function () {
         Route::prefix('verification')->group(function () {
             Route::post('/', [VerificationController::class, 'submit']);
             Route::get('/status', [VerificationController::class, 'status']);
+        });
+
+        // Admin: Review management
+        Route::prefix('admin/reviews')->middleware('role:admin')->group(function () {
+            Route::get('/', [ReviewController::class, 'adminIndex']);
+            Route::patch('/{review}/visibility', [ReviewController::class, 'toggleVisibility']);
         });
 
         // Admin: Verification management
