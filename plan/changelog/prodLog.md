@@ -6,7 +6,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ## [2026-04-06] Phase 8: Reviews + Trust Scores
 
-**Commit:** `pending`
+**Commit:** `03f8e66`
 
 ### Migrations to run
 1. `2026_04_06_131159_create_reviews_table` — new table

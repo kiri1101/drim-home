@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-04-06] Phase 8: Reviews + Trust Scores
 
-**Commit:** `pending`
+**Commit:** `03f8e66`
 **Scope:** Post-visit agent reviews, trust score computation, admin moderation
 
 ### Added

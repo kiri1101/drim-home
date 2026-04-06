@@ -1032,7 +1032,7 @@ Built Phase 13 before Phase 8 — identity verification is a trust foundation th
 - Audit logs are append-only for compliance/dispute evidence
 - Files stored on local disk at verifications/{user_id}/ — admin-only access via streamed download endpoints
 
-## 2026-04-06 — Phase 8: Reviews + Trust Scores (PENDING COMMIT)
+## 2026-04-06 — Phase 8: Reviews + Trust Scores (commit `03f8e66`)
 
 ### What was built
 - Config: `config/trust.php` — formula weights and gate thresholds (config-driven, not hardcoded)
