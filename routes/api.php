@@ -13,6 +13,7 @@ use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
+use App\Http\Controllers\Api\V1\Verification\VerificationController;
 use App\Http\Controllers\Api\V1\Visit\VisitController;
 use App\Http\Controllers\Api\V1\Wallet\PaymentWebhookController;
 use App\Http\Controllers\Api\V1\Wallet\WalletController;
@@ -130,6 +131,20 @@ Route::prefix('v1')->group(function () {
             Route::get('/transactions', [WalletController::class, 'transactions']);
             Route::post('/top-up', [WalletController::class, 'topUp'])->middleware('throttle:5,1');
             Route::post('/withdraw', [WalletController::class, 'withdraw'])->middleware('throttle:5,1');
+        });
+
+        // Identity Verification (user)
+        Route::prefix('verification')->group(function () {
+            Route::post('/', [VerificationController::class, 'submit']);
+            Route::get('/status', [VerificationController::class, 'status']);
+        });
+
+        // Admin: Verification management
+        Route::prefix('admin/verifications')->middleware('role:admin')->group(function () {
+            Route::get('/', [VerificationController::class, 'pending']);
+            Route::post('/{verification}/review', [VerificationController::class, 'review']);
+            Route::get('/{verification}/document', [VerificationController::class, 'downloadDocument']);
+            Route::get('/{verification}/selfie', [VerificationController::class, 'downloadSelfie']);
         });
     });
 

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\SocialProvider;
+use App\Enums\VerificationStatus;
 use App\Models\Concerns\HasUuid;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -165,6 +166,34 @@ class User extends Authenticatable
     public function messages(): HasMany
     {
         return $this->hasMany(Message::class, 'sender_id');
+    }
+
+    /**
+     * Get the user's identity verifications.
+     */
+    public function identityVerifications(): HasMany
+    {
+        return $this->hasMany(IdentityVerification::class);
+    }
+
+    /**
+     * Get the user's latest identity verification.
+     */
+    public function latestVerification(): HasOne
+    {
+        return $this->hasOne(IdentityVerification::class)->latestOfMany();
+    }
+
+    /**
+     * Check if the user has an approved identity verification.
+     */
+    public function isIdentityVerified(): bool
+    {
+        if ($this->relationLoaded('latestVerification')) {
+            return $this->latestVerification?->status === VerificationStatus::APPROVED;
+        }
+
+        return $this->identityVerifications()->where('status', VerificationStatus::APPROVED)->exists();
     }
 
     /**
