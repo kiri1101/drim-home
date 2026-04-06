@@ -4,6 +4,34 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-06] Phase 13: Identity Verification
+
+**Commit:** `9ce3910`
+
+### Migrations to run
+1. `2026_04_06_100656_create_identity_verifications_table` — new table
+2. `2026_04_06_100657_create_verification_audit_logs_table` — new table (append-only)
+
+### New env vars (optional)
+- `VERIFICATION_MAX_ATTEMPTS` — default 3
+- `VERIFICATION_COOLDOWN_HOURS` — default 24
+- `VERIFICATION_DISK` — default `local`
+
+### New endpoints
+- `POST /api/v1/verification` — submit documents (authenticated)
+- `GET /api/v1/verification/status` — check status (authenticated)
+- `GET /api/v1/admin/verifications` — list pending (admin)
+- `POST /api/v1/admin/verifications/{uuid}/review` — approve/reject (admin)
+- `GET /api/v1/admin/verifications/{uuid}/document` — download doc (admin)
+- `GET /api/v1/admin/verifications/{uuid}/selfie` — download selfie (admin)
+
+### Notes
+- Verification documents stored on `local` disk at `verifications/{user_id}/` — ensure storage directory is writable
+- `verified.id` middleware registered but not applied to any routes yet — no breaking changes
+- Audit logs are append-only for compliance
+
+---
+
 ## [2026-04-05] Phase 7: Chat (Reverb)
 
 **Commit:** `0a78c54`

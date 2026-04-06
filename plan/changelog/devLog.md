@@ -4,6 +4,38 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-06] Phase 13: Identity Verification
+
+**Commit:** `9ce3910`
+**Scope:** Document upload, admin review workflow, audit trail, cooldown/attempt limits
+
+### Added
+- Enums: `DocumentType` (CNI, Passport), `VerificationStatus` (pending, approved, rejected), `VerificationAction` (submitted, approved, rejected, resubmitted)
+- Config: `config/verification.php` — max_attempts (3), cooldown_hours (24), disk (local), path_prefix
+- Migrations: `create_identity_verifications_table` (uuid, user_id, document_type, document_number_hash, document/selfie paths, status, rejection_reason, reviewed_by, attempt_number, cooldown_until, SoftDeletes), `create_verification_audit_logs_table` (append-only, no updated_at, no SoftDeletes)
+- Models: `IdentityVerification` (HasUuid, HasFactory, SoftDeletes, casts for DocumentType/VerificationStatus), `VerificationAuditLog` (HasUuid, append-only, UPDATED_AT=null, cast for VerificationAction)
+- Factory: `IdentityVerificationFactory` with 5 states (pending, approved, rejected, cooldown, maxAttempts)
+- `VerificationService` — submit (attempt/cooldown/duplicate document checks, file storage, audit log), approve (admin, audit), reject (admin, cooldown set, audit), getStatus, listPending (paginated, per_page capped at 100)
+- Form Requests: `SubmitVerificationRequest` (document_type, document_number, document_file 5MB, selfie_file 5MB), `ReviewVerificationRequest` (decision approve/reject, rejection_reason)
+- Resource: `IdentityVerificationResource` — exposes uuid as id, document_type/status with value+label, never exposes document_number_hash/document_path/selfie_path
+- Controller: `VerificationController` — submit, status (user), pending, review, downloadDocument, downloadSelfie (admin)
+- Middleware: `EnsureIdVerified` — returns 403 "Identity verification required." if user has no approved verification
+- Routes: 6 new endpoints — `POST /verification`, `GET /verification/status` (authenticated), `GET /admin/verifications`, `POST /admin/verifications/{verification}/review`, `GET /admin/verifications/{verification}/document`, `GET /admin/verifications/{verification}/selfie` (admin)
+- Tests: 25 new (248 total, 588 assertions) covering submission, validation, blocking rules (pending/approved/cooldown/max attempts/duplicate doc), status, admin approve/reject, admin file download, EnsureIdVerified middleware
+
+### Changed
+- `User` model — added `identityVerifications()` HasMany, `latestVerification()` HasOne (latestOfMany), `isIdentityVerified()` helper
+- `bootstrap/app.php` — registered `verified.id` middleware alias
+- `routes/api.php` — added verification + admin verification route groups
+
+### Technical notes
+- `document_number_hash` uses regular index (not unique) — uniqueness enforced at service layer against APPROVED records of other users only, allowing same-user resubmissions
+- `verified.id` middleware registered but NOT applied to existing routes — available for future use without breaking changes
+- Verification audit logs are append-only (no updated_at, no SoftDeletes) for compliance/dispute evidence
+- Config-driven limits instead of platform_settings table (not built yet) — easy to migrate later
+
+---
+
 ## [2026-04-05] Phase 7: Chat (Reverb)
 
 **Commit:** `0a78c54`
