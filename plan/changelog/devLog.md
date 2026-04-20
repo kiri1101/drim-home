@@ -4,6 +4,52 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-20] Pre-Phase 9 Security Audit
+
+**Scope:** Cross-phase security + optimization audit covering Phases 1–8 + 13. Fixes applied before starting Phase 9.
+
+### Security fixes
+
+- **IDOR on `Visit::show`** (`VisitController`) — added renter/agent party check; third parties now receive 403.
+- **IDOR on `Review::show`** (`ReviewController`) — restricted to: visible reviews, or reviewer/agent/admin viewing their own/hidden. Third parties receive 403 for hidden reviews.
+- **Race condition on payment webhook credit** (`PaymentService::handleWebhook`) — wrapped status transition + wallet credit in a DB transaction with `lockForUpdate` on `PaymentTransaction`. Re-checks completed status inside the lock to prevent double-credit from concurrent webhook hits.
+- **Wallet creation race** (`WalletService::getOrCreateWallet`) — replaced `$user->wallet ?? create(...)` with `Wallet::firstOrCreate()` to eliminate the race where two concurrent requests could both attempt to create a wallet.
+- **Stale `is_frozen` check** (`WalletService::credit` + `debit`) — moved the frozen-wallet guard inside the locked transaction so the check runs on the freshly locked row, not the caller's stale reference.
+- **Chat file upload type enforcement** (`SendMessageRequest`) — added `mimetypes` rule that varies by message type: IMAGE → image/*, VOICE_NOTE → audio/*, FILE → pdf/docx/txt/image allowlist. Previously accepted any MIME.
+- **User-controlled `visit_fee` removed** (`BookVisitRequest`, `VisitService::book`) — visit fee now sourced from `config('visits.fee')` rather than request input. Prevents renters from underpaying what the platform expects.
+- **Unbounded `scheduled_at`** (`BookVisitRequest`) — added `before:+{max_days} days` using `config('visits.max_schedule_days')` (default 90). Prevents indefinite escrow locks.
+- **Social login account linking by email** (`SocialAuthService::handleProviderCallback`) — existing accounts are now only linked via OAuth-email when the local account's `email_verified_at` is set. Unverified local accounts require password login first before linking social. Email gets marked verified after successful link.
+
+### Optimizations
+
+- **`ProcessEscrowDeadlines` memory** — switched from `->get()` to `->chunkById(100, ...)`. Avoids loading all expired visits into memory under high volume.
+- **`VerificationService::getStatus`** — dropped unused `->with('auditLogs')` eager load. Resource doesn't expose audit logs; was wasted DB work.
+- **`AuthService::register` closure return type** — corrected from `: User` to `: array` (matches actual return + PHPDoc).
+
+### New config
+
+- `config/visits.php` — `fee` (3000), `currency` (XAF), `max_schedule_days` (90), `escrow_deadline_hours` (48). All env-overridable.
+
+### Tests added
+
+- `it('forbids a third party from viewing a visit')` — 403 for non-party on visit show.
+- `it('rejects scheduled_at beyond the max booking window')` — 422 validation error for too-far-out bookings.
+- `it('forbids a third party from viewing a hidden review')` — 403 for non-participant on hidden review.
+- `it('allows the reviewer to view their own hidden review')` — reviewer still sees their own hidden review.
+- `it('allows the agent to view their own hidden review')` — reviewed agent still sees hidden reviews against them.
+
+### Result
+- 286 tests, 680 assertions — all passing (was 281/671).
+- Pint clean.
+
+### Open discussion items (deferred)
+- D1: Login revoking all other sessions — intentional single-session policy or accidental?
+- D3: Withdrawal endpoint debits wallet but does not call a CinetPay payout API — deferred integration or off-platform flow?
+- D4: Document number hash is unsalted SHA-256 — acceptable or upgrade to HMAC-with-pepper?
+- D5: Social login uses `->stateless()` — confirm Nuxt side is handling OAuth state nonce.
+
+---
+
 ## [2026-04-06] Phase 8: Reviews + Trust Scores
 
 **Commit:** `03f8e66`

@@ -4,6 +4,51 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-20] Pre-Phase 9 Security Audit
+
+**Scope:** Security + optimization fixes across Phases 1–8 + 13.
+
+### Breaking API changes
+
+- **`POST /api/v1/visits`** — no longer accepts `visit_fee` in the request body. Fee is now platform-wide via config. Frontend must stop sending `visit_fee`.
+- **`POST /api/v1/visits`** — `scheduled_at` is now capped at 90 days in the future (configurable). Requests beyond the window return 422.
+- **`GET /api/v1/visits/{visit}`** — non-participants now receive 403 instead of 200. Anyone who was using this endpoint without being the renter/agent needs to be audited.
+- **`GET /api/v1/reviews/{review}`** — non-participants viewing *hidden* reviews now receive 403. Visible reviews still return 200 to any authenticated user.
+- **`POST /api/v1/conversations/{conversation}/messages`** — `file` uploads now rejected unless MIME matches the declared `type`: IMAGE (image/*), VOICE_NOTE (audio/*), FILE (pdf/doc/docx/txt/common images).
+- **Social login callback** (`GET /api/v1/auth/social/{provider}/callback`) — if the incoming email matches an existing *unverified* local account, the callback now returns a `RuntimeException` asking the user to sign in with password first. Previously silently linked.
+
+### Migrations to run
+
+None — no schema changes in this audit cycle.
+
+### New config
+
+- `config/visits.php` — platform visit fee and booking window.
+
+### New env vars (all optional with safe defaults)
+
+- `VISIT_FEE` — default 3000 (XAF)
+- `VISIT_CURRENCY` — default XAF
+- `VISIT_MAX_SCHEDULE_DAYS` — default 90
+- `VISIT_ESCROW_DEADLINE_HOURS` — default 48
+
+### Security patches (summary)
+
+- Two IDOR fixes (Visit::show, Review::show for hidden)
+- Payment webhook idempotency hardened against double-credit under concurrent webhooks
+- Wallet creation + frozen-check race conditions closed
+- Chat file uploads restricted by declared message type
+- Visit fee removed from renter-controlled input
+- Social login email-linking only when local email is already verified
+
+### Notes
+
+- No deployment downtime required.
+- Frontends (Nuxt BFF) must be updated for the two breaking changes on `POST /api/v1/visits` (drop `visit_fee` from request payload) before shipping.
+- If any frontend relies on reading arbitrary visits/reviews by UUID for preview/share flows, re-verify those flows against the new 403 responses.
+
+---
+
 ## [2026-04-06] Phase 8: Reviews + Trust Scores
 
 **Commit:** `03f8e66`

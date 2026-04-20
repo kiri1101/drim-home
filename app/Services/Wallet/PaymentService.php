@@ -10,6 +10,7 @@ use App\Enums\WalletTransactionType;
 use App\Models\PaymentTransaction;
 use App\Models\User;
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
@@ -146,34 +147,47 @@ class PaymentService
 
         $status = $this->verifyTransaction($transactionId);
 
-        $payment->update([
-            'status' => $status['payment_status'],
-            'payment_method' => $status['payment_method'],
-            'gateway_response' => $status['raw_response'],
-        ]);
+        DB::transaction(function () use ($payment, $status, $transactionId): void {
+            /** @var PaymentTransaction $locked */
+            $locked = PaymentTransaction::whereKey($payment->id)->lockForUpdate()->first();
 
-        if ($status['payment_status'] === PaymentStatus::COMPLETED) {
-            // Verify the gateway-confirmed amount matches our stored amount
-            $gatewayAmount = $status['raw_response']['data']['amount'] ?? null;
-            if ($gatewayAmount !== null && bccomp((string) $payment->amount, (string) $gatewayAmount, 2) !== 0) {
-                Log::critical('CinetPay webhook: amount mismatch', [
-                    'transaction_id' => $transactionId,
-                    'expected' => $payment->amount,
-                    'received' => $gatewayAmount,
-                ]);
-                $payment->update(['status' => PaymentStatus::FAILED]);
-
+            // Re-check inside the lock — prevents concurrent webhooks double-crediting
+            if ($locked->status === PaymentStatus::COMPLETED) {
                 return;
             }
 
-            $this->walletService->credit(
-                wallet: $payment->wallet,
-                amount: (float) $payment->amount,
-                type: WalletTransactionType::TOPUP,
-                description: 'Top-up via '.($status['payment_method']?->label() ?? 'CinetPay'),
-                reference: $payment,
-            );
-        }
+            if ($status['payment_status'] === PaymentStatus::COMPLETED) {
+                $gatewayAmount = $status['raw_response']['data']['amount'] ?? null;
+
+                if ($gatewayAmount !== null && bccomp((string) $locked->amount, (string) $gatewayAmount, 2) !== 0) {
+                    Log::critical('CinetPay webhook: amount mismatch', [
+                        'transaction_id' => $transactionId,
+                        'expected' => $locked->amount,
+                        'received' => $gatewayAmount,
+                    ]);
+                    $locked->update([
+                        'status' => PaymentStatus::FAILED,
+                        'gateway_response' => $status['raw_response'],
+                    ]);
+
+                    return;
+                }
+
+                $this->walletService->credit(
+                    wallet: $locked->wallet,
+                    amount: (float) $locked->amount,
+                    type: WalletTransactionType::TOPUP,
+                    description: 'Top-up via '.($status['payment_method']?->label() ?? 'CinetPay'),
+                    reference: $locked,
+                );
+            }
+
+            $locked->update([
+                'status' => $status['payment_status'],
+                'payment_method' => $status['payment_method'],
+                'gateway_response' => $status['raw_response'],
+            ]);
+        }, attempts: 3);
     }
 
     /**

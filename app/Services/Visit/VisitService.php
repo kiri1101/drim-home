@@ -54,9 +54,11 @@ class VisitService
         }
 
         $renterWallet = $this->walletService->getOrCreateWallet($renter);
-        $visitFee = (string) ($data['visit_fee'] ?? '3000.00');
+        $visitFee = (string) config('visits.fee');
+        $currency = (string) config('visits.currency');
+        $escrowHours = (int) config('visits.escrow_deadline_hours');
 
-        return DB::transaction(function () use ($renter, $listing, $data, $renterWallet, $visitFee) {
+        return DB::transaction(function () use ($renter, $listing, $data, $renterWallet, $visitFee, $currency, $escrowHours) {
             $scheduledAt = $data['scheduled_at'] ?? null;
 
             $visit = Visit::create([
@@ -65,11 +67,11 @@ class VisitService
                 'agent_id' => $listing->user_id,
                 'scheduled_at' => $scheduledAt,
                 'visit_fee' => $visitFee,
-                'currency' => 'XAF',
+                'currency' => $currency,
                 'status' => VisitStatus::PENDING,
                 'escrow_status' => EscrowStatus::PENDING_PAYMENT,
                 'escrow_deadline_at' => $scheduledAt
-                    ? now()->parse($scheduledAt)->addHours(48)
+                    ? now()->parse($scheduledAt)->addHours($escrowHours)
                     : null,
             ]);
 
@@ -172,7 +174,7 @@ class VisitService
                 if ($visit->status === VisitStatus::PENDING) {
                     $updates['status'] = VisitStatus::SCHEDULED;
                     if (! $visit->escrow_deadline_at && $visit->scheduled_at) {
-                        $updates['escrow_deadline_at'] = $visit->scheduled_at->copy()->addHours(48);
+                        $updates['escrow_deadline_at'] = $visit->scheduled_at->copy()->addHours((int) config('visits.escrow_deadline_hours'));
                     }
                 }
             }

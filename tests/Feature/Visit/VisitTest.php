@@ -308,6 +308,33 @@ it('shows a single visit', function () {
         ->assertJsonPath('data.id', $visit->uuid);
 });
 
+it('forbids a third party from viewing a visit', function () {
+    $visit = Visit::factory()->create();
+    $stranger = User::factory()->create();
+
+    $response = $this->actingAs($stranger)->getJson("/api/v1/visits/{$visit->uuid}");
+
+    $response->assertForbidden();
+});
+
+it('rejects scheduled_at beyond the max booking window', function () {
+    $agent = User::factory()->create();
+    $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
+
+    $renter = User::factory()->create();
+    Wallet::factory()->withBalance(10000)->create(['user_id' => $renter->id]);
+
+    $maxDays = (int) config('visits.max_schedule_days');
+
+    $response = $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays($maxDays + 10)->toISOString(),
+    ]);
+
+    $response->assertUnprocessable()
+        ->assertJsonValidationErrors('scheduled_at');
+});
+
 // ── Escrow deadline processing ───────────────────────────────────
 
 it('releases escrow when deadline passes and agent confirmed', function () {

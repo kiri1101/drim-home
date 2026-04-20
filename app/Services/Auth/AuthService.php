@@ -26,7 +26,7 @@ class AuthService
      */
     public function register(array $data): array
     {
-        return DB::transaction(function () use ($data): User {
+        return DB::transaction(function () use ($data): array {
             $user = User::create([
                 'first_name' => $data['first_name'],
                 'last_name' => $data['last_name'],

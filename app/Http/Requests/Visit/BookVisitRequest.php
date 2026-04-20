@@ -19,10 +19,11 @@ class BookVisitRequest extends FormRequest
      */
     public function rules(): array
     {
+        $maxDays = config('visits.max_schedule_days');
+
         return [
             'market_activity_id' => ['required', 'string', 'uuid'],
-            'scheduled_at' => ['nullable', 'date', 'after:now'],
-            'visit_fee' => ['nullable', 'numeric', 'min:500', 'max:100000'],
+            'scheduled_at' => ['nullable', 'date', 'after:now', "before:+{$maxDays} days"],
         ];
     }
 }

@@ -11,6 +11,7 @@ use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Laravel\Socialite\Facades\Socialite;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 
 /**
@@ -53,6 +54,13 @@ class SocialAuthService
 
             if (! $user) {
                 $user = User::where('email', $socialUser->getEmail())->first();
+
+                // Only link-by-email when the existing account's email is verified.
+                // Otherwise an attacker who controls an OAuth-verified email matching
+                // an unverified local account could take it over.
+                if ($user && $user->email_verified_at === null && $user->social_provider_id === null) {
+                    throw new RuntimeException('An account with this email already exists. Please sign in with your password first to link social login.');
+                }
             }
 
             if ($user) {
@@ -61,6 +69,7 @@ class SocialAuthService
                     $user->update([
                         'social_provider' => $provider,
                         'social_provider_id' => $socialUser->getId(),
+                        'email_verified_at' => $user->email_verified_at ?? now(),
                     ]);
                 }
             } else {

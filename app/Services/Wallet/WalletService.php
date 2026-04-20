@@ -21,10 +21,10 @@ class WalletService
      */
     public function getOrCreateWallet(User $user): Wallet
     {
-        return $user->wallet ?? $user->wallet()->create([
-            'balance' => 0,
-            'currency' => 'XAF',
-        ]);
+        return Wallet::firstOrCreate(
+            ['user_id' => $user->id],
+            ['balance' => 0, 'currency' => 'XAF'],
+        );
     }
 
     /**
@@ -52,13 +52,13 @@ class WalletService
             throw new InvalidArgumentException('Credit amount must be positive.');
         }
 
-        if ($wallet->is_frozen) {
-            throw new RuntimeException('Wallet is frozen. Contact support.');
-        }
-
         return DB::transaction(function () use ($wallet, $amount, $type, $description, $reference, $metadata) {
             /** @var Wallet $wallet */
             $wallet = Wallet::lockForUpdate()->find($wallet->id);
+
+            if ($wallet->is_frozen) {
+                throw new RuntimeException('Wallet is frozen. Contact support.');
+            }
 
             $newBalance = bcadd((string) $wallet->balance, (string) $amount, 2);
 
@@ -93,13 +93,13 @@ class WalletService
             throw new InvalidArgumentException('Debit amount must be positive.');
         }
 
-        if ($wallet->is_frozen) {
-            throw new RuntimeException('Wallet is frozen. Contact support.');
-        }
-
         return DB::transaction(function () use ($wallet, $amount, $type, $description, $reference, $metadata) {
             /** @var Wallet $wallet */
             $wallet = Wallet::lockForUpdate()->find($wallet->id);
+
+            if ($wallet->is_frozen) {
+                throw new RuntimeException('Wallet is frozen. Contact support.');
+            }
 
             if (bccomp((string) $wallet->balance, (string) $amount, 2) < 0) {
                 throw new RuntimeException('Insufficient balance.');

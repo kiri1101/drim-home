@@ -41,6 +41,17 @@ class ReviewController extends Controller
      */
     public function show(Review $review): JsonResponse
     {
+        $user = request()->user();
+
+        $canView = $review->is_visible
+            || $review->reviewer_id === $user->id
+            || $review->agent_id === $user->id
+            || $user->hasRole('admin');
+
+        if (! $canView) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
         $review = $this->reviewService->show($review);
 
         return response()->json([

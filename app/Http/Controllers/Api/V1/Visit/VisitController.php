@@ -49,6 +49,12 @@ class VisitController extends Controller
      */
     public function show(Visit $visit): JsonResponse
     {
+        $userId = request()->user()->id;
+
+        if ($visit->renter_id !== $userId && $visit->agent_id !== $userId) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
         $visit->load(['marketActivity', 'renter', 'agent']);
 
         return response()->json([

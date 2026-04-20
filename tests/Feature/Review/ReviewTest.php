@@ -291,6 +291,35 @@ it('shows a single review', function () {
         ->assertJsonPath('data.listing_accuracy', $review->listing_accuracy);
 });
 
+it('forbids a third party from viewing a hidden review', function () {
+    $review = Review::factory()->hidden()->create();
+    $stranger = User::factory()->create();
+
+    $response = $this->actingAs($stranger)->getJson("/api/v1/reviews/{$review->uuid}");
+
+    $response->assertForbidden();
+});
+
+it('allows the reviewer to view their own hidden review', function () {
+    $review = Review::factory()->hidden()->create();
+    $reviewer = User::find($review->reviewer_id);
+
+    $response = $this->actingAs($reviewer)->getJson("/api/v1/reviews/{$review->uuid}");
+
+    $response->assertOk()
+        ->assertJsonPath('data.id', $review->uuid);
+});
+
+it('allows the agent to view their own hidden review', function () {
+    $review = Review::factory()->hidden()->create();
+    $agent = User::find($review->agent_id);
+
+    $response = $this->actingAs($agent)->getJson("/api/v1/reviews/{$review->uuid}");
+
+    $response->assertOk()
+        ->assertJsonPath('data.id', $review->uuid);
+});
+
 // ── Admin ───────────────────────────────────────────────────────
 
 it('allows admin to list all reviews including hidden', function () {

@@ -131,7 +131,6 @@ class VerificationService
     public function getStatus(User $user): ?IdentityVerification
     {
         return $user->identityVerifications()
-            ->with('auditLogs')
             ->latest()
             ->first();
     }

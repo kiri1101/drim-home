@@ -23,7 +23,10 @@ class ProcessEscrowDeadlines extends Command
      */
     public function handle(EscrowService $escrowService): int
     {
-        $visits = Visit::query()
+        $processed = 0;
+        $errors = 0;
+
+        Visit::query()
             ->where('escrow_deadline_at', '<=', now())
             ->whereIn('escrow_status', [EscrowStatus::PAID, EscrowStatus::CONFIRMED])
             ->whereNotIn('status', [
@@ -31,45 +34,42 @@ class ProcessEscrowDeadlines extends Command
                 VisitStatus::CANCELLED,
                 VisitStatus::EXPIRED,
             ])
-            ->get();
+            ->chunkById(100, function ($visits) use ($escrowService, &$processed, &$errors): void {
+                foreach ($visits as $visit) {
+                    try {
+                        DB::transaction(function () use ($visit, $escrowService): void {
+                            /** @var Visit $visit */
+                            $visit = Visit::lockForUpdate()->find($visit->id);
 
-        $processed = 0;
-        $errors = 0;
+                            // Silence rules: agent confirmed + renter silent → release to agent
+                            if ($visit->agent_confirmed_at !== null && $visit->renter_confirmed_at === null) {
+                                $escrowService->release($visit);
+                                $visit->update([
+                                    'status' => VisitStatus::COMPLETED,
+                                    'escrow_status' => EscrowStatus::COMPLETED,
+                                ]);
 
-        foreach ($visits as $visit) {
-            try {
-                DB::transaction(function () use ($visit, $escrowService) {
-                    /** @var Visit $visit */
-                    $visit = Visit::lockForUpdate()->find($visit->id);
+                                return;
+                            }
 
-                    // Silence rules: agent confirmed + renter silent → release to agent
-                    if ($visit->agent_confirmed_at !== null && $visit->renter_confirmed_at === null) {
-                        $escrowService->release($visit);
-                        $visit->update([
-                            'status' => VisitStatus::COMPLETED,
-                            'escrow_status' => EscrowStatus::COMPLETED,
+                            // All other cases → refund to renter
+                            $escrowService->refund($visit);
+                            $visit->update([
+                                'status' => VisitStatus::EXPIRED,
+                                'escrow_status' => EscrowStatus::EXPIRED,
+                            ]);
+                        }, attempts: 3);
+
+                        $processed++;
+                    } catch (\Throwable $e) {
+                        $errors++;
+                        Log::error("Failed to process escrow deadline for visit #{$visit->uuid}", [
+                            'visit_id' => $visit->id,
+                            'error' => $e->getMessage(),
                         ]);
-
-                        return;
                     }
-
-                    // All other cases → refund to renter
-                    $escrowService->refund($visit);
-                    $visit->update([
-                        'status' => VisitStatus::EXPIRED,
-                        'escrow_status' => EscrowStatus::EXPIRED,
-                    ]);
-                }, attempts: 3);
-
-                $processed++;
-            } catch (\Throwable $e) {
-                $errors++;
-                Log::error("Failed to process escrow deadline for visit #{$visit->uuid}", [
-                    'visit_id' => $visit->id,
-                    'error' => $e->getMessage(),
-                ]);
-            }
-        }
+                }
+            });
 
         $this->info("Processed {$processed} visit(s). Errors: {$errors}.");
 
