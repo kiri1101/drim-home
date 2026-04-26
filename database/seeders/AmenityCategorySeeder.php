@@ -1,37 +1,27 @@
 <?php
 
+declare(strict_types=1);
+
 namespace Database\Seeders;
 
-// use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Models\AmenityCategory;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 
 class AmenityCategorySeeder extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
     public function run(): void
     {
-        DB::table('amenity_categories')->insert([
-            [
-                'name' => 'Utility',
-                'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now()
-            ],
-            [
-                'name' => 'Security',
-                'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now()
-            ],
-            [
-                'name' => 'Luxury',
-                'is_active' => true,
-                'created_at' => now(),
-                'updated_at' => now()
-            ],
-        ]);
+        $categories = [
+            ['name' => 'Utility',  'is_active' => true],
+            ['name' => 'Security', 'is_active' => true],
+            ['name' => 'Luxury',   'is_active' => true],
+        ];
+
+        foreach ($categories as $category) {
+            AmenityCategory::updateOrCreate(
+                ['name' => $category['name']],
+                $category,
+            );
+        }
     }
 }

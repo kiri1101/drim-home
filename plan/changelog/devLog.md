@@ -4,6 +4,75 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-26] Phase 5.5 Commit A — Reference data + MaxMind plumbing
+
+**Scope:** First of three commits for Phase 5.5 (multi-currency foundations + D2). This commit establishes the reference data tables (currencies, countries, payment gateways, fee bounds) and the MaxMind GeoLite2 download/refresh pipeline. No domain-model wiring yet — that lands in Commit B.
+
+### New tables + models
+
+- `currencies` (XAF active; XOF, NGN, USD, EUR seeded inactive)
+- `countries` (6 CEMAC active: CM, CF, TD, CG, GQ, GA — all on XAF)
+- `country_currency` pivot (multi-currency-per-country support)
+- `payment_gateways` (CinetPay active; Flutterwave, Paystack inactive placeholders)
+- `country_currency_gateway` triple-pivot (which gateway processes which currency in which country — 6 CEMAC rows pointing to CinetPay)
+- `currency_visit_fee_bounds` (XAF: min 1000, max 10000, default 3000 — admin-tunable, replaces `config('visits.fee')` in Commit B)
+- Models: `Country`, `Currency`, `PaymentGateway`, `CurrencyVisitFeeBound` (all with `HasUuid` + `SoftDeletes`)
+- Seeders: `CurrencySeeder`, `CountrySeeder`, `PaymentGatewaySeeder`, `CountryCurrencyGatewaySeeder`, `CurrencyVisitFeeBoundSeeder` — all idempotent via `updateOrCreate`, registered in `DatabaseSeeder`
+
+### MaxMind GeoLite2 plumbing
+
+- `composer require geoip2/geoip2:^3.3`
+- `config/geoip.php` — exposes account_id, license_key, edition_id, database_path, download_url
+- `app/Console/Commands/UpdateGeoIpDatabase.php` (`php artisan geoip:update`):
+  - License-key-as-query-param auth (NOT Basic Auth — MaxMind's permalink endpoint does not honour Basic Auth; misreading docs cost an hour during implementation)
+  - Streams tarball to a tmp dir via Guzzle `sink`, extracts via `PharData`, walks the dated subdir to find the `.mmdb`, atomically renames to the final path
+  - Cleanup uses recursive `scandir` (not `RecursiveDirectoryIterator`) — the iterator can hold file handles on Windows that block `rmdir`
+  - Returns `SUCCESS` / `FAILURE` exit codes for cron monitoring; logs build epoch + size to the app log
+- `routes/console.php` — `Schedule::command('geoip:update')->tuesdays()->at('03:00')->withoutOverlapping()` (MaxMind ships Tue/Fri; satisfies the 30-day update requirement in the GeoLite2 EULA)
+- `AppServiceProvider::assertGeoIpConfigured()` — boot guard mirroring the pepper guard from D4. Fails fast outside local/testing if `MAXMIND_LICENSE_KEY` is empty
+- `.gitignore` — `/storage/app/private/geoip/` (DB is downloaded post-deploy, never committed)
+
+### Latent bugs surfaced + fixed
+
+- **`DatabaseSeeder` had `WithoutModelEvents`** — disables Eloquent's `creating` event, which is what `HasUuid::bootHasUuid()` hooks into. Any `Model::updateOrCreate(...)` seeder call would have failed with a NOT NULL violation on `uuid`. Hidden because the dev DB had been seeded once before the UUID migration landed and never refreshed. Removed the trait.
+- **`PropertyTypeSeeder` and `AmenityCategorySeeder`** used raw `DB::table()->insert()` which never triggers model events — same UUID-not-populated failure path. Refactored both to `Model::updateOrCreate(...)`. They're now idempotent too.
+
+### Tests
+
+- `tests/Feature/Seeders/CurrencySeederTest.php` (4)
+- `tests/Feature/Seeders/CountrySeederTest.php` (5)
+- `tests/Feature/Seeders/PaymentGatewaySeederTest.php` (3)
+- `tests/Feature/Seeders/CountryCurrencyGatewaySeederTest.php` (2)
+- `tests/Feature/Seeders/CurrencyVisitFeeBoundSeederTest.php` (2)
+- `tests/Feature/Console/UpdateGeoIpDatabaseTest.php` (3) — builds an in-memory `.tar.gz` fixture via `PharData`, fakes the HTTP response, asserts atomic install + missing-creds + 401-failure paths
+
+### Test suite
+
+- 315 → 333 tests, 770 → 821 assertions, all green.
+
+### Files created
+
+- `app/Models/{Country,Currency,PaymentGateway,CurrencyVisitFeeBound}.php`
+- `app/Console/Commands/UpdateGeoIpDatabase.php`
+- `config/geoip.php`
+- 6 migrations under `database/migrations/2026_04_26_120000-120005`
+- 5 seeders under `database/seeders/`
+- 6 test files under `tests/Feature/{Seeders,Console}/`
+
+### Files modified
+
+- `app/Providers/AppServiceProvider.php` — `assertGeoIpConfigured()` boot guard
+- `database/seeders/{DatabaseSeeder,AmenityCategorySeeder,PropertyTypeSeeder}.php`
+- `routes/console.php` — weekly geoip:update schedule
+- `.env`, `.env.example`, `.gitignore`, `composer.json`, `composer.lock`
+
+### Notes
+
+- The MaxMind dev license key is held by the developer and lives only in local `.env` — not committed. Test/prod keys will be generated at deploy time per the prodLog.
+- Real `php artisan geoip:update` against MaxMind succeeded during implementation — installed `GeoLite2-Country.mmdb` (~9.4 MB), verified `8.8.8.8 → US` and `41.205.0.1 → CM`.
+
+---
+
 ## [2026-04-26] Auth Hardening (D4 + D1 + D5)
 
 **Scope:** Mini-phase 1 of the post-Phase 8 sequence — closes the remaining D-items from the pre-Phase 9 security audit. One commit, three concerns.

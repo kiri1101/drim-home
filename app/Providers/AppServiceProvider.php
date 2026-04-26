@@ -27,6 +27,7 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureApiDocs();
         $this->assertVerificationPepperConfigured();
+        $this->assertGeoIpConfigured();
     }
 
     /**
@@ -42,6 +43,24 @@ class AppServiceProvider extends ServiceProvider
 
         if ((string) config('verification.hash_pepper') === '') {
             throw new \RuntimeException('VERIFICATION_HASH_PEPPER must be set in non-local environments.');
+        }
+    }
+
+    /**
+     * Fail fast outside local/testing if MaxMind credentials are missing.
+     * The GeoIP database is downloaded with these creds and provides the IP-fallback
+     * branch of country inference at registration; without it, only phone-based
+     * inference works. The local .mmdb file is allowed to be absent — it's seeded
+     * post-deploy via `php artisan geoip:update`.
+     */
+    private function assertGeoIpConfigured(): void
+    {
+        if ($this->app->environment('local', 'testing')) {
+            return;
+        }
+
+        if ((string) config('geoip.license_key') === '') {
+            throw new \RuntimeException('MAXMIND_LICENSE_KEY must be set in non-local environments.');
         }
     }
 

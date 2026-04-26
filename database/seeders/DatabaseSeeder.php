@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 
 class DatabaseSeeder extends Seeder
 {
-    use WithoutModelEvents;
+    // WithoutModelEvents intentionally NOT used: the HasUuid trait relies on
+    // the model `creating` event to populate the uuid column, which is NOT NULL.
+    // Disabling events here would cause every Model::updateOrCreate(...) seeder
+    // call to fail with a not-null violation on uuid.
 
     /**
      * Seed the application's database.
@@ -20,6 +22,11 @@ class DatabaseSeeder extends Seeder
             RoleSeeder::class,
             PropertyTypeSeeder::class,
             AmenityCategorySeeder::class,
+            CurrencySeeder::class,
+            CountrySeeder::class,
+            PaymentGatewaySeeder::class,
+            CountryCurrencyGatewaySeeder::class,
+            CurrencyVisitFeeBoundSeeder::class,
         ]);
     }
 }

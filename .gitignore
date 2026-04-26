@@ -18,6 +18,7 @@
 /public/storage
 /storage/*.key
 /storage/pail
+/storage/app/private/geoip/
 /vendor
 Homestead.json
 Homestead.yaml

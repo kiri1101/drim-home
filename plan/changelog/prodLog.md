@@ -4,6 +4,71 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-26] Phase 5.5 Commit A — Reference data + MaxMind plumbing
+
+### Required env additions
+
+- `MAXMIND_ACCOUNT_ID` — numeric account ID from MaxMind portal. Required outside local/testing.
+- `MAXMIND_LICENSE_KEY` — license key generated in *Account → Manage License Keys*. Required outside local/testing. Boot fails fast if missing.
+- `MAXMIND_GEOIP_EDITION_ID` — defaults to `GeoLite2-Country`.
+- `MAXMIND_GEOIP_DB_PATH` — defaults to `storage/app/private/geoip/GeoLite2-Country.mmdb`. Override only if a different path is required.
+
+### Per-environment provisioning
+
+1. Sign in to https://www.maxmind.com/en/account
+2. *Manage License Keys* → *Generate new license key*. Name it `drim-home-test` for staging or `drim-home-prod` for production.
+3. Copy the Account ID (numeric) and License Key (alphanumeric) into the environment's secrets store. The license key is shown once.
+4. Set the env vars above. Boot guard will throw `RuntimeException: MAXMIND_LICENSE_KEY must be set in non-local environments` if missing.
+
+### First-time install
+
+After the deployment lands and migrations have run:
+
+1. SSH to the host
+2. `php artisan geoip:update` — downloads ~9.4 MB tarball from MaxMind, extracts, atomically installs `.mmdb` to `storage/app/private/geoip/`
+3. Verify: `ls -lh storage/app/private/geoip/GeoLite2-Country.mmdb` should show ~9 MB. Tail the app log for the `GeoIP database updated` entry.
+4. The scheduled task takes over from there — confirm with `php artisan schedule:list` (should show `php artisan geoip:update` weekly Tuesday 03:00).
+
+### Migrations
+
+Six new tables, all forward-only and additive:
+
+- `currencies`
+- `countries`
+- `country_currency` (pivot)
+- `payment_gateways`
+- `country_currency_gateway` (triple pivot)
+- `currency_visit_fee_bounds`
+
+No backfill of existing rows in this commit — the foreign keys are introduced on `wallets`, `profiles`, and `market_activities` in Commit B.
+
+### Seed data
+
+After migrations:
+
+1. `php artisan db:seed --class=DatabaseSeeder` — idempotent. Seeds 5 currencies, 6 CEMAC countries, 3 payment gateways, 6 country/currency/gateway pivot rows, 1 fee-bounds row (XAF: 1000 / 10000 / 3000).
+2. **Pre-launch only**: `migrate:fresh --seed` is acceptable in non-prod environments. Production has never had data — first-deploy will be `migrate` + `db:seed` from scratch.
+
+### Latent bug fixes shipping in this commit
+
+`DatabaseSeeder` had the `WithoutModelEvents` trait which silently disabled `HasUuid::bootHasUuid()` (the `creating` event hook that populates the `uuid` column). Any `Model::updateOrCreate(...)` seeder call would have failed with a NOT NULL violation on `uuid` if `migrate:fresh --seed` had been run after the UUID migration landed. The trait is now removed and `PropertyTypeSeeder` + `AmenityCategorySeeder` were refactored from raw `DB::table()->insert()` to `Model::updateOrCreate(...)`. No deployment action — the fix is implicit in this commit.
+
+### Breaking changes
+
+None.
+
+### Pre-deploy checklist
+
+- [ ] MaxMind license key generated for the target environment
+- [ ] `MAXMIND_ACCOUNT_ID` and `MAXMIND_LICENSE_KEY` set in env
+- [ ] Run migrations
+- [ ] Run seeders
+- [ ] Run `php artisan geoip:update` once manually
+- [ ] Verify `php artisan schedule:list` shows `geoip:update`
+- [ ] Confirm the OS-level cron / systemd timer is invoking `php artisan schedule:run` every minute (this is the `escrow:process-deadlines` mechanism — same setup applies)
+
+---
+
 ## [2026-04-26] Auth Hardening (D4 + D1 + D5)
 
 ### Required env additions
