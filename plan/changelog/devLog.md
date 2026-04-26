@@ -4,6 +4,53 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-26] Auth Hardening (D4 + D1 + D5)
+
+**Scope:** Mini-phase 1 of the post-Phase 8 sequence — closes the remaining D-items from the pre-Phase 9 security audit. One commit, three concerns.
+
+### D4 — HMAC-SHA256 with env pepper for document number hashing
+
+- `VerificationService::hashDocumentNumber()` now uses `hash_hmac('sha256', $documentNumber, config('verification.hash_pepper'))`.
+- `config/verification.php` exposes `hash_pepper` from `VERIFICATION_HASH_PEPPER`. Required outside local/testing.
+- `AppServiceProvider::assertVerificationPepperConfigured()` fails fast at boot in non-dev environments when the pepper is empty.
+- Tests: `stores HMAC-SHA256 of document number, not plain SHA-256`, `throws when VERIFICATION_HASH_PEPPER is empty at submission`. Updated the legacy duplicate-detection test to seed with HMAC.
+
+### D1 — Multi-session auth with guardrails
+
+- Dropped `tokens()->delete()` from `AuthService::login`. Tokens now coexist per device.
+- `AuthService` accepts `device_name` (optional) and falls back to `User-Agent` then a placeholder. Re-login from the same `device_name` revokes only that device's prior token.
+- `config/sanctum.php` `expiration` is now env-driven (`SANCTUM_TOKEN_TTL_MINUTES`, default 30 days).
+- New `Api/V1/Auth/SessionController` + `V1/SessionResource`:
+  - `GET    /api/v1/auth/sessions` — list active sessions with `is_current` flag
+  - `DELETE /api/v1/auth/sessions/{id}` — revoke a specific device
+  - `POST   /api/v1/auth/logout-everywhere` — revoke all tokens for the user
+- `LoginRequest` and `RegisterRequest` accept `device_name` (nullable, max 255).
+- `User` model now uses `Laravel\Sanctum\HasApiTokens` (latent gap — `createToken` was being called without the trait).
+- Tests: 7 new in `tests/Feature/Auth/AuthTest.php` (register/login/multi-session/dedup/logout) and 6 new in `tests/Feature/Auth/SessionTest.php` (list/revoke/cross-user 404/logout-everywhere/auth required/expiry config).
+
+### D5 — Social auth: signed state + PKCE + Policy B
+
+- New `Services/Auth/OAuthStateService` issues self-contained, HMAC-signed state tokens with embedded PKCE `code_verifier`. No server-side session storage; replay protection via cache-marked nonces.
+- `SocialAuthService::generateRedirectUrl` returns `{url, state}`; injects `state`, `code_challenge`, `code_challenge_method=S256` into Socialite via `with(...)`.
+- `SocialAuthService::handleProviderCallback` validates state, extracts the verifier, completes the PKCE token exchange, then resolves the user.
+- **Policy B** — email collisions throw `EmailAlreadyExistsException` → `422 EMAIL_EXISTS_REQUIRES_LINK { email, provider }`. Social linking must be initiated by an authenticated user (post-MVP); auto-link is forbidden.
+- `SocialAuthController::callback` is now `POST` and accepts `{code, state, device_name?}` from the Nuxt callback page (the provider redirects the browser to Nuxt, Nuxt POSTs to Laravel).
+- `routes/api.php` flips the social callback from `GET` → `POST`.
+- `.env` / `.env.example` — `GOOGLE_REDIRECT_URI`, `FACEBOOK_REDIRECT_URI`, `APPLE_REDIRECT_URI` repointed to `${FRONTEND_URL}/auth/{provider}/callback`. Added `OAUTH_STATE_TTL_SECONDS`, `OAUTH_ALLOWED_REDIRECT_URIS`.
+- `config/auth.php` adds `oauth_state_ttl`.
+- Tests: 7 in `tests/Feature/Auth/OAuthStateServiceTest.php` (issue/round-trip/tamper body/tamper sig/malformed/expired/replay), 8 in `tests/Feature/Auth/SocialAuthTest.php` (redirect URL, unknown provider, new user create, existing linked user, Policy B collision, invalid state, replayed state, request validation).
+
+### Test suite
+
+- 286 → 315 tests, 680 → 770 assertions, all green.
+
+### Notes
+
+- `Sanctum::expiration()` enforces TTL via the `created_at` field, not by setting `expires_at` on the token row.
+- Session revocation tests need `Auth::forgetGuards()` between requests because the AuthManager caches resolved guards in the shared test container — not a production concern.
+
+---
+
 ## [2026-04-20] Pre-Phase 9 Security Audit
 
 **Scope:** Cross-phase security + optimization audit covering Phases 1–8 + 13. Fixes applied before starting Phase 9.

@@ -114,4 +114,12 @@ return [
 
     'password_timeout' => env('AUTH_PASSWORD_TIMEOUT', 10800),
 
+    /*
+     * TTL (in seconds) for the signed OAuth state token returned by
+     * /api/v1/auth/social/{provider}/redirect. The PKCE code_verifier is
+     * embedded inside the state, so the value bounds how long a callback may
+     * lag the redirect before being rejected as expired.
+     */
+    'oauth_state_ttl' => (int) env('OAUTH_STATE_TTL_SECONDS', 600),
+
 ];

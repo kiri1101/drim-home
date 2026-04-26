@@ -42,7 +42,7 @@ class VerificationService
             throw new RuntimeException("Please wait until {$existing->cooldown_until->toDateTimeString()} before resubmitting.");
         }
 
-        $documentHash = hash('sha256', $data['document_number']);
+        $documentHash = $this->hashDocumentNumber($data['document_number']);
 
         $existingApproved = IdentityVerification::where('document_number_hash', $documentHash)
             ->where('status', VerificationStatus::APPROVED)
@@ -148,6 +148,22 @@ class VerificationService
             ->with('user')
             ->latest()
             ->paginate($perPage);
+    }
+
+    /**
+     * HMAC-SHA256 of the document number using a server-side pepper. A database
+     * leak alone is insufficient to brute-force document numbers without also
+     * obtaining the pepper from the application environment.
+     */
+    private function hashDocumentNumber(string $documentNumber): string
+    {
+        $pepper = (string) config('verification.hash_pepper');
+
+        if ($pepper === '') {
+            throw new RuntimeException('VERIFICATION_HASH_PEPPER is not configured.');
+        }
+
+        return hash_hmac('sha256', $documentNumber, $pepper);
     }
 
     private function logAudit(

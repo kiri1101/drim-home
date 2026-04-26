@@ -1055,10 +1055,113 @@ Built Phase 13 before Phase 8 — identity verification is a trust foundation th
 - Public endpoints for agent reviews and trust scores (no auth)
 - is_visible in ReviewResource exposed only to admins (conditional)
 
-## Still Open
+## Still Open (pre-2026-04-25)
 - Phase 9: Disputes + Reports — admin dispute resolution, depends on Visits + Escrow
 - Phase 10: Notifications — DB-driven, cross-cutting
 - Phase 11: Subscriptions + Feature Gating — agent tiers, depends on Auth
 - Phase 12: Admin Dashboard — depends on all
 - Phase 4 Frontend — Nuxt 4 + Leaflet map (separate project)
 - Final technical documentation (after development + deployment complete)
+
+## 2026-04-25 — Status Review + D1-D5 Resolution + Phase 5.5 Design + Regulatory Posture
+
+### Session goals achieved
+- Reviewed implementation status (all 13 strategy phases mapped to commits and remaining work)
+- Resolved all 5 open audit items (D1-D5) carried over from pre-Phase 9 audit
+- Designed new Phase 5.5 (Multi-currency foundations) prompted by user's expansion thinking
+- Conducted full CEMAC e-money regulatory analysis and ratified Posture 1
+- Rescoped D3 from generic withdrawal to agent-payout + renter-refund
+- Settled three remaining UX/process questions (terminology, lawyer timing, CinetPay outreach)
+- Approved consolidated implementation plan
+- Created `plan/regulatory_decisions.md` for ongoing reference
+
+### D1 — Multi-session auth (DECIDED)
+Replace single-session with multi-device sessions plus guardrails:
+- Drop `tokens()->delete()` from `AuthService::login`
+- Set `sanctum.expiration` to 30 days (43200 min, env-overridable via `SANCTUM_TOKEN_TTL_MINUTES`)
+- Per-device token names from optional `device_name` payload (default = derived from User-Agent)
+- Three new endpoints: `GET /auth/sessions`, `DELETE /auth/sessions/{id}`, `POST /auth/logout-everywhere`
+- New `SessionController` + `SessionResource`
+- Deferred to Phase 10: "new login from new device" notification
+- Deferred to Phase 11: per-plan max-concurrent-devices feature gate
+
+### D2 — Visit fee model (DECIDED, folded into Phase 5.5)
+Agent-set per-listing visit fee with platform-enforced bounds. Renter sees fee on listing detail before booking. Bounds are per-currency, DB-driven (`currency_visit_fee_bounds` table) for admin tunability without redeploy.
+
+### D3 — Withdrawal payout (RESCOPED — DECIDED)
+Original: implement CinetPay disbursement so generic user withdrawal works.
+Rescoped (under Posture 1): drop generic withdrawal, build:
+- `agent_earnings` append-only ledger (accrue on escrow release)
+- `AgentPayoutService` with CinetPay disbursement, status polling, refund-on-failure, structured invoicing for regulatory defensibility
+- `RefundService` for renter unused-balance returns to original payment method (closed-loop)
+- `WalletController::withdraw` removed or admin-restricted
+- All flows audit-logged
+
+### D4 — Doc number hash (DECIDED)
+Replace unsalted SHA-256 with HMAC-SHA256 using env-stored pepper:
+- `hash('sha256', ...)` → `hash_hmac('sha256', $n, config('verification.hash_pepper'))`
+- New env var `VERIFICATION_HASH_PEPPER` (64-byte random hex)
+- Runtime guard in `AppServiceProvider::boot()` for non-local environments
+- No data migration needed (pre-launch)
+
+### D5 — Social auth flow (DECIDED)
+Architecture confirmed: Nuxt drives navigation, Laravel returns redirect URL as JSON, Nuxt navigates browser to provider, provider redirects to Nuxt callback page, Nuxt POSTs `{code, state}` to Laravel callback endpoint, Laravel exchanges code via Socialite and returns Sanctum token.
+
+Three security additions:
+1. **Signed state** (Option A — no storage required): state = `base64url(nonce.expires.code_verifier.signature)` where signature = HMAC-SHA256 with `app.key`. 10-min TTL. Validated by recomputing HMAC.
+2. **PKCE**: `code_verifier` generated server-side, embedded inside the signed state, `code_challenge` sent to provider. On callback, verifier extracted from validated state and sent to provider's token endpoint.
+3. **Email-collision Policy B**: when callback email matches existing account but no `social_provider_id` linked, return `EMAIL_EXISTS_REQUIRES_LINK`. User must log in with password to link.
+
+Apple POST callback handling documented but provider integration deferred until enabled.
+
+### Phase 5.5 — Multi-currency foundations (DECIDED, NEW)
+Triggered by user's expansion thinking (CEMAC + neighbouring countries). Build infrastructure now (refactor cost grows quickly), enable only CEMAC at launch.
+
+Decisions:
+- Seed all 6 CEMAC countries active (CM, CF, TD, CG, GQ, GA — all on XAF, all on CinetPay)
+- Country inference at registration: phone number (libphonenumber) → IP fallback (MaxMind GeoLite2) → user confirms via dropdown
+- DB-driven visit fee bounds (`currency_visit_fee_bounds` table)
+- `wallets.currency` becomes FK to new `currencies` table
+
+New tables: `currencies`, `countries`, `country_currency` (pivot), `payment_gateways`, `country_currency_gateway`, `currency_visit_fee_bounds`. Plus `country_id` on `profiles`, `currency_id` + `visit_fee` on `market_activities`. Wallets refactored to per-currency unique constraint.
+
+New services: `CountryInferenceService`, `PaymentGatewayResolver`. WalletService becomes per-currency. PaymentService gateway resolved from `(country, currency)` lookup. Listing search auto-scopes to user's country (geo-fence — cross-border bookings disallowed v1).
+
+New packages: `giggsey/libphonenumber-for-php`, `geoip2/geoip2`.
+
+### Regulatory analysis — Posture 1 (DECIDED)
+Full analysis in `plan/regulatory_decisions.md`. Key points:
+- CEMAC framework: BEAC + COBAC, Règlement N°04/18 governs e-money
+- Closed-loop (single-platform credit) generally NOT regulated; open-loop (transferable, withdrawable) IS regulated as e-money requiring EMI license (~1.5B XAF capital)
+- **Posture 1 ratified**: closed-loop wallet only; no generic withdrawals; no P2P transfers; agent payouts framed as service-rendered; renter unused balance refunds to original payment method
+- Internal `wallets` schema unchanged; user-facing terminology becomes "Balance" (EN) / "Solde" (FR)
+- Pre-launch lawyer engagement is non-negotiable
+
+### Three small open questions resolved (2026-04-25)
+- **Terminology**: "Balance" (EN) / "Solde" (FR) — schema stays as `wallets`, only user-facing copy migrates
+- **Lawyer engagement**: Two-phase model — Phase A scoping consultation (1-2 hrs, ~50-200k XAF) before D3 starts; Phase B deep review pre-launch (ToS, KYC, contracts, data protection)
+- **CinetPay outreach**: Informational outreach now/before D3 — learn wallet-as-a-service options, disbursement API tiers, KYC integration. Formal partnership negotiation deferred to pre-launch with traction.
+
+### Approved implementation order
+1. **Auth hardening** — D4 + D1 + D5 (next session start point)
+2. **Phase 5.5** — Multi-currency foundations + D2
+3. **D3 (rescoped)** — Agent earnings payout + renter refund
+4. **Phase 9** — Disputes + Reports (original sequence resumes)
+5. **Phase 10** — Notifications (DB-driven)
+6. **Phase 11** — Subscriptions + Feature Gating (both direct and wallet payment flows)
+7. **Phase 12** — Admin Dashboard
+
+### Pre-launch action items (parallel to coding work)
+- Lawyer Phase A scoping — schedule before D3 starts
+- CinetPay informational outreach — schedule before D3 starts
+- Lawyer Phase B deep review — schedule pre-launch
+- ToS / KYC documentation — pre-launch
+- User-facing copy migration to "Balance/Solde" — when Phase 11 UI lands
+
+### Files created/updated this session
+- New: `plan/regulatory_decisions.md` — comprehensive regulatory analysis + decisions, for future technical/functional documentation
+- Updated: this `plan/context.md` (current session entry)
+- Memory updates: `project_pending_discussions.md` (D1-D5 resolved), `project_next_implementation_sequence.md` (new), `project_regulatory_posture.md` (new), `project_implementation_progress.md` (refreshed)
+
+### Next session entry point
+Start mini-phase 1 — Auth hardening (D4 + D1 + D5 in one commit). All design decisions captured in approved plan file `C:\Users\jtuku\.claude\plans\hi-claude-please-go-generic-crayon.md`.

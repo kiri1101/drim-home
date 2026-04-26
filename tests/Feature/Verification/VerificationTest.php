@@ -191,8 +191,43 @@ it('blocks duplicate document number verified by another user', function () {
     $otherUser = User::factory()->create();
     IdentityVerification::factory()->approved()->create([
         'user_id' => $otherUser->id,
-        'document_number_hash' => hash('sha256', '123456789'),
+        'document_number_hash' => hash_hmac('sha256', '123456789', config('verification.hash_pepper')),
     ]);
+
+    $user = User::factory()->create();
+
+    $response = $this->actingAs($user)->postJson('/api/v1/verification', [
+        'document_type' => 'cni',
+        'document_number' => '123456789',
+        'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
+    ]);
+
+    $response->assertStatus(500);
+});
+
+it('stores HMAC-SHA256 of document number, not plain SHA-256', function () {
+    Storage::fake(config('verification.disk'));
+
+    $user = User::factory()->create();
+    $documentNumber = '123456789';
+
+    $this->actingAs($user)->postJson('/api/v1/verification', [
+        'document_type' => 'cni',
+        'document_number' => $documentNumber,
+        'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
+    ])->assertCreated();
+
+    $stored = IdentityVerification::first()->document_number_hash;
+
+    expect($stored)->toBe(hash_hmac('sha256', $documentNumber, config('verification.hash_pepper')));
+    expect($stored)->not->toBe(hash('sha256', $documentNumber));
+});
+
+it('throws when VERIFICATION_HASH_PEPPER is empty at submission', function () {
+    Storage::fake(config('verification.disk'));
+    config(['verification.hash_pepper' => '']);
 
     $user = User::factory()->create();
 

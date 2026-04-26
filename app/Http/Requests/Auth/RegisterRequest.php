@@ -37,6 +37,7 @@ class RegisterRequest extends FormRequest
             'phone_code' => ['nullable', 'string', 'max:10'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'role' => ['nullable', 'string', Rule::in([UserRole::Renter->value, UserRole::Agent->value])],
+            'device_name' => ['nullable', 'string', 'max:255'],
         ];
     }
 }

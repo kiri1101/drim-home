@@ -26,6 +26,23 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureApiDocs();
+        $this->assertVerificationPepperConfigured();
+    }
+
+    /**
+     * Fail fast outside local/testing if VERIFICATION_HASH_PEPPER is empty.
+     * The pepper is the only thing standing between a leaked DB and brute-forced
+     * national ID numbers, so a missing value in non-dev environments is fatal.
+     */
+    private function assertVerificationPepperConfigured(): void
+    {
+        if ($this->app->environment('local', 'testing')) {
+            return;
+        }
+
+        if ((string) config('verification.hash_pepper') === '') {
+            throw new \RuntimeException('VERIFICATION_HASH_PEPPER must be set in non-local environments.');
+        }
     }
 
     /**

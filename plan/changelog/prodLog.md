@@ -4,6 +4,48 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-26] Auth Hardening (D4 + D1 + D5)
+
+### Required env additions
+
+- `VERIFICATION_HASH_PEPPER` — **REQUIRED in non-local/non-testing environments**. 64-char hex string (`bin2hex(random_bytes(32))`). Boot fails fast if missing. Never rotate without a rehash plan; the hash is deterministic and rotation invalidates duplicate detection on existing rows.
+- `SANCTUM_TOKEN_TTL_MINUTES` — defaults to 43200 (30 days). Sanctum tokens older than this are rejected by the guard.
+- `OAUTH_STATE_TTL_SECONDS` — defaults to 600 (10 minutes). Bounds the time between `/redirect` and `/callback` for social auth.
+- `OAUTH_ALLOWED_REDIRECT_URIS` — comma-separated list. Reserved for future use (when the SPA passes a `return_to` URL); not enforced today.
+
+### Repointed env values
+
+- `GOOGLE_REDIRECT_URI`, `FACEBOOK_REDIRECT_URI`, `APPLE_REDIRECT_URI` — now point to `${FRONTEND_URL}/auth/{provider}/callback` instead of the Laravel callback. **The OAuth client redirect URIs registered with each provider must be updated to match.**
+
+### Breaking API changes
+
+- `POST /api/v1/auth/social/{provider}/callback` — was `GET`, now `POST`. Accepts JSON `{code, state, device_name?}`. The provider no longer redirects the browser to Laravel; it redirects to the Nuxt callback page, which POSTs back to Laravel.
+- `POST /api/v1/auth/login` — no longer revokes other tokens for the user. Existing sessions persist across new logins.
+- Login responses now reflect a per-device token (token name = `device_name` if provided, else `User-Agent`, else `unknown-device`).
+
+### New endpoints (auth:sanctum)
+
+- `GET    /api/v1/auth/sessions`
+- `DELETE /api/v1/auth/sessions/{id}`
+- `POST   /api/v1/auth/logout-everywhere`
+
+### Email-collision flow change
+
+- Social-login callbacks where the provider's email matches a local account that has not yet linked the provider now return `422 EMAIL_EXISTS_REQUIRES_LINK { email, provider }`. The frontend must surface a "log in with password to link" flow.
+
+### Migrations
+
+- None.
+
+### Pre-deploy checklist
+
+1. Generate and set `VERIFICATION_HASH_PEPPER` per environment.
+2. Set `SANCTUM_TOKEN_TTL_MINUTES`, `OAUTH_STATE_TTL_SECONDS`.
+3. Update Google / Facebook / Apple OAuth client redirect URIs to the Nuxt callback URLs.
+4. Confirm SPA OAuth flow updated to POST `{code, state}` to Laravel callback.
+
+---
+
 ## [2026-04-20] Pre-Phase 9 Security Audit
 
 **Scope:** Security + optimization fixes across Phases 1–8 + 13.

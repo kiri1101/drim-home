@@ -26,7 +26,10 @@ class AuthController extends Controller
      */
     public function register(RegisterRequest $request): JsonResponse
     {
-        $result = $this->authService->register($request->validated());
+        $result = $this->authService->register(
+            $request->validated(),
+            $request->userAgent(),
+        );
 
         return response()->json([
             'data' => new UserResource($result['user']),
@@ -43,6 +46,8 @@ class AuthController extends Controller
         $result = $this->authService->login(
             $request->validated('email'),
             $request->validated('password'),
+            $request->validated('device_name'),
+            $request->userAgent(),
         );
 
         return response()->json([

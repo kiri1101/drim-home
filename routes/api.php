@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
 use App\Http\Controllers\Api\V1\Chat\ConversationController;
 use App\Http\Controllers\Api\V1\Chat\MessageController;
@@ -46,7 +47,7 @@ Route::prefix('v1')->group(function () {
         Route::post('/register', [AuthController::class, 'register']);
         Route::post('/login', [AuthController::class, 'login']);
         Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect']);
-        Route::get('/social/{provider}/callback', [SocialAuthController::class, 'callback']);
+        Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback']);
     });
 
     // Public reference data
@@ -70,6 +71,10 @@ Route::prefix('v1')->group(function () {
         Route::prefix('auth')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
             Route::get('/me', [AuthController::class, 'me']);
+
+            Route::get('/sessions', [SessionController::class, 'index']);
+            Route::delete('/sessions/{id}', [SessionController::class, 'destroy'])->whereNumber('id');
+            Route::post('/logout-everywhere', [SessionController::class, 'logoutEverywhere']);
         });
 
         // Onboarding

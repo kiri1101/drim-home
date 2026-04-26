@@ -50,7 +50,7 @@ return [
     |
     */
 
-    'expiration' => 60 * 24 * 30, // 30 days in minutes
+    'expiration' => env('SANCTUM_TOKEN_TTL_MINUTES', 60 * 24 * 30), // default 30 days
 
     /*
     |--------------------------------------------------------------------------
