@@ -7,11 +7,13 @@ namespace App\Services\Auth;
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
+use App\Models\Country;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
+use RuntimeException;
 
 /**
  * Handles user registration, login, and logout logic.
@@ -19,14 +21,20 @@ use Laravel\Sanctum\PersonalAccessToken;
 class AuthService
 {
     /**
-     * Register a new user with role, wallet, and profile.
+     * Register a new user with role and profile.
      *
-     * @param  array{first_name: string, last_name: string, email: string, password: string, phone?: string|null, phone_code?: string|null, role?: string|null, device_name?: string|null}  $data
+     * Wallets are NOT created at registration — they are lazily provisioned
+     * the first time the user transacts in a given currency, via
+     * WalletService::getOrCreateWallet().
+     *
+     * @param  array{first_name: string, last_name: string, email: string, password: string, phone?: string|null, phone_code?: string|null, role?: string|null, country_iso_code?: string|null, device_name?: string|null}  $data
      * @return array{user: User, token: string}
      */
     public function register(array $data, ?string $userAgent = null): array
     {
         return DB::transaction(function () use ($data, $userAgent): array {
+            $country = $this->resolveCountry($data['country_iso_code'] ?? null);
+
             $user = User::create([
                 'first_name' => $data['first_name'],
                 'last_name' => $data['last_name'],
@@ -39,22 +47,48 @@ class AuthService
             $roleName = $data['role'] ?? UserRole::Renter->value;
             $user->assignRole($roleName);
 
-            $user->wallet()->create([
-                'balance' => 0,
-                'currency' => 'XAF',
-            ]);
-
             $user->profile()->create([
+                'country_id' => $country->id,
                 'active_name' => ProfileActiveName::PERSONAL,
                 'status' => ProfileStatus::ACTIVE,
                 'tz' => 'Africa/Douala',
             ]);
 
-            $user->load(['roles', 'wallet', 'profile']);
+            $user->load(['roles', 'profile.country']);
             $token = $this->issueToken($user, $data['device_name'] ?? null, $userAgent);
 
             return ['user' => $user, 'token' => $token];
         });
+    }
+
+    /**
+     * Resolve a country for registration.
+     *
+     * Uses the explicit ISO code if provided, otherwise defaults to Cameroon
+     * as a temporary fallback until Phase 5.5 Commit C wires phone/IP-based
+     * inference. After Commit C this fallback becomes effectively dead code.
+     */
+    private function resolveCountry(?string $isoCode): Country
+    {
+        if ($isoCode !== null && trim($isoCode) !== '') {
+            $country = Country::where('iso_code', strtoupper(trim($isoCode)))
+                ->where('is_active', true)
+                ->first();
+
+            if (! $country) {
+                throw new RuntimeException("Country '{$isoCode}' is not currently active for registration.");
+            }
+
+            return $country;
+        }
+
+        $default = Country::where('iso_code', 'CM')->where('is_active', true)->first();
+
+        if (! $default) {
+            throw new RuntimeException('Default registration country (CM) is not available — reference data must be seeded.');
+        }
+
+        return $default;
     }
 
     /**
@@ -81,7 +115,7 @@ class AuthService
         $token = $this->issueToken($user, $deviceName, $userAgent);
 
         return [
-            'user' => $user->load(['roles', 'wallet', 'profile']),
+            'user' => $user->load(['roles', 'profile.country']),
             'token' => $token,
         ];
     }

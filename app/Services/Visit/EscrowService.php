@@ -31,11 +31,12 @@ class EscrowService
     }
 
     /**
-     * Release escrowed funds to the agent's wallet.
+     * Release escrowed funds to the agent's wallet — same currency as the visit.
      */
     public function release(Visit $visit): WalletTransaction
     {
-        $agentWallet = $this->walletService->getOrCreateWallet($visit->agent);
+        $visit->loadMissing('currency');
+        $agentWallet = $this->walletService->getOrCreateWallet($visit->agent, $visit->currency);
 
         return $this->walletService->credit(
             wallet: $agentWallet,
@@ -47,11 +48,12 @@ class EscrowService
     }
 
     /**
-     * Refund escrowed funds back to the renter's wallet.
+     * Refund escrowed funds back to the renter's wallet — same currency as the visit.
      */
     public function refund(Visit $visit): WalletTransaction
     {
-        $renterWallet = $this->walletService->getOrCreateWallet($visit->renter);
+        $visit->loadMissing('currency');
+        $renterWallet = $this->walletService->getOrCreateWallet($visit->renter, $visit->currency);
 
         return $this->walletService->credit(
             wallet: $renterWallet,

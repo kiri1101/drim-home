@@ -23,7 +23,9 @@ use Illuminate\Support\Carbon;
  * @property int $user_id
  * @property MarketActivityType $type
  * @property string $price
- * @property string $currency
+ * @property int $currency_id
+ * @property int $country_id
+ * @property string $visit_fee
  * @property MarketActivityStatus $status
  * @property Carbon|null $available_from
  * @property Carbon|null $created_at
@@ -35,7 +37,9 @@ use Illuminate\Support\Carbon;
         'property_id',
         'type',
         'price',
-        'currency',
+        'currency_id',
+        'country_id',
+        'visit_fee',
         'status',
         'available_from',
     ])
@@ -53,6 +57,7 @@ class MarketActivity extends Model
             'type' => MarketActivityType::class,
             'status' => MarketActivityStatus::class,
             'available_from' => 'date',
+            'visit_fee' => 'decimal:2',
         ];
     }
 
@@ -64,6 +69,16 @@ class MarketActivity extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(Currency::class);
+    }
+
+    public function country(): BelongsTo
+    {
+        return $this->belongsTo(Country::class);
     }
 
     public function media(): MorphMany

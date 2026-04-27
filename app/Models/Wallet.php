@@ -17,14 +17,14 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $uuid
  * @property int $user_id
+ * @property int $currency_id
  * @property string $balance
- * @property string $currency
  * @property bool $is_frozen
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
-#[Fillable(['user_id', 'balance', 'currency'])]
+#[Fillable(['user_id', 'currency_id', 'balance'])]
 class Wallet extends Model
 {
     use HasFactory, HasUuid, SoftDeletes;
@@ -48,6 +48,14 @@ class Wallet extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * Get the currency this wallet is denominated in.
+     */
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(Currency::class);
     }
 
     /**

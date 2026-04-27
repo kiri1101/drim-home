@@ -19,10 +19,10 @@ use Illuminate\Support\Carbon;
  * @property string $uuid
  * @property int $user_id
  * @property int $wallet_id
+ * @property int $currency_id
  * @property string $gateway
  * @property string|null $gateway_transaction_id
  * @property string $amount
- * @property string $currency
  * @property PaymentMethod|null $payment_method
  * @property PaymentStatus $status
  * @property array<string, mixed>|null $gateway_response
@@ -62,5 +62,13 @@ class PaymentTransaction extends Model
     public function wallet(): BelongsTo
     {
         return $this->belongsTo(Wallet::class);
+    }
+
+    /**
+     * Get the currency this payment was settled in.
+     */
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(Currency::class);
     }
 }

@@ -18,10 +18,12 @@ class WalletResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $this->resource->loadMissing('currency');
+
         return [
             'id' => $this->uuid,
             'balance' => $this->balance,
-            'currency' => $this->currency,
+            'currency' => new CurrencyResource($this->currency),
             'is_frozen' => $this->is_frozen,
             'created_at' => $this->created_at,
         ];

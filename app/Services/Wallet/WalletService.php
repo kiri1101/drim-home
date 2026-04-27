@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Wallet;
 
 use App\Enums\WalletTransactionType;
+use App\Models\Currency;
 use App\Models\User;
 use App\Models\Wallet;
 use App\Models\WalletTransaction;
@@ -17,22 +18,23 @@ use RuntimeException;
 class WalletService
 {
     /**
-     * Get the user's wallet, creating one if it doesn't exist.
+     * Get the user's wallet in the given currency, creating one lazily if absent.
+     * Per-currency keying — a user can have one wallet per currency they transact in.
      */
-    public function getOrCreateWallet(User $user): Wallet
+    public function getOrCreateWallet(User $user, Currency $currency): Wallet
     {
         return Wallet::firstOrCreate(
-            ['user_id' => $user->id],
-            ['balance' => 0, 'currency' => 'XAF'],
+            ['user_id' => $user->id, 'currency_id' => $currency->id],
+            ['balance' => 0],
         );
     }
 
     /**
-     * Get wallet balance.
+     * Get the user's wallet balance in the given currency.
      */
-    public function getBalance(User $user): Wallet
+    public function getBalance(User $user, Currency $currency): Wallet
     {
-        return $this->getOrCreateWallet($user);
+        return $this->getOrCreateWallet($user, $currency);
     }
 
     /**

@@ -72,7 +72,7 @@ class AuthController extends Controller
      */
     public function me(Request $request): JsonResponse
     {
-        $user = $request->user()->load(['roles', 'wallet', 'profile']);
+        $user = $request->user()->load(['roles', 'profile.country']);
 
         return response()->json([
             'data' => new UserResource($user),

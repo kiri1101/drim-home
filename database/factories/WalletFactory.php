@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
+use App\Models\Currency;
 use App\Models\User;
 use App\Models\Wallet;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -22,10 +23,20 @@ class WalletFactory extends Factory
     {
         return [
             'user_id' => User::factory(),
+            'currency_id' => Currency::firstWhere('iso_code', 'XAF')?->id,
             'balance' => 0,
-            'currency' => 'XAF',
             'is_frozen' => false,
         ];
+    }
+
+    /**
+     * Override the wallet's currency.
+     */
+    public function forCurrency(Currency $currency): static
+    {
+        return $this->state([
+            'currency_id' => $currency->id,
+        ]);
     }
 
     /**

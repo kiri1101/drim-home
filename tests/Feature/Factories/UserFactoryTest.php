@@ -62,15 +62,17 @@ describe('UserFactory', function () {
 
     it('creates a wallet for the user using withWallet state', function () {
         $user = User::factory()->withWallet()->create();
+        $wallet = $user->wallets()->first();
 
-        expect($user->wallet)->not->toBeNull()
-            ->and($user->wallet)->toBeInstanceOf(Wallet::class)
-            ->and($user->wallet->balance)->toBe('0.00');
+        expect($wallet)->not->toBeNull()
+            ->and($wallet)->toBeInstanceOf(Wallet::class)
+            ->and($wallet->balance)->toBe('0.00');
     });
 
     it('creates a wallet with a custom balance using withWallet state', function () {
         $user = User::factory()->withWallet(25000.00)->create();
+        $wallet = $user->wallets()->first();
 
-        expect($user->wallet->balance)->toBe('25000.00');
+        expect($wallet->balance)->toBe('25000.00');
     });
 });

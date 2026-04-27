@@ -5,6 +5,9 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Enums\SocialProvider;
+use App\Models\Country;
+use App\Models\Currency;
+use App\Models\Profile;
 use App\Models\User;
 use App\Models\Wallet;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -38,6 +41,22 @@ class UserFactory extends Factory
             'password' => static::$password ??= Hash::make('password'),
             'remember_token' => Str::random(10),
         ];
+    }
+
+    /**
+     * Every user gets a Profile attached automatically — Phase 5.5 wired the
+     * profile.country_id NOT NULL FK, and most domain code (wallet currency
+     * resolution, payment gateway routing) reads through the profile chain.
+     * Auto-creating it keeps every existing test green without a per-test
+     * `Profile::factory()` call.
+     */
+    public function configure(): static
+    {
+        return $this->afterCreating(function (User $user): void {
+            if (! $user->profile()->exists()) {
+                Profile::factory()->state(['user_id' => $user->id])->create();
+            }
+        });
     }
 
     /**
@@ -85,12 +104,31 @@ class UserFactory extends Factory
     }
 
     /**
-     * Create a wallet for the user after creation.
+     * Create a wallet for the user after creation, denominated in the
+     * user's profile-country default currency (XAF for CM-default profiles).
      */
     public function withWallet(float $balance = 0): static
     {
         return $this->afterCreating(function (User $user) use ($balance) {
-            Wallet::factory()->state(['user_id' => $user->id, 'balance' => $balance])->create();
+            $user->loadMissing('profile.country');
+            $currencyId = $user->profile?->country?->default_currency_id
+                ?? Currency::firstWhere('iso_code', 'XAF')?->id;
+
+            Wallet::factory()->state([
+                'user_id' => $user->id,
+                'currency_id' => $currencyId,
+                'balance' => $balance,
+            ])->create();
+        });
+    }
+
+    /**
+     * Place this user's profile in a specific country (overrides the CM default).
+     */
+    public function inCountry(Country $country): static
+    {
+        return $this->afterCreating(function (User $user) use ($country): void {
+            $user->profile()->update(['country_id' => $country->id]);
         });
     }
 }

@@ -11,6 +11,7 @@ use Database\Factories\ProfileFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
@@ -18,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property string $uuid
  * @property int $user_id
+ * @property int $country_id
  * @property string|null $username
  * @property string|null $business_name
  * @property string|null $business_mailing_address
@@ -37,6 +39,7 @@ use Illuminate\Support\Carbon;
  */
 #[
     Fillable([
+        'country_id',
         'username',
         'business_name',
         'business_mailing_address',
@@ -69,5 +72,10 @@ class Profile extends Model
             'active_name' => ProfileActiveName::class,
             'zone_coverage' => 'array',
         ];
+    }
+
+    public function country(): BelongsTo
+    {
+        return $this->belongsTo(Country::class);
     }
 }

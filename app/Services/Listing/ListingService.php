@@ -153,6 +153,7 @@ class ListingService
             ->join('properties', 'market_activities.property_id', '=', 'properties.id')
             ->join('locations', 'properties.location_id', '=', 'locations.id')
             ->join('property_types', 'properties.property_type_id', '=', 'property_types.id')
+            ->join('currencies', 'market_activities.currency_id', '=', 'currencies.id')
             ->leftJoin('media', function ($join) {
                 $join->on('media.mediable_id', '=', 'properties.id')
                     ->where('media.mediable_type', '=', Property::class)
@@ -163,7 +164,7 @@ class ListingService
                 'locations.lat',
                 'locations.long as lng',
                 'market_activities.price',
-                'market_activities.currency',
+                'currencies.iso_code as currency',
                 'market_activities.type',
                 'properties.title',
                 'properties.bedrooms',

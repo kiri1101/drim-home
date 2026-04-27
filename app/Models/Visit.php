@@ -24,7 +24,7 @@ use Illuminate\Support\Carbon;
  * @property int $agent_id
  * @property Carbon|null $scheduled_at
  * @property string $visit_fee
- * @property string $currency
+ * @property int $currency_id
  * @property VisitStatus $status
  * @property EscrowStatus|null $escrow_status
  * @property Carbon|null $renter_confirmed_at
@@ -45,7 +45,7 @@ use Illuminate\Support\Carbon;
     'agent_id',
     'scheduled_at',
     'visit_fee',
-    'currency',
+    'currency_id',
     'status',
     'escrow_status',
     'renter_confirmed_at',
@@ -95,6 +95,11 @@ class Visit extends Model
     public function agent(): BelongsTo
     {
         return $this->belongsTo(User::class, 'agent_id');
+    }
+
+    public function currency(): BelongsTo
+    {
+        return $this->belongsTo(Currency::class);
     }
 
     public function conversation(): HasOne

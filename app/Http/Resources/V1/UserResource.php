@@ -33,14 +33,15 @@ class UserResource extends JsonResource
             'phone_verified_at' => $this->phone_verified_at,
             'social_provider' => $this->social_provider?->value,
             'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')),
-            'wallet' => $this->whenLoaded('wallet', fn () => [
-                'id' => $this->wallet->uuid,
-                'balance' => $this->wallet->balance,
-                'currency' => $this->wallet->currency,
-            ]),
             'profile' => $this->whenLoaded('profile', fn () => [
                 'id' => $this->profile->uuid,
                 'username' => $this->profile->username,
+                'country' => $this->profile->relationLoaded('country') && $this->profile->country
+                    ? [
+                        'iso_code' => $this->profile->country->iso_code,
+                        'name' => $this->profile->country->name,
+                    ]
+                    : null,
                 'active_name' => $this->profile->active_name?->value,
                 'status' => $this->profile->status?->value,
                 'agency_name' => $this->profile->agency_name,

@@ -18,11 +18,13 @@ class PaymentTransactionResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $this->resource->loadMissing('currency');
+
         return [
             'id' => $this->uuid,
             'gateway' => $this->gateway,
             'amount' => $this->amount,
-            'currency' => $this->currency,
+            'currency' => new CurrencyResource($this->currency),
             'payment_method' => $this->payment_method?->value,
             'payment_method_label' => $this->payment_method?->label(),
             'status' => $this->status->value,

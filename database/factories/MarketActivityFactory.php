@@ -6,6 +6,8 @@ namespace Database\Factories;
 
 use App\Enums\MarketActivityStatus;
 use App\Enums\MarketActivityType;
+use App\Models\Country;
+use App\Models\Currency;
 use App\Models\MarketActivity;
 use App\Models\Property;
 use App\Models\User;
@@ -26,10 +28,33 @@ class MarketActivityFactory extends Factory
             'user_id' => User::factory(),
             'type' => MarketActivityType::RENT,
             'price' => fake()->randomFloat(2, 25000, 500000),
-            'currency' => 'XAF',
+            'currency_id' => Currency::firstWhere('iso_code', 'XAF')?->id,
+            'country_id' => Country::firstWhere('iso_code', 'CM')?->id,
+            'visit_fee' => 3000,
             'status' => MarketActivityStatus::DRAFT,
             'available_from' => fake()->dateTimeBetween('now', '+3 months'),
         ];
+    }
+
+    public function forCurrency(Currency $currency): static
+    {
+        return $this->state([
+            'currency_id' => $currency->id,
+        ]);
+    }
+
+    public function inCountry(Country $country): static
+    {
+        return $this->state([
+            'country_id' => $country->id,
+        ]);
+    }
+
+    public function withVisitFee(float $fee): static
+    {
+        return $this->state([
+            'visit_fee' => $fee,
+        ]);
     }
 
     public function active(): static

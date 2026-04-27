@@ -9,10 +9,12 @@ use App\Enums\ProfileStatus;
 use App\Enums\SocialProvider;
 use App\Enums\UserRole;
 use App\Exceptions\Auth\EmailAlreadyExistsException;
+use App\Models\Country;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
+use RuntimeException;
 
 /**
  * Handles OAuth social authentication via Google, Facebook, and Apple. The
@@ -84,7 +86,7 @@ class SocialAuthService
             $token = $this->issueToken($user, $deviceName, $userAgent);
 
             return [
-                'user' => $user->load(['roles', 'wallet', 'profile']),
+                'user' => $user->load(['roles', 'profile.country']),
                 'token' => $token,
                 'is_new' => $isNew,
             ];
@@ -134,6 +136,7 @@ class SocialAuthService
     private function createUserFromSocial(SocialProvider $provider, SocialiteUser $socialUser): User
     {
         $nameParts = $this->parseFullName($socialUser->getName() ?? '');
+        $country = $this->defaultCountry();
 
         $user = User::create([
             'first_name' => $nameParts['first_name'],
@@ -146,18 +149,30 @@ class SocialAuthService
 
         $user->assignRole(UserRole::Renter->value);
 
-        $user->wallet()->create([
-            'balance' => 0,
-            'currency' => 'XAF',
-        ]);
-
+        // Wallets are not pre-created — see WalletService::getOrCreateWallet.
         $user->profile()->create([
+            'country_id' => $country->id,
             'active_name' => ProfileActiveName::PERSONAL,
             'status' => ProfileStatus::ACTIVE,
             'tz' => 'Africa/Douala',
         ]);
 
         return $user;
+    }
+
+    /**
+     * Social signup currently has no country signal — default to CM until
+     * Phase 5.5 Commit C wires phone/IP-based inference into this flow.
+     */
+    private function defaultCountry(): Country
+    {
+        $country = Country::where('iso_code', 'CM')->where('is_active', true)->first();
+
+        if (! $country) {
+            throw new RuntimeException('Default registration country (CM) is not available — reference data must be seeded.');
+        }
+
+        return $country;
     }
 
     private function issueToken(User $user, ?string $deviceName, ?string $userAgent): string

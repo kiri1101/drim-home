@@ -4,6 +4,115 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-04-27] Phase 5.5 Commit B — Wallet refactor + market_activities currency/country/visit_fee + profiles country_id
+
+**Scope:** Second of three commits for Phase 5.5. Threads currency + country context through the existing wallet, payment, visit, and listing domains. After this commit every fee and balance carries explicit currency context — no more hardcoded `'XAF'` literals or global `config('visits.fee')` reads. D2 (agent-set per-listing visit fee with platform-enforced bounds) is now live.
+
+### Decisions made this session
+
+1. **Wallet auto-creation at signup is dropped** — `WalletService::getOrCreateWallet(User, Currency)` is the single entry point, called lazily by `PaymentService` on first top-up and by `VisitService` on first booking. Auth no longer knows about currency. Why: cleanest decoupling and matches the post-Commit-C flow where countries are inferred lazily anyway.
+2. **Visit fee is server-only at booking** — renter does NOT submit `visit_fee` in the booking request. Server reads `market_activity.visit_fee`, copies onto the new Visit, holds escrow. Why: matches existing API patterns (renter never sends prices), smaller diff, mid-edit race is rare and recoverable via dispute flow (Phase 9).
+3. **Dual payment path (book via CinetPay) deferred to a new Phase 5.6 mini-phase** between Commit C and D3. Today renters with empty wallets can already top up via CinetPay then book — the unified UX needs careful design (`awaiting_payment` Visit state, atomic webhook-driven escrow hold) and is its own focused commit.
+
+### Schema changes (6 migrations, all idempotent + reversible)
+
+- `2026_04_27_100000_add_currency_id_to_wallets` — nullable FK + defensive XAF backfill
+- `2026_04_27_100001_migrate_wallets_to_per_currency_unique` — drop unique on `user_id`, add unique `[user_id, currency_id]`, set `currency_id` NOT NULL, drop string `currency`
+- `2026_04_27_100002_add_country_currency_visit_fee_to_market_activities` — three new columns NOT NULL with backfill, drop string `currency`
+- `2026_04_27_100003_add_country_id_to_profiles` — `country_id` FK NOT NULL with backfill to CM
+- `2026_04_27_100004_add_currency_id_to_payment_transactions` — same pattern (consistency: every monetary row carries `currency_id`)
+- `2026_04_27_100005_add_currency_id_to_visits` — same pattern
+
+NOT NULL flips use raw `ALTER TABLE ... SET NOT NULL` so no `doctrine/dbal` dependency. Each migration has a clean `down()` that reverses both the column drops and the constraint changes.
+
+### Domain layer
+
+- `User::wallet(): HasOne` → `User::wallets(): HasMany` (one wallet per currency); `User::defaultWallet(): ?Wallet` resolves through `profile.country.default_currency_id`
+- `Wallet`: `currency` string → `currency_id` FK; new `currency()` BelongsTo
+- `MarketActivity`: new `currency_id`, `country_id`, `visit_fee` columns; new `currency()`, `country()` relationships; `visit_fee` cast to `decimal:2`
+- `Profile`: new `country_id` FK + `country()` relationship
+- `Visit`: `currency` string → `currency_id` FK + `currency()` BelongsTo
+- `PaymentTransaction`: `currency` string → `currency_id` FK + `currency()` BelongsTo
+
+### Service layer
+
+- **New** `App\Services\Payment\PaymentGatewayResolver::resolve(Country, Currency): PaymentGateway` — single source of truth for "which gateway processes this tuple"; queries `country_currency_gateway` pivot, prefers `is_default = true`, throws `NoGatewayConfiguredException` on miss
+- **New** `App\Exceptions\Payment\NoGatewayConfiguredException` (renders 422 `NO_GATEWAY_CONFIGURED { country, currency }`, mirroring the `EmailAlreadyExistsException` pattern)
+- `WalletService::getOrCreateWallet(User, Currency)` — currency now mandatory; idempotent on `[user_id, currency_id]`. Same for `getBalance`.
+- `PaymentService::initializeTopUp(User, Currency, array)` — currency now explicit; resolves gateway via `PaymentGatewayResolver::resolve($user->profile->country, $currency)`; dispatches on resolved gateway code (`match` on `$gateway->code` with CinetPay implementation extracted to `initializeCinetPayTopUp`); customer_country derived from `$user->profile->country->iso_code`
+- `VisitService::book` — drops `config('visits.fee')` and `config('visits.currency')`; reads `visit_fee` and `currency_id` directly from `$marketActivity` and copies onto the Visit
+- `EscrowService::release/refund` — pass the visit's currency to `getOrCreateWallet` so agent and renter wallets are auto-provisioned in the visit currency on the first cross-party operation
+- `AuthService::register` — accepts `country_iso_code`, threads through to profile creation; **no longer creates a wallet** at signup; new private `resolveCountry($isoCode)` helper defaults to CM until Commit C wires inference
+- `SocialAuthService::createUserFromSocial` — same: drops wallet pre-creation; defaults profile country to CM via new `defaultCountry()` helper
+
+### Request/resource layer
+
+- `RegisterRequest` — adds optional `country_iso_code` (size:2, must be active in `countries` table)
+- `StoreMarketActivityRequest` — adds **required** `currency_iso_code`, `country_iso_code`, `visit_fee`; auto-fills missing iso codes from the agent's profile country in `prepareForValidation`; new `resolved()` method returns the `validated()` payload with iso codes swapped for FK ids
+- `UpdateMarketActivityRequest` — `sometimes` variants of the same fields with the same `resolved()` indirection
+- **New** `App\Rules\WithinVisitFeeBounds` — custom validation rule that checks the fee is between `currency_visit_fee_bounds.min_fee` and `max_fee` for the resolved currency; fails with the literal string `VISIT_FEE_OUT_OF_BOUNDS` so the frontend can branch on a code rather than parse a message
+- **New** `App\Http\Resources\V1\CurrencyResource` — small reusable resource: `{ iso_code, symbol, decimal_places }`
+- `WalletResource`, `MarketActivityResource`, `VisitResource`, `PaymentTransactionResource` — all expose `currency` as a `CurrencyResource` object (was a string); `MarketActivityResource` adds `country: { iso_code, name }` and `visit_fee`
+- `UserResource` — drops the `wallet` block (no longer auto-loaded; clients fetch via `/wallet/balance`); `profile` block now exposes `country: { iso_code, name }` when loaded
+- `WalletController` — new private `resolveCurrency(User)` helper reads through `profile.country.defaultCurrency`; all 4 endpoints (`balance`, `transactions`, `topUp`, `withdraw`) operate on the user's default-currency wallet
+- `ListingService::mapPins` — joins `currencies` to expose `iso_code as currency` (the column it was selecting was dropped)
+
+### Config + factory + test infra
+
+- `config/visits.php` — removed `fee` and `currency` keys (DB-driven now); `max_schedule_days` and `escrow_deadline_hours` retained
+- `WalletFactory` / `MarketActivityFactory` / `ProfileFactory` / `VisitFactory` / `PaymentTransactionFactory` — all updated to resolve `currency_id` / `country_id` from seeded reference data; new `forCurrency(Currency)` / `inCountry(Country)` / `withVisitFee(float)` states
+- `UserFactory::configure()` — auto-creates a `Profile` (with default CM country) after every user creation, so existing tests that don't explicitly create a profile keep working; new `inCountry(Country)` state for cross-country test scenarios
+- `tests/Pest.php` — global `pest()->beforeEach(...)` seeds reference tables (currencies, countries, gateways, pivots, fee bounds) for every Feature test that opts into `RefreshDatabase`. All seeders are idempotent (`updateOrCreate`) so this is safe to run on every test.
+
+### Tests
+
+**New (17 tests across 4 files)**
+- `tests/Feature/Wallet/PerCurrencyWalletTest.php` (5) — lazy creation, multi-currency holdings, unique constraint, defaultWallet resolution
+- `tests/Feature/Payment/PaymentGatewayResolverTest.php` (4) — happy path for all 6 CEMAC, miss path, inactive-gateway-rejection
+- `tests/Feature/Visit/VisitFeeBoundsTest.php` (4) — below-min, above-max, default-pass, missing-required
+- `tests/Feature/MarketActivity/CurrencyContextTest.php` (4) — persistence, resource shape, profile-country fallback, inactive-currency rejection
+
+**Existing tests updated**
+- `tests/Feature/Wallet/WalletTest.php` — currency assertions become `data.currency.iso_code`
+- `tests/Feature/Models/WalletTest.php` — `currency` is now an object, not a string; fillable list updated
+- `tests/Feature/Models/UserTest.php` — `wallet()` HasOne → `wallets()` HasMany
+- `tests/Feature/Visit/VisitTest.php` — `$user->wallet->fresh()` → `$user->wallets()->first()`
+- `tests/Feature/Factories/UserFactoryTest.php` — same
+- `tests/Feature/Listing/ListingTest.php` — listing creation requests include `visit_fee`; assertions check the new currency/country object shape
+
+### Test suite
+
+333 → 350 tests, 821 → 878 assertions, all green. Pint clean.
+
+### Files created
+
+- 6 migrations under `database/migrations/2026_04_27_100000-100005`
+- `app/Services/Payment/PaymentGatewayResolver.php`
+- `app/Exceptions/Payment/NoGatewayConfiguredException.php`
+- `app/Rules/WithinVisitFeeBounds.php`
+- `app/Http/Resources/V1/CurrencyResource.php`
+- 4 test files under `tests/Feature/{Wallet,Payment,Visit,MarketActivity}/`
+
+### Files modified
+
+- Models: `User`, `Wallet`, `Profile`, `MarketActivity`, `Visit`, `PaymentTransaction`
+- Services: `Wallet/WalletService`, `Wallet/PaymentService`, `Visit/VisitService`, `Visit/EscrowService`, `Auth/AuthService`, `Auth/SocialAuthService`, `Listing/ListingService`
+- Requests: `Auth/RegisterRequest`, `Listing/StoreMarketActivityRequest`, `Listing/UpdateMarketActivityRequest`
+- Resources: `WalletResource`, `MarketActivityResource`, `VisitResource`, `PaymentTransactionResource`, `UserResource`
+- Controllers: `Wallet/WalletController`, `Auth/AuthController`, `Listing/ListingController`
+- Factories: `WalletFactory`, `MarketActivityFactory`, `ProfileFactory`, `VisitFactory`, `PaymentTransactionFactory`, `UserFactory`
+- Config: `config/visits.php`
+- Test infra: `tests/Pest.php`, 6 existing test files
+
+### Implementation notes worth keeping
+
+- **Postgres NOT NULL flips need raw SQL**, not Laravel's `change()`, to avoid pulling in `doctrine/dbal`. Pattern: add column nullable → backfill via `DB::statement('UPDATE ...')` → `DB::statement('ALTER TABLE ... ALTER COLUMN ... SET NOT NULL')`. Same in `down()` to reverse cleanly.
+- **`firstOrCreate` is the correct primitive for lazy wallet creation** — race-safe under Postgres' default isolation; the unique constraint on `[user_id, currency_id]` does the heavy lifting.
+- **`prepareForValidation` is the cleanest place to thread profile defaults** into FormRequest validation. Keeps the controller free of conditional logic and makes the API ergonomic in the single-currency launch.
+- **iso_code in requests, FK ids internally**. Clients never see internal ids; the request `resolved()` helper does the lookup once after validation passes. Mirrors the project's UUID-vs-id pattern.
+
+---
+
 ## [2026-04-26] Phase 5.5 Commit A — Reference data + MaxMind plumbing
 
 **Scope:** First of three commits for Phase 5.5 (multi-currency foundations + D2). This commit establishes the reference data tables (currencies, countries, payment gateways, fee bounds) and the MaxMind GeoLite2 download/refresh pipeline. No domain-model wiring yet — that lands in Commit B.

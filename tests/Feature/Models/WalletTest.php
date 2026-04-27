@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\Currency;
 use App\Models\User;
 use App\Models\Wallet;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,8 +16,8 @@ describe('Wallet model', function () {
 
         expect($wallet->getFillable())->toBe([
             'user_id',
+            'currency_id',
             'balance',
-            'currency',
         ]);
     });
 
@@ -60,7 +61,8 @@ describe('Wallet model', function () {
     it('defaults currency to XAF', function () {
         $wallet = Wallet::factory()->create();
 
-        expect($wallet->currency)->toBe('XAF');
+        expect($wallet->currency)->toBeInstanceOf(Currency::class)
+            ->and($wallet->currency->iso_code)->toBe('XAF');
     });
 
     it('can be created with the factory', function () {

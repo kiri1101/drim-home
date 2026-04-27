@@ -37,6 +37,12 @@ class RegisterRequest extends FormRequest
             'phone_code' => ['nullable', 'string', 'max:10'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
             'role' => ['nullable', 'string', Rule::in([UserRole::Renter->value, UserRole::Agent->value])],
+            // Country selection at signup. Optional in Commit B (defaults to CM
+            // server-side); becomes required + auto-inferred in Commit C.
+            'country_iso_code' => [
+                'nullable', 'string', 'size:2',
+                Rule::exists('countries', 'iso_code')->where('is_active', true),
+            ],
             'device_name' => ['nullable', 'string', 'max:255'],
         ];
     }

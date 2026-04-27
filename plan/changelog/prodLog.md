@@ -4,6 +4,77 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-04-27] Phase 5.5 Commit B — Wallet refactor + market_activities currency/country/visit_fee + profiles country_id
+
+### TL;DR
+
+Threads currency + country context through the wallet, payment, visit, and listing domains. Six new migrations (all reversible). No new env vars. Frontend will need updates: currency is now an object on every resource, listings now require `visit_fee` and optionally `currency_iso_code` / `country_iso_code` at create time, register accepts an optional `country_iso_code`. The `wallet` block on the user resource is gone — clients should fetch `/api/v1/wallet/balance` instead.
+
+### Migrations (6, all additive + reversible)
+
+In order:
+- `2026_04_27_100000_add_currency_id_to_wallets`
+- `2026_04_27_100001_migrate_wallets_to_per_currency_unique` — drops unique on `wallets.user_id`, adds unique `[user_id, currency_id]`, drops the legacy `currency` string column
+- `2026_04_27_100002_add_country_currency_visit_fee_to_market_activities` — drops legacy `currency` string column on listings
+- `2026_04_27_100003_add_country_id_to_profiles`
+- `2026_04_27_100004_add_currency_id_to_payment_transactions` — drops legacy `currency` string column
+- `2026_04_27_100005_add_currency_id_to_visits` — drops legacy `currency` string column
+
+Each migration runs a defensive `UPDATE ... SET currency_id = (SELECT id FROM currencies WHERE iso_code = '<XAF>')` before flipping the new column to NOT NULL, so they're safe against any future re-run that hits non-empty tables. On a fresh DB the backfill matches zero rows — harmless.
+
+**Pre-launch:** dev DB was `migrate:fresh --seed`'d during development. Production has never had data, so first deploy is plain `php artisan migrate` then `php artisan db:seed --class=DatabaseSeeder` (seeders remain idempotent from Commit A).
+
+### No new env vars
+
+Cleanup only:
+- **Removed** `VISIT_FEE` and `VISIT_CURRENCY` from `config/visits.php`. Per-listing `visit_fee` is agent-set at listing creation, validated against `currency_visit_fee_bounds` (XAF: 1000 min / 10000 max / 3000 default; admin-tunable in DB).
+- `VISIT_MAX_SCHEDULE_DAYS` and `VISIT_ESCROW_DEADLINE_HOURS` retained.
+
+### Breaking API changes (frontend coordination required)
+
+These are intentional, pre-launch — no backwards-compatibility shims.
+
+- **`currency` is now an object, not a string**, on every resource:
+  - `WalletResource.currency = { iso_code, symbol, decimal_places }` (was `"XAF"`)
+  - Same on `MarketActivityResource`, `VisitResource`, `PaymentTransactionResource`
+- **`MarketActivityResource` now exposes**:
+  - `country = { iso_code, name }`
+  - `visit_fee` (string, decimal:2)
+- **`UserResource.wallet` is removed.** Clients fetch the user's default-currency wallet via `GET /api/v1/wallet/balance`.
+- **`UserResource.profile.country = { iso_code, name }`** (new, when profile is loaded)
+- **Register endpoint** (`POST /api/v1/auth/register`) accepts optional `country_iso_code` (string, size 2). Defaults server-side to `CM` until Commit C wires phone/IP-based inference. No new field is required from existing clients.
+- **Listing create** (`POST /api/v1/listings`) requires:
+  - `visit_fee` (numeric, within currency bounds — fails with `VISIT_FEE_OUT_OF_BOUNDS`)
+  - `country_iso_code` (optional — defaults to agent's profile country)
+  - `currency_iso_code` (optional — defaults to country's default currency)
+- **Listing update** (`PATCH /api/v1/listings/{id}`) accepts the same three as `sometimes`.
+
+### Behaviour changes worth knowing
+
+- **Wallets are no longer pre-created at registration.** First top-up via `POST /api/v1/wallet/top-up` or first visit booking lazily creates the wallet in the user's default-country currency. `GET /api/v1/wallet/balance` will lazily create on first hit too — clients see balance `"0.00"` for new users.
+- **Visit fee is server-only at booking.** The renter does NOT submit the fee in the booking POST; the server reads it from the listing. If an agent edits the fee while the renter is on the booking page, the renter could see a different debit than expected — recoverable via the dispute flow (Phase 9). Frontend can mitigate by re-fetching the listing on click before submitting.
+- **Payment gateway routing is now resolver-driven.** `PaymentService::initializeTopUp` resolves the gateway through the `country_currency_gateway` pivot. Today only CinetPay is wired (CEMAC × XAF). Adding a new gateway in the future is a pivot row + a `match` arm in `PaymentService` — no public API changes.
+- **CinetPay `customer_country` field** is no longer hardcoded `'CM'` — it's the user's profile country ISO. For all CEMAC users on launch this is `'CM'` so behaviour is unchanged in practice.
+
+### New error codes
+
+- `VISIT_FEE_OUT_OF_BOUNDS` — 422, on listing create/update when fee is outside `currency_visit_fee_bounds`
+- `NO_GATEWAY_CONFIGURED` — 422, on top-up when no active gateway is configured for the user's `(country, currency)` tuple. Should not fire in production with the current CEMAC seed; will surface when a new market is opened without the matching pivot row.
+
+### Test suite
+
+333 → 350 tests, 821 → 878 assertions, all green. Pint clean.
+
+### Deploy checklist
+
+1. `php artisan migrate` — runs all 6 new migrations
+2. No new env vars to provision
+3. No first-time install steps required (unlike Commit A's GeoIP seed)
+4. Confirm scheduled tasks unchanged: `php artisan schedule:list` should still show `geoip:update` weekly Tuesday 03:00 (Commit A artefact)
+5. Frontend release should be coordinated — currency object shape and the new `visit_fee` field on listing create are breaking
+
+---
+
 ## [2026-04-26] Phase 5.5 Commit A — Reference data + MaxMind plumbing
 
 ### Required env additions

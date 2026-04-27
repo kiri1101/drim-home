@@ -6,6 +6,7 @@ namespace Database\Factories;
 
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Models\Currency;
 use App\Models\PaymentTransaction;
 use App\Models\User;
 use App\Models\Wallet;
@@ -27,7 +28,7 @@ class PaymentTransactionFactory extends Factory
             'gateway' => 'cinetpay',
             'gateway_transaction_id' => fake()->unique()->uuid(),
             'amount' => fake()->randomFloat(2, 1000, 50000),
-            'currency' => 'XAF',
+            'currency_id' => Currency::firstWhere('iso_code', 'XAF')?->id,
             'payment_method' => fake()->randomElement(PaymentMethod::cases()),
             'status' => PaymentStatus::PENDING,
         ];

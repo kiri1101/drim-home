@@ -199,16 +199,20 @@ it('creates a listing as agent', function () {
         'property_id' => $property->uuid,
         'type' => 'rent',
         'price' => 75000,
+        'visit_fee' => 3000,
     ]);
 
     $response->assertCreated()
         ->assertJsonPath('data.status', 'draft')
-        ->assertJsonPath('data.type', 'rent');
+        ->assertJsonPath('data.type', 'rent')
+        ->assertJsonPath('data.currency.iso_code', 'XAF')
+        ->assertJsonPath('data.country.iso_code', 'CM');
 
     $this->assertDatabaseHas('market_activities', [
         'user_id' => $agent->id,
         'property_id' => $property->id,
         'status' => 'draft',
+        'visit_fee' => '3000.00',
     ]);
 });
 

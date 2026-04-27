@@ -53,12 +53,14 @@ class VisitService
             throw new RuntimeException('You already have an active visit for this listing.');
         }
 
-        $renterWallet = $this->walletService->getOrCreateWallet($renter);
-        $visitFee = (string) config('visits.fee');
-        $currency = (string) config('visits.currency');
+        // Fee + currency are agent-set per listing (D2). Server is the source
+        // of truth — renter does not echo the fee in the booking request.
+        $listing->loadMissing('currency');
+        $renterWallet = $this->walletService->getOrCreateWallet($renter, $listing->currency);
+        $visitFee = (string) $listing->visit_fee;
         $escrowHours = (int) config('visits.escrow_deadline_hours');
 
-        return DB::transaction(function () use ($renter, $listing, $data, $renterWallet, $visitFee, $currency, $escrowHours) {
+        return DB::transaction(function () use ($renter, $listing, $data, $renterWallet, $visitFee, $escrowHours) {
             $scheduledAt = $data['scheduled_at'] ?? null;
 
             $visit = Visit::create([
@@ -67,7 +69,7 @@ class VisitService
                 'agent_id' => $listing->user_id,
                 'scheduled_at' => $scheduledAt,
                 'visit_fee' => $visitFee,
-                'currency' => $currency,
+                'currency_id' => $listing->currency_id,
                 'status' => VisitStatus::PENDING,
                 'escrow_status' => EscrowStatus::PENDING_PAYMENT,
                 'escrow_deadline_at' => $scheduledAt

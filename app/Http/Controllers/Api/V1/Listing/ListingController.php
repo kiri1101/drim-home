@@ -83,7 +83,7 @@ class ListingController extends Controller
     {
         $listing = $this->listingService->store(
             $request->user(),
-            $request->validated(),
+            $request->resolved(),
         );
 
         return response()->json([
@@ -100,7 +100,7 @@ class ListingController extends Controller
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
-        $listing = $this->listingService->update($listing, $request->validated());
+        $listing = $this->listingService->update($listing, $request->resolved());
 
         return response()->json([
             'data' => new MarketActivityResource($listing),

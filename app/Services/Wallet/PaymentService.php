@@ -7,8 +7,11 @@ namespace App\Services\Wallet;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Enums\WalletTransactionType;
+use App\Models\Country;
+use App\Models\Currency;
 use App\Models\PaymentTransaction;
 use App\Models\User;
+use App\Services\Payment\PaymentGatewayResolver;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -28,6 +31,7 @@ class PaymentService
 
     public function __construct(
         private WalletService $walletService,
+        private PaymentGatewayResolver $gatewayResolver,
     ) {
         $this->apiKey = config('services.cinetpay.api_key', '');
         $this->siteId = config('services.cinetpay.site_id', '');
@@ -36,14 +40,15 @@ class PaymentService
     }
 
     /**
-     * Initialize a top-up payment via CinetPay.
+     * Initialize a top-up payment via the gateway resolved for the user's
+     * country and the requested currency.
      *
-     * @param  array{amount: float, currency?: string, return_url?: string, payment_method?: string}  $data
+     * @param  array{amount: float, return_url?: string, payment_method?: string, idempotency_key?: string}  $data
      * @return array{payment_url: string, payment_transaction_id: string}
      *
      * @throws ConnectionException
      */
-    public function initializeTopUp(User $user, array $data): array
+    public function initializeTopUp(User $user, Currency $currency, array $data): array
     {
         // Idempotency: return existing payment if same key used
         if (! empty($data['idempotency_key'])) {
@@ -59,16 +64,44 @@ class PaymentService
             }
         }
 
-        $wallet = $this->walletService->getOrCreateWallet($user);
+        $user->loadMissing('profile.country');
+        $country = $user->profile?->country;
+
+        if (! $country) {
+            throw new RuntimeException('User profile is missing a country — cannot initialize payment.');
+        }
+
+        $gateway = $this->gatewayResolver->resolve($country, $currency);
+
+        // Only CinetPay is wired today. Future gateways slot in via this match.
+        return match ($gateway->code) {
+            'cinetpay' => $this->initializeCinetPayTopUp($user, $country, $currency, $data),
+            default => throw new RuntimeException("Gateway {$gateway->code} is not yet implemented."),
+        };
+    }
+
+    /**
+     * @param  array{amount: float, return_url?: string, payment_method?: string, idempotency_key?: string}  $data
+     * @return array{payment_url: string, payment_transaction_id: string}
+     *
+     * @throws ConnectionException
+     */
+    private function initializeCinetPayTopUp(
+        User $user,
+        Country $country,
+        Currency $currency,
+        array $data,
+    ): array {
+        $wallet = $this->walletService->getOrCreateWallet($user, $currency);
         $transactionId = 'DH-'.Str::upper(Str::random(12));
 
         $payment = PaymentTransaction::create([
             'user_id' => $user->id,
             'wallet_id' => $wallet->id,
+            'currency_id' => $currency->id,
             'gateway' => 'cinetpay',
             'gateway_transaction_id' => $transactionId,
             'amount' => $data['amount'],
-            'currency' => $data['currency'] ?? 'XAF',
             'payment_method' => isset($data['payment_method']) ? PaymentMethod::tryFrom($data['payment_method']) : null,
             'status' => PaymentStatus::PENDING,
             'idempotency_key' => $data['idempotency_key'] ?? null,
@@ -79,7 +112,7 @@ class PaymentService
             'site_id' => $this->siteId,
             'transaction_id' => $transactionId,
             'amount' => (int) $data['amount'],
-            'currency' => $data['currency'] ?? 'XAF',
+            'currency' => $currency->iso_code,
             'description' => 'Wallet top-up',
             'return_url' => $this->resolveReturnUrl($data['return_url'] ?? null),
             'notify_url' => route('api.v1.payments.webhook'),
@@ -90,7 +123,7 @@ class PaymentService
             'customer_phone_number' => $user->phone ?? '',
             'customer_address' => '',
             'customer_city' => '',
-            'customer_country' => 'CM',
+            'customer_country' => $country->iso_code,
         ]);
 
         if ($response->failed() || $response->json('code') !== '201') {

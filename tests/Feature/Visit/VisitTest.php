@@ -50,7 +50,7 @@ it('deducts visit fee from renter wallet on booking', function () {
         'market_activity_id' => $listing->uuid,
     ]);
 
-    expect($renter->wallet->fresh()->balance)->toBe('7000.00');
+    expect($renter->wallets()->first()->balance)->toBe('7000.00');
 });
 
 it('rejects booking on inactive listing', function () {
@@ -136,7 +136,7 @@ it('allows renter to cancel a pending visit and refunds escrow', function () {
         ->assertJsonPath('data.escrow_status', 'cancelled');
 
     // Renter was refunded
-    expect($renter->wallet->fresh()->balance)->toBe('10000.00');
+    expect($renter->wallets()->first()->balance)->toBe('10000.00');
 });
 
 it('allows agent to cancel a pending visit', function () {
@@ -218,7 +218,7 @@ it('releases escrow when both parties confirm', function () {
         ->assertJsonPath('data.escrow_status', 'completed');
 
     // Agent received the visit fee
-    expect($agent->wallet->fresh()->balance)->toBe('3000.00');
+    expect($agent->wallets()->first()->balance)->toBe('3000.00');
 });
 
 it('rejects double confirmation by same party', function () {
@@ -351,7 +351,7 @@ it('releases escrow when deadline passes and agent confirmed', function () {
     $visit = Visit::first();
     expect($visit->status)->toBe(VisitStatus::COMPLETED);
     expect($visit->escrow_status)->toBe(EscrowStatus::COMPLETED);
-    expect($agent->wallet->fresh()->balance)->toBe('3000.00');
+    expect($agent->wallets()->first()->balance)->toBe('3000.00');
 });
 
 it('refunds escrow when deadline passes with no confirmations', function () {
@@ -368,7 +368,7 @@ it('refunds escrow when deadline passes with no confirmations', function () {
     $visit = Visit::first();
     expect($visit->status)->toBe(VisitStatus::EXPIRED);
     expect($visit->escrow_status)->toBe(EscrowStatus::EXPIRED);
-    expect($renter->wallet->fresh()->balance)->toBe('3000.00');
+    expect($renter->wallets()->first()->balance)->toBe('3000.00');
 });
 
 it('does not process visits before deadline', function () {

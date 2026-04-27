@@ -18,12 +18,19 @@ class MarketActivityResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $this->resource->loadMissing(['currency', 'country']);
+
         return [
             'id' => $this->uuid,
             'type' => $this->type->value,
             'type_label' => $this->type->label(),
             'price' => $this->price,
-            'currency' => $this->currency,
+            'currency' => new CurrencyResource($this->currency),
+            'country' => [
+                'iso_code' => $this->country->iso_code,
+                'name' => $this->country->name,
+            ],
+            'visit_fee' => $this->visit_fee,
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
             'available_from' => $this->available_from,

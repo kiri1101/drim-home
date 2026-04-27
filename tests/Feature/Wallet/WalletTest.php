@@ -41,7 +41,8 @@ it('returns wallet balance for authenticated user', function () {
 
     $response->assertOk()
         ->assertJsonPath('data.balance', '25000.00')
-        ->assertJsonPath('data.currency', 'XAF')
+        ->assertJsonPath('data.currency.iso_code', 'XAF')
+        ->assertJsonPath('data.currency.symbol', 'FCFA')
         ->assertJsonPath('data.is_frozen', false);
 });
 
