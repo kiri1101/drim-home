@@ -22,6 +22,8 @@ use Illuminate\Support\Carbon;
  * @property int $currency_id
  * @property string $gateway
  * @property string|null $gateway_transaction_id
+ * @property string $purpose
+ * @property int|null $visit_id
  * @property string $amount
  * @property PaymentMethod|null $payment_method
  * @property PaymentStatus $status
@@ -32,6 +34,10 @@ use Illuminate\Support\Carbon;
 class PaymentTransaction extends Model
 {
     use HasFactory, HasUuid;
+
+    public const PURPOSE_TOPUP = 'topup';
+
+    public const PURPOSE_VISIT_BOOKING = 'visit_booking';
 
     protected $guarded = ['id', 'uuid'];
 
@@ -48,27 +54,26 @@ class PaymentTransaction extends Model
         ];
     }
 
-    /**
-     * Get the user who initiated this payment.
-     */
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
     }
 
-    /**
-     * Get the wallet this payment credits/debits.
-     */
     public function wallet(): BelongsTo
     {
         return $this->belongsTo(Wallet::class);
     }
 
-    /**
-     * Get the currency this payment was settled in.
-     */
     public function currency(): BelongsTo
     {
         return $this->belongsTo(Currency::class);
+    }
+
+    /**
+     * Set on visit_booking-purpose payments; null on plain top-ups.
+     */
+    public function visit(): BelongsTo
+    {
+        return $this->belongsTo(Visit::class);
     }
 }

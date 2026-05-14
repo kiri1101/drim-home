@@ -1570,3 +1570,68 @@ Phase 5.5 is fully closed. Next mini-phase is **Phase 5.6 — Booking via gatewa
 New: `app/Services/Country/CountryInferenceService.php`, `app/Services/Country/CountryInferenceResult.php`, `tests/Feature/Country/CountryInferenceServiceTest.php`
 
 Modified: `app/Providers/AppServiceProvider.php`, `app/Services/Auth/AuthService.php`, `app/Http/Controllers/Api/V1/Auth/AuthController.php`, `app/Http/Requests/Auth/RegisterRequest.php`, `app/Services/Listing/ListingService.php`, `app/Http/Controllers/Api/V1/Listing/ListingController.php`, `app/Services/Visit/VisitService.php`, `tests/Feature/Auth/AuthTest.php`, `tests/Feature/Listing/ListingTest.php`, `tests/Feature/Visit/VisitTest.php`, `composer.json`, `composer.lock`, `plan/changelog/devLog.md`, `plan/changelog/prodLog.md`
+
+---
+
+## [2026-05-14] Phase 5.6 — Booking via gateway IMPLEMENTED
+
+### Outcome
+
+Single commit closes Phase 5.6. Test suite 371 → 378 (926 → 956 assertions), all green.
+
+### Design decisions confirmed this session
+1. **`payment_method` enum is `wallet` / `gateway`** (abstract). PaymentGatewayResolver picks the actual gateway per country at request time. Frontend doesn't need to know "CinetPay" specifically.
+2. **Default `payment_method = wallet`** when omitted. Existing clients keep working unchanged; opting in to the gateway path is explicit.
+3. **30-minute payment timeout** via `VISIT_PAYMENT_TIMEOUT_MINUTES`. Tracks CinetPay's checkout session lifetime.
+4. **Booking response is always `{data: {visit, payment?}}`**. Same shape for both paths; `payment` is null on wallet, `{url, transaction_uuid, expires_at}` on gateway. Breaking from the old `{data: <visit>}` shape but pre-launch — no compat shim.
+
+### What landed
+
+**Schema (1 migration, additive + reversible)**
+- `payment_transactions.purpose` (string(32) NOT NULL default `'topup'`) — distinguishes plain top-ups from booking-funding payments.
+- `payment_transactions.visit_id` (nullable FK to `visits.id`, restrictOnDelete) — set on `purpose=visit_booking` rows so the webhook can find the awaiting Visit.
+
+**Domain layer**
+- `VisitStatus::AWAITING_PAYMENT` — new lifecycle case before `PENDING`.
+- `App\Enums\BookingPaymentMethod` — new enum (`wallet`/`gateway`).
+- `PaymentTransaction` model — `PURPOSE_TOPUP`/`PURPOSE_VISIT_BOOKING` class constants + `visit()` BelongsTo.
+
+**Service layer**
+- New `App\Services\Visit\BookingPaymentService` with three responsibilities:
+  - `book(User, array)` — preconditions + branch by method; returns `{visit, payment?}`
+  - `settle(PaymentTransaction)` — called inside `PaymentService::handleWebhook`'s DB transaction; debits the freshly-credited amount into escrow and flips Visit to PENDING/PAID; idempotent on visit-status re-check inside lock
+  - `cancelAbandoned(Visit)` — flips AWAITING_PAYMENT visit to CANCELLED, marks PaymentTransaction CANCELLED; used by both the cleanup command and `VisitService::cancel`
+- `VisitService::book` removed — now lifecycle-only (cancel/confirm/dispute/list). `cancel` gained an early branch for AWAITING_PAYMENT that delegates to `cancelAbandoned`.
+- `PaymentService` gained `initializeVisitBookingPayment(User, Visit, ?returnUrl)` and a private `dispatchCinetPayPayment` helper shared with `initializeCinetPayTopUp`. `handleWebhook` now routes to `BookingPaymentService::settle` when `purpose=visit_booking`. Constructor injects `Container` to lazy-resolve BookingPaymentService and break the dependency cycle.
+
+**HTTP layer**
+- `BookVisitRequest` adds optional `payment_method` (enum) + `return_url` (URL).
+- `VisitController::store` returns the new `{data: {visit, payment}}` envelope.
+
+**Console / scheduler**
+- New `visits:cancel-abandoned-payments` artisan command — cancels visits in AWAITING_PAYMENT past `config('visits.payment_timeout_minutes')` (default 30).
+- Scheduled every 5 min in `routes/console.php` with `withoutOverlapping`.
+
+**Tests (+7 new)**
+- `tests/Feature/Visit/VisitTest.php` regression for new envelope + 7 new cases covering: gateway booking returns awaiting_payment + payment block; settle flips visit and consumes credited wallet to escrow; settle idempotent on re-fired webhook; settle no-ops when visit already cancelled; cancel AWAITING_PAYMENT visit no-refunds; cleanup command triages stale/fresh/non-awaiting; invalid payment_method rejected.
+
+### Edge cases handled
+- **Late webhook after cleanup** — `settle` no-ops when visit isn't AWAITING_PAYMENT. The wallet credit stands; renter ends up with topped-up balance, refundable via Posture-1 closed-loop refund (D3, next).
+- **Re-fired webhook** — covered by both PaymentService's existing payment-tx-status idempotency AND BookingPaymentService::settle's status re-check inside the visit lock.
+- **Concurrent cleanup vs. webhook** — both lockForUpdate the Visit. Whichever wins flips status; loser sees the new status and no-ops.
+- **Booking attempt while AWAITING_PAYMENT exists for same renter+listing** — `assertBookable` rejects (AWAITING_PAYMENT is not in the "considered finished" list, so it counts as an active visit).
+
+### What's next
+
+D3 (rescoped per Posture 1) — Agent earnings payout + renter refund-to-original-method. Drops the generic withdrawal path entirely. Builds `agent_earnings` ledger, `AgentPayoutService` (CinetPay disbursement, polling, refund-on-failure), `RefundService` (renter unused balance back to gateway). Will also unblock the late-webhook UX issue from Phase 5.6 by giving renters a "request refund" path.
+
+### Files touched
+
+**New:**
+- `app/Services/Visit/BookingPaymentService.php`
+- `app/Enums/BookingPaymentMethod.php`
+- `app/Console/Commands/CancelAbandonedBookingPayments.php`
+- `database/migrations/2026_05_14_155520_add_purpose_and_visit_id_to_payment_transactions.php`
+
+**Modified:**
+- `app/Enums/VisitStatus.php`, `app/Models/PaymentTransaction.php`, `app/Services/Wallet/PaymentService.php`, `app/Services/Visit/VisitService.php`, `app/Http/Controllers/Api/V1/Visit/VisitController.php`, `app/Http/Requests/Visit/BookVisitRequest.php`, `config/visits.php`, `routes/console.php`, `tests/Feature/Visit/VisitTest.php`, `plan/changelog/devLog.md`, `plan/changelog/prodLog.md`

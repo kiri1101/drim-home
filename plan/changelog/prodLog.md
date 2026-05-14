@@ -4,6 +4,62 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-14] Phase 5.6 — Booking via gateway
+
+### TL;DR
+
+Renters can now fund a visit booking directly through the payment gateway in a single user-perceived action (instead of "top up wallet, then book"). One additive migration. One new env var with a sensible default. Booking response shape changes — frontend coordination required. New scheduled job runs every 5 minutes.
+
+### Migrations
+
+In order:
+- `2026_05_14_155520_add_purpose_and_visit_id_to_payment_transactions` — adds `purpose` (default 'topup') and nullable `visit_id` FK. Reversible. Existing rows get `purpose='topup'` automatically (column default).
+
+### New env vars
+
+- **`VISIT_PAYMENT_TIMEOUT_MINUTES`** — minutes a visit can sit in `awaiting_payment` before the cleanup job cancels it. Default 30. Should track the gateway session lifetime; CinetPay's checkout window is around 30 min.
+
+### New scheduler entry
+
+`visits:cancel-abandoned-payments` runs every 5 minutes via `routes/console.php` with `withoutOverlapping`. Fires on the existing scheduler infrastructure (already running for `escrow:process-deadlines` and `geoip:update`).
+
+### Breaking API changes (frontend coordination required)
+
+- **`POST /api/v1/visits` request** accepts a new optional field `payment_method` with values `wallet` (default) or `gateway`, plus an optional `return_url` (used only on the gateway path). Clients not sending `payment_method` keep working unchanged.
+- **`POST /api/v1/visits` response** envelope shape changed:
+  - **Before:** `{ data: <visit> }`
+  - **After:**  `{ data: { visit: <visit>, payment: null | { url, transaction_uuid, expires_at } } }`
+  - On the wallet path, `data.payment` is `null` — same flow as before, just one extra layer of nesting.
+  - On the gateway path, `data.visit.status === 'awaiting_payment'`, `data.payment.url` is the CinetPay redirect URL, and the frontend should redirect the renter there. After completion (webhook fires), the visit transitions to `pending`/`paid`. The frontend should poll `GET /api/v1/visits/{uuid}` after the renter returns or subscribe to a future Reverb channel.
+- **New `VisitStatus` value `awaiting_payment`** — visits in this state are pre-payment; the listing slot is held but funds haven't moved yet.
+
+### Behavior change on visit cancellation
+
+`POST /api/v1/visits/{uuid}/cancel` now also accepts visits in `awaiting_payment` (renter or agent can cancel the in-flight booking). No escrow refund happens (none was held); the linked PaymentTransaction is marked `cancelled`.
+
+### Late-webhook semantics
+
+If a CinetPay webhook arrives after the cleanup job has cancelled the visit (renter completed payment past the 30-min timeout), the wallet credit still lands but the funds stay on the renter's wallet — they're not auto-refunded. Closed-loop refund of the renter's unused balance lands in **D3** (next phase). For pilot/launch, surface a "request refund" CTA in the UI for these cases.
+
+### Deploy sequence
+
+1. `composer install --no-dev`
+2. `php artisan migrate`
+3. Confirm scheduler is running (`php artisan schedule:run` cron entry already in place from earlier phases)
+4. (Optional) set `VISIT_PAYMENT_TIMEOUT_MINUTES` if you want a value other than 30
+
+### Verification post-deploy
+
+- Book a visit with `payment_method=gateway` from a CinetPay test account → response should include `data.payment.url`. Visit row in DB should be `awaiting_payment`. After completing the test payment, webhook should flip it to `pending`/`paid` and the renter wallet should net to zero (credit + escrow debit).
+- Book without `payment_method` → wallet path runs unchanged, `data.payment` is null.
+- Force-fail a booking by closing the gateway tab; wait 30+ min; confirm cleanup cancels it (or run `php artisan visits:cancel-abandoned-payments` manually to verify).
+
+### Test status
+
+378 tests / 956 assertions green at commit time.
+
+---
+
 ## [2026-05-14] Phase 5.5 Commit C — Country inference + listing geo-fence + register flow
 
 ### TL;DR

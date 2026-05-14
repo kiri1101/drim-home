@@ -11,7 +11,10 @@ use App\Models\Country;
 use App\Models\Currency;
 use App\Models\PaymentTransaction;
 use App\Models\User;
+use App\Models\Visit;
 use App\Services\Payment\PaymentGatewayResolver;
+use App\Services\Visit\BookingPaymentService;
+use Illuminate\Contracts\Container\Container;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
@@ -32,6 +35,7 @@ class PaymentService
     public function __construct(
         private WalletService $walletService,
         private PaymentGatewayResolver $gatewayResolver,
+        private Container $container,
     ) {
         $this->apiKey = config('services.cinetpay.api_key', '');
         $this->siteId = config('services.cinetpay.site_id', '');
@@ -101,20 +105,108 @@ class PaymentService
             'currency_id' => $currency->id,
             'gateway' => 'cinetpay',
             'gateway_transaction_id' => $transactionId,
+            'purpose' => PaymentTransaction::PURPOSE_TOPUP,
             'amount' => $data['amount'],
             'payment_method' => isset($data['payment_method']) ? PaymentMethod::tryFrom($data['payment_method']) : null,
             'status' => PaymentStatus::PENDING,
             'idempotency_key' => $data['idempotency_key'] ?? null,
         ]);
 
+        return $this->dispatchCinetPayPayment(
+            $payment,
+            $user,
+            $country,
+            $currency,
+            (int) $data['amount'],
+            'Wallet top-up',
+            $data['return_url'] ?? null,
+        );
+    }
+
+    /**
+     * Initialize a CinetPay payment dedicated to funding a visit booking.
+     *
+     * The PaymentTransaction is created with `purpose=visit_booking` and
+     * `visit_id` set so the webhook handler can find the corresponding
+     * AWAITING_PAYMENT visit and call BookingPaymentService::settle().
+     *
+     * @return array{payment_url: string, payment_transaction_id: string}
+     *
+     * @throws ConnectionException
+     */
+    public function initializeVisitBookingPayment(
+        User $renter,
+        Visit $visit,
+        ?string $returnUrl = null,
+    ): array {
+        $visit->loadMissing('currency');
+        $currency = $visit->currency;
+
+        $renter->loadMissing('profile.country');
+        $country = $renter->profile?->country;
+
+        if (! $country) {
+            throw new RuntimeException('Renter profile is missing a country — cannot initialize booking payment.');
+        }
+
+        $gateway = $this->gatewayResolver->resolve($country, $currency);
+
+        if ($gateway->code !== 'cinetpay') {
+            throw new RuntimeException("Gateway {$gateway->code} is not yet implemented for booking payments.");
+        }
+
+        $wallet = $this->walletService->getOrCreateWallet($renter, $currency);
+        $transactionId = 'DH-'.Str::upper(Str::random(12));
+
+        $payment = PaymentTransaction::create([
+            'user_id' => $renter->id,
+            'wallet_id' => $wallet->id,
+            'currency_id' => $currency->id,
+            'visit_id' => $visit->id,
+            'gateway' => 'cinetpay',
+            'gateway_transaction_id' => $transactionId,
+            'purpose' => PaymentTransaction::PURPOSE_VISIT_BOOKING,
+            'amount' => $visit->visit_fee,
+            'status' => PaymentStatus::PENDING,
+        ]);
+
+        return $this->dispatchCinetPayPayment(
+            $payment,
+            $renter,
+            $country,
+            $currency,
+            (int) (float) $visit->visit_fee,
+            "Visit booking #{$visit->uuid}",
+            $returnUrl,
+        );
+    }
+
+    /**
+     * Send the actual CinetPay /payment request for an existing
+     * PaymentTransaction row and update it with the response. Shared between
+     * the top-up and visit-booking flows.
+     *
+     * @return array{payment_url: string, payment_transaction_id: string}
+     *
+     * @throws ConnectionException
+     */
+    private function dispatchCinetPayPayment(
+        PaymentTransaction $payment,
+        User $user,
+        Country $country,
+        Currency $currency,
+        int $amount,
+        string $description,
+        ?string $returnUrl,
+    ): array {
         $response = Http::post("{$this->baseUrl}/payment", [
             'apikey' => $this->apiKey,
             'site_id' => $this->siteId,
-            'transaction_id' => $transactionId,
-            'amount' => (int) $data['amount'],
+            'transaction_id' => $payment->gateway_transaction_id,
+            'amount' => $amount,
             'currency' => $currency->iso_code,
-            'description' => 'Wallet top-up',
-            'return_url' => $this->resolveReturnUrl($data['return_url'] ?? null),
+            'description' => $description,
+            'return_url' => $this->resolveReturnUrl($returnUrl),
             'notify_url' => route('api.v1.payments.webhook'),
             'channels' => 'ALL',
             'customer_name' => $user->last_name,
@@ -133,7 +225,8 @@ class PaymentService
             ]);
 
             Log::error('CinetPay payment initialization failed', [
-                'transaction_id' => $transactionId,
+                'transaction_id' => $payment->gateway_transaction_id,
+                'purpose' => $payment->purpose,
                 'response' => $response->json(),
             ]);
 
@@ -213,6 +306,14 @@ class PaymentService
                     description: 'Top-up via '.($status['payment_method']?->label() ?? 'CinetPay'),
                     reference: $locked,
                 );
+
+                // For visit-booking-purpose payments, immediately route the
+                // freshly-credited amount into escrow so the wallet doesn't
+                // hold the funds idle. Resolved lazily to break the
+                // PaymentService <-> BookingPaymentService dependency cycle.
+                if ($locked->purpose === PaymentTransaction::PURPOSE_VISIT_BOOKING) {
+                    $this->container->make(BookingPaymentService::class)->settle($locked);
+                }
             }
 
             $locked->update([

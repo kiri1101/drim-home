@@ -4,6 +4,104 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-14] Phase 5.6 — Booking via gateway
+
+**Scope:** Lets renters fund a visit booking directly through the country-resolved payment gateway in a single user-perceived action, instead of having to top up the wallet first and then book. Maintains the closed-loop wallet posture (Pattern A: gateway → wallet credit → atomic escrow debit). Adds a payment state machine on the Visit (`awaiting_payment` → `pending`/`paid`), abandoned-payment cleanup, and a uniform booking response envelope.
+
+### Decisions made this session
+
+1. **Payment-method enum is `wallet` / `gateway`** (abstract), not `wallet` / `cinetpay`. Lets PaymentGatewayResolver pick the actual gateway per country without changing the API contract when a second gateway is added.
+2. **Default `payment_method = wallet`** when omitted — clients not yet updated for Phase 5.6 keep working unchanged.
+3. **30-minute payment timeout** via `VISIT_PAYMENT_TIMEOUT_MINUTES`. Tracks typical CinetPay session lifetime.
+4. **Booking response is always `{data: {visit, payment?}}`**. Same shape for both paths; `payment` is null on wallet, populated `{url, transaction_uuid, expires_at}` on gateway.
+
+### Schema changes (1 migration)
+
+`2026_05_14_155520_add_purpose_and_visit_id_to_payment_transactions`:
+- `payment_transactions.purpose` — string(32) NOT NULL default `'topup'` — distinguishes plain wallet top-ups from booking-funding payments
+- `payment_transactions.visit_id` — nullable FK to `visits.id` (restrictOnDelete) — set on `purpose=visit_booking` rows so the webhook can find the awaiting Visit
+
+Reversible. No data backfill needed (default 'topup' covers existing rows).
+
+### Domain layer
+
+- **`VisitStatus::AWAITING_PAYMENT`** — new case for visits whose payment is still in flight at the gateway. Slots before `PENDING` in the lifecycle.
+- **`BookingPaymentMethod`** — new enum (`wallet`/`gateway`) with `label()` for UI surfacing.
+- **`PaymentTransaction::PURPOSE_TOPUP` / `PURPOSE_VISIT_BOOKING`** class constants. `visit()` BelongsTo added.
+
+### Service layer
+
+- **New `App\Services\Visit\BookingPaymentService`** — public entry point for booking. Methods:
+  - `book(User, array): {visit, payment?}` — runs preconditions (active listing, not own, no duplicate, same country), branches by `payment_method`
+  - `settle(PaymentTransaction)` — called from inside `PaymentService::handleWebhook`'s DB transaction, debits the freshly-credited amount into escrow and flips the Visit to `PENDING/PAID`. Idempotent: re-checks the visit status under `lockForUpdate` and no-ops if already settled or cancelled.
+  - `cancelAbandoned(Visit)` — flips an `AWAITING_PAYMENT` visit to `CANCELLED` and marks the linked PaymentTransaction `CANCELLED`. Used by both the cleanup command and `VisitService::cancel`.
+- **`VisitService::book` removed** — replaced by `BookingPaymentService::book`. `VisitService` is now lifecycle-only (cancel/confirm/dispute/list). `cancel` gained an early branch for `AWAITING_PAYMENT` that delegates to `cancelAbandoned`.
+- **`PaymentService`**:
+  - New `initializeVisitBookingPayment(User, Visit, ?returnUrl): {payment_url, payment_transaction_id}` — creates a PaymentTransaction with `purpose=visit_booking` and `visit_id` set, dispatches the CinetPay /payment call.
+  - Extracted private `dispatchCinetPayPayment(...)` helper shared between the top-up and booking flows (the CinetPay HTTP call lived inline in `initializeCinetPayTopUp` before).
+  - `handleWebhook` now routes to `BookingPaymentService::settle` after the wallet credit when `purpose=visit_booking`. Constructor injects `Container` to lazy-resolve BookingPaymentService and break the dependency cycle.
+
+### HTTP layer
+
+- **`BookVisitRequest`** — adds optional `payment_method` (enum) and `return_url` (URL, ≤2048 chars). Default null → wallet at the service layer.
+- **`VisitController::store`** — calls `BookingPaymentService::book` and returns the new `{data: {visit, payment}}` envelope.
+
+### Console / scheduler
+
+- **New `visits:cancel-abandoned-payments`** artisan command — finds visits in `AWAITING_PAYMENT` older than `config('visits.payment_timeout_minutes')`, calls `cancelAbandoned` on each. Reports count.
+- Scheduled in `routes/console.php` to run every 5 minutes with `withoutOverlapping`.
+
+### Config
+
+- `config/visits.php` adds `payment_timeout_minutes` (env `VISIT_PAYMENT_TIMEOUT_MINUTES`, default 30).
+
+### Tests (+7)
+
+In `tests/Feature/Visit/VisitTest.php`:
+- existing wallet-booking test updated for the new `data.visit.*` envelope path
+- `books via gateway returns awaiting_payment visit and a payment block` — `Http::fake` stubs CinetPay /payment, asserts response envelope, payment block shape, processing-status PaymentTransaction
+- `settle flips awaiting_payment to pending/paid` — direct service test with pre-credited wallet (mimics handleWebhook's order)
+- `settle is idempotent on a second invocation` — re-fired webhook scenario
+- `settle no-ops when the visit was already cancelled` — late webhook arrives after cleanup; wallet credit stands, visit stays cancelled
+- `cancels an awaiting_payment visit without touching escrow` — renter-initiated cancel of an AWAITING_PAYMENT visit; PaymentTransaction marked CANCELLED
+- `cleanup command cancels visits past the payment timeout` — covers stale + fresh + non-AWAITING_PAYMENT triage
+- `rejects an invalid payment_method value` — 422 on enum miss
+
+**Suite status: 378 tests / 956 assertions, all green** (up from 371/926).
+
+### Edge cases handled
+
+- **Late webhook after cleanup** — `settle` finds the Visit no longer in `AWAITING_PAYMENT` and silently returns. The wallet credit from `handleWebhook` stands; the renter ends up with the topped-up amount on their wallet, refundable via Posture-1 closed-loop refund (Phase D3).
+- **Re-fired webhook** — covered by both PaymentService's existing `lockForUpdate` + status idempotency AND `BookingPaymentService::settle`'s status re-check inside the visit lock.
+- **Concurrent cleanup vs. webhook** — both take `lockForUpdate` on the Visit. Whichever wins flips the status; the loser sees the new status and no-ops.
+- **Booking attempt while AWAITING_PAYMENT exists** — `assertBookable` rejects (AWAITING_PAYMENT is not in the "considered finished" status list, so it counts as an active visit).
+- **CircularDI** — `BookingPaymentService` injects `PaymentService` (for the gateway path), and `PaymentService::handleWebhook` calls `BookingPaymentService::settle`. Resolved by injecting `Container` into PaymentService and lazy-resolving BookingPaymentService inside `handleWebhook`.
+
+### Files created/updated this session
+
+**New:**
+- `app/Services/Visit/BookingPaymentService.php`
+- `app/Enums/BookingPaymentMethod.php`
+- `app/Console/Commands/CancelAbandonedBookingPayments.php`
+- `database/migrations/2026_05_14_155520_add_purpose_and_visit_id_to_payment_transactions.php`
+
+**Modified:**
+- `app/Enums/VisitStatus.php` (+AWAITING_PAYMENT)
+- `app/Models/PaymentTransaction.php` (+visit relation, purpose constants)
+- `app/Services/Wallet/PaymentService.php` (split CinetPay HTTP into dispatch helper, add booking-purpose method, route webhook to settle)
+- `app/Services/Visit/VisitService.php` (remove book, lifecycle-only, awaiting-payment cancel branch)
+- `app/Http/Controllers/Api/V1/Visit/VisitController.php` (use BookingPaymentService, new envelope)
+- `app/Http/Requests/Visit/BookVisitRequest.php` (+payment_method, +return_url)
+- `config/visits.php` (+payment_timeout_minutes)
+- `routes/console.php` (schedule cleanup every 5 min)
+- `tests/Feature/Visit/VisitTest.php` (regression + 7 new cases)
+
+### Next session entry point
+
+Phase 5.6 closed. Next is **D3 — Agent earnings payout + renter refund** (rescoped per Posture 1): drop generic withdrawal, build `agent_earnings` ledger, `AgentPayoutService` (CinetPay disbursement, status polling, refund-on-failure), `RefundService` (renter unused-balance refund-to-original-method).
+
+---
+
 ## [2026-05-14] Phase 5.5 Commit C — Country inference + listing geo-fence + register flow
 
 **Scope:** Third and final commit of Phase 5.5. Adds phone + IP based country inference at registration, geo-fences public listing discovery (search + map) to the viewer's country, and rejects cross-country bookings at the service layer. Closes the country-context story: every signed-up user lands in a country, every listing surface respects it.

@@ -10,6 +10,7 @@ use App\Http\Requests\Visit\ConfirmVisitRequest;
 use App\Http\Requests\Visit\ListVisitRequest;
 use App\Http\Resources\V1\VisitResource;
 use App\Models\Visit;
+use App\Services\Visit\BookingPaymentService;
 use App\Services\Visit\VisitService;
 use Illuminate\Http\JsonResponse;
 
@@ -17,6 +18,7 @@ class VisitController extends Controller
 {
     public function __construct(
         private VisitService $visitService,
+        private BookingPaymentService $bookingPaymentService,
     ) {}
 
     /**
@@ -33,13 +35,20 @@ class VisitController extends Controller
 
     /**
      * Book a new visit on a listing.
+     *
+     * Response envelope is `{data: {visit, payment?}}` for both payment paths.
+     * `payment` is null on the wallet path and `{url, transaction_uuid,
+     * expires_at}` on the gateway path.
      */
     public function store(BookVisitRequest $request): JsonResponse
     {
-        $visit = $this->visitService->book($request->user(), $request->validated());
+        $result = $this->bookingPaymentService->book($request->user(), $request->validated());
 
         return response()->json([
-            'data' => new VisitResource($visit),
+            'data' => [
+                'visit' => new VisitResource($result['visit']),
+                'payment' => $result['payment'],
+            ],
             'message' => 'Visit booked successfully.',
         ], 201);
     }

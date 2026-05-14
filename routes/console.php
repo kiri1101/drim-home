@@ -10,3 +10,4 @@ Artisan::command('inspire', function () {
 
 Schedule::command('escrow:process-deadlines')->everyFifteenMinutes();
 Schedule::command('geoip:update')->tuesdays()->at('03:00')->withoutOverlapping();
+Schedule::command('visits:cancel-abandoned-payments')->everyFiveMinutes()->withoutOverlapping();

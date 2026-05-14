@@ -5,112 +5,54 @@ declare(strict_types=1);
 namespace App\Services\Visit;
 
 use App\Enums\EscrowStatus;
-use App\Enums\MarketActivityStatus;
 use App\Enums\VisitStatus;
-use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
-use App\Services\Wallet\WalletService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
+/**
+ * Lifecycle service for an already-booked visit. Booking itself lives in
+ * BookingPaymentService since it owns the payment-method state machine.
+ */
 class VisitService
 {
     public function __construct(
         private EscrowService $escrowService,
-        private WalletService $walletService,
+        private BookingPaymentService $bookingPaymentService,
     ) {}
 
     /**
-     * Renter books a visit on an active listing.
-     * Holds visit fee from renter's wallet as escrow.
+     * Agent or renter cancels a visit before completion.
      *
-     * @param  array<string, mixed>  $data
-     */
-    public function book(User $renter, array $data): Visit
-    {
-        $listing = MarketActivity::where('uuid', $data['market_activity_id'])->firstOrFail();
-
-        if ($listing->status !== MarketActivityStatus::ACTIVE) {
-            throw new RuntimeException('Listing is not active.');
-        }
-
-        if ($listing->user_id === $renter->id) {
-            throw new RuntimeException('Cannot book a visit on your own listing.');
-        }
-
-        $existingVisit = Visit::where('renter_id', $renter->id)
-            ->where('market_activity_id', $listing->id)
-            ->whereNotIn('status', [
-                VisitStatus::CANCELLED->value,
-                VisitStatus::COMPLETED->value,
-                VisitStatus::EXPIRED->value,
-            ])
-            ->exists();
-
-        if ($existingVisit) {
-            throw new RuntimeException('You already have an active visit for this listing.');
-        }
-
-        // Renter and listing must be in the same country. CinetPay is country-
-        // scoped and our payout/refund rails assume a single fiat per visit;
-        // until cross-border settlement is designed we hard-block the case.
-        $renter->loadMissing('profile');
-        if ($renter->profile !== null
-            && $listing->country_id !== null
-            && $renter->profile->country_id !== $listing->country_id) {
-            throw new RuntimeException('You cannot book a visit for a listing in a different country.');
-        }
-
-        // Fee + currency are agent-set per listing (D2). Server is the source
-        // of truth — renter does not echo the fee in the booking request.
-        $listing->loadMissing('currency');
-        $renterWallet = $this->walletService->getOrCreateWallet($renter, $listing->currency);
-        $visitFee = (string) $listing->visit_fee;
-        $escrowHours = (int) config('visits.escrow_deadline_hours');
-
-        return DB::transaction(function () use ($renter, $listing, $data, $renterWallet, $visitFee, $escrowHours) {
-            $scheduledAt = $data['scheduled_at'] ?? null;
-
-            $visit = Visit::create([
-                'market_activity_id' => $listing->id,
-                'renter_id' => $renter->id,
-                'agent_id' => $listing->user_id,
-                'scheduled_at' => $scheduledAt,
-                'visit_fee' => $visitFee,
-                'currency_id' => $listing->currency_id,
-                'status' => VisitStatus::PENDING,
-                'escrow_status' => EscrowStatus::PENDING_PAYMENT,
-                'escrow_deadline_at' => $scheduledAt
-                    ? now()->parse($scheduledAt)->addHours($escrowHours)
-                    : null,
-            ]);
-
-            $this->escrowService->hold($renterWallet, $visit);
-
-            $visit->update(['escrow_status' => EscrowStatus::PAID]);
-
-            return $visit->load(['marketActivity', 'renter', 'agent']);
-        }, attempts: 3);
-    }
-
-    /**
-     * Agent or renter cancels a visit (pre-visit only).
-     * Refunds escrow to renter.
+     * Two paths:
+     *  - AWAITING_PAYMENT (gateway-funded booking that never settled) — no
+     *    escrow refund since nothing was held; just flip the visit and mark
+     *    the linked PaymentTransaction CANCELLED. Delegated to
+     *    BookingPaymentService::cancelAbandoned so the cleanup job and the
+     *    user-initiated cancel share one code path.
+     *  - PENDING / SCHEDULED with PAID|CONFIRMED escrow — refund the escrow
+     *    to the renter and flip the visit.
      */
     public function cancel(Visit $visit, User $user): Visit
     {
+        if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
+            throw new RuntimeException('You are not authorized to cancel this visit.');
+        }
+
+        if ($visit->status === VisitStatus::AWAITING_PAYMENT) {
+            $this->bookingPaymentService->cancelAbandoned($visit);
+
+            return $visit->fresh(['marketActivity', 'renter', 'agent']);
+        }
+
         if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
             throw new RuntimeException('Visit cannot be cancelled in its current state.');
         }
 
         if (! in_array($visit->escrow_status, [EscrowStatus::PAID, EscrowStatus::CONFIRMED])) {
             throw new RuntimeException('Escrow is not in a cancellable state.');
-        }
-
-        if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
-            throw new RuntimeException('You are not authorized to cancel this visit.');
         }
 
         return DB::transaction(function () use ($visit) {
