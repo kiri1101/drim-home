@@ -24,11 +24,29 @@
       "Bash(mv tests/Unit/Factories/UserFactoryTest.php tests/Feature/Factories/UserFactoryTest.php)",
       "Bash(php -m)",
       "Bash(git branch:*)",
-      "Bash(git add:*)"
+      "Bash(git add:*)",
+      "Bash(git commit:*)",
+      "Bash(mv database/migrations/2026_04_04_015849_create_role_user_table.php database/migrations/2026_04_04_015850_create_role_user_table.php)",
+      "Bash(mv database/migrations/2026_04_04_015850_create_wallets_table.php database/migrations/2026_04_04_015851_create_wallets_table.php)",
+      "mcp__laravel-boost__application-info",
+      "Bash(composer require *)"
     ]
   },
   "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [
     "laravel-boost"
-  ]
+  ],
+  "hooks": {
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "osascript -e 'display notification \"Claude Code needs your attention\" with title \"Claude Code\"'"
+          }
+        ]
+      }
+    ]
+  }
 }
