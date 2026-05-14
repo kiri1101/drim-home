@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\EscrowStatus;
 use App\Enums\VisitStatus;
+use App\Models\Country;
 use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
@@ -115,6 +116,27 @@ it('requires authentication to book a visit', function () {
     $this->postJson('/api/v1/visits', [
         'market_activity_id' => fake()->uuid(),
     ])->assertUnauthorized();
+});
+
+it('rejects booking when renter and listing are in different countries', function () {
+    $cm = Country::firstWhere('iso_code', 'CM');
+    $td = Country::firstWhere('iso_code', 'TD');
+
+    $agent = User::factory()->inCountry($td)->create();
+    $listing = MarketActivity::factory()->active()->create([
+        'user_id' => $agent->id,
+        'country_id' => $td->id,
+    ]);
+
+    $renter = User::factory()->inCountry($cm)->create();
+    Wallet::factory()->withBalance(50000)->create(['user_id' => $renter->id]);
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertStatus(500);
+
+    // Renter wallet was not touched.
+    expect($renter->wallets()->first()->balance)->toBe('50000.00');
 });
 
 // ── Cancellation ─────────────────────────────────────────────────

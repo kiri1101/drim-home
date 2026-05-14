@@ -77,15 +77,23 @@ class ListingService
     /**
      * Search and filter active listings.
      *
+     * `$countryId` is the geo-fence boundary: if non-null, only listings in
+     * that country are returned. Pass null to see every active listing
+     * (admin-only — controllers must enforce that).
+     *
      * @param  array<string, mixed>  $filters
      */
-    public function search(array $filters): LengthAwarePaginator
+    public function search(array $filters, ?int $countryId = null): LengthAwarePaginator
     {
         $filters = $this->resolveFilterUuids($filters);
 
         $query = MarketActivity::query()
             ->where('status', MarketActivityStatus::ACTIVE)
             ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user']);
+
+        if ($countryId !== null) {
+            $query->where('country_id', $countryId);
+        }
 
         if (isset($filters['type'])) {
             $query->where('type', $filters['type']);
@@ -139,10 +147,13 @@ class ListingService
     /**
      * Fetch lightweight pin data for the map viewport.
      *
+     * `$countryId` mirrors the geo-fence behavior of search(): non-null
+     * restricts pins to that country, null (admin) shows everything.
+     *
      * @param  array<string, mixed>  $filters
      * @return array{data: array<int, array<string, mixed>>, meta: array{total: int, bounds_limited: bool}}
      */
-    public function mapPins(array $filters): array
+    public function mapPins(array $filters, ?int $countryId = null): array
     {
         $filters = $this->resolveFilterUuids($filters);
 
@@ -172,6 +183,10 @@ class ListingService
                 'property_types.name as property_type',
                 'media.url as primary_image_url',
             ]);
+
+        if ($countryId !== null) {
+            $query->where('market_activities.country_id', $countryId);
+        }
 
         if (isset($filters['bounds'])) {
             $bounds = explode(',', $filters['bounds']);

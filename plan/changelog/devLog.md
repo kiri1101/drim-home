@@ -4,6 +4,81 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-14] Phase 5.5 Commit C — Country inference + listing geo-fence + register flow
+
+**Scope:** Third and final commit of Phase 5.5. Adds phone + IP based country inference at registration, geo-fences public listing discovery (search + map) to the viewer's country, and rejects cross-country bookings at the service layer. Closes the country-context story: every signed-up user lands in a country, every listing surface respects it.
+
+### Decisions made this session
+
+1. **Geo-fence applies to `index` + `map` only**, not `show` — direct-UUID share links must keep working across countries. UUIDs are unguessable so there's no info-leak risk in returning a single listing across borders; the actual booking is what gets blocked downstream.
+2. **Cross-country booking reject lives in `VisitService::book`** as a `RuntimeException`, matching the existing rejection patterns (own-listing, inactive, duplicate). Keeps domain rules in the service rather than splitting them between the FormRequest and the service.
+3. **`requires_country_confirmation` fires only when the IP path resolved the country** — phone-derived answers are high confidence (libphonenumber is authoritative on prefix → region), and the silent `default → CM` fallback shouldn't surprise the user with a confirmation prompt.
+
+### Packages installed
+
+- `giggsey/libphonenumber-for-php:^9.0` — phone number parsing for country inference. Already pulled `geoip2/geoip2:^3.3` in Commit A.
+
+### Domain / service layer
+
+- **New** `App\Services\Country\CountryInferenceService` — orchestrates four signals in priority order: explicit `country_iso_code` → phone (libphonenumber → region code → `Country::firstWhere('iso_code', ...)`) → IP (MaxMind `Reader::country()` → ISO code → Country) → CM default. Each level returns null on miss and falls through to the next.
+- **New** `App\Services\Country\CountryInferenceResult` — readonly DTO carrying `{Country country, string source}` plus a `requiresConfirmation()` predicate that's true only when `source === 'ip'`.
+- **`AppServiceProvider::register`** now binds `GeoIp2\Database\Reader` as a singleton via a factory that throws `RuntimeException` if `config('geoip.database_path')` is missing or doesn't exist. The inference service catches that and falls back, so a fresh deploy without `php artisan geoip:update` still allows registration via phone or default.
+- **`AuthService`**: dropped `private resolveCountry()`. Constructor now injects `CountryInferenceService`. `register()` accepts a new `?string $ip` arg and returns a third array key `requires_country_confirmation: bool`.
+- **`VisitService::book`**: after the duplicate-visit check it now loads `$renter->profile` and rejects when `profile->country_id !== $listing->country_id`. The check is skipped if the renter has no profile (defensive — shouldn't happen post-Commit-B) or the listing has no country_id (also shouldn't happen post-Commit-B).
+- **`ListingService::search` + `mapPins`** both gained an `?int $countryId = null` second parameter that adds a `where('country_id', $countryId)` filter when non-null. Null means "no geo-fence" — only the controller, never a caller from the API, decides to pass null.
+
+### HTTP layer
+
+- **`AuthController::register`** passes `$request->ip()` into the service and includes `requires_country_confirmation` in the 201 JSON response next to `token` and `token_type`.
+- **`ListingController`** gained a `CountryInferenceService` constructor dep and a private `resolveGeoFenceCountryId(Request): ?int` helper. The helper resolves the sanctum guard explicitly (`Auth::guard('sanctum')->user()`) since the public listing routes don't run auth middleware, so `$request->user()` returns null even when a valid bearer token is present.
+- **`RegisterRequest`**: comment on `country_iso_code` rewritten to describe the new inference contract; rule itself unchanged (still optional, still must match an `is_active = true` country).
+
+### Tests (+17 new)
+
+- `tests/Feature/Country/CountryInferenceServiceTest.php` — 11 cases: explicit / phone (national + international format) / IP fallback / IP throws / default / explicit wins over phone+IP / phone wins over IP / unparseable phone / inactive-country phone / inactive-country explicit override
+- `tests/Feature/Auth/AuthTest.php` — 4 new cases: default registration sets `requires_country_confirmation=false`, phone-inferred sets false, IP-inferred sets true, explicit override always sets false
+- `tests/Feature/Listing/ListingTest.php` — 5 new cases: auth non-admin geo-fenced to profile country, admin sees all, guest geo-fenced via IP, guest unfenced when IP can't resolve, `show` unaffected
+- `tests/Feature/Visit/VisitTest.php` — 1 new case: cross-country booking rejected, renter wallet untouched
+- All tests use a tiny anonymous-class double for the GeoIP `Reader` bound via `app()->instance()` so the suite never needs a real `.mmdb` on disk.
+
+**Suite status: 371 tests / 926 assertions, all green** (up from 350/878).
+
+### Edge cases handled
+
+- libphonenumber's lenient parser would happily accept `"+237not-a-phone"` as a bare country code with empty NSN. `CountryInferenceService::normalizePhone` now rejects any phone that contains no digit characters before handing off to libphonenumber.
+- A valid phone number (e.g. US `+14155552671`) for a country we don't operate in yet (no `is_active=true` row) returns null from the phone path and falls through to IP/default — we don't silently land a user in an unsupported country.
+
+### Pre-Phase-5.6 follow-ups (frontend coordination)
+
+- Register response now carries a top-level `requires_country_confirmation` boolean. When true, the post-signup flow should show a country selector with the inferred country pre-selected.
+- Phone fields at signup (`phone`, `phone_code`) — already present in the schema — should be moved earlier in the form if they aren't already, since they shift inference from low-confidence IP to high-confidence phone.
+
+### Files created/updated this session
+
+**New:**
+- `app/Services/Country/CountryInferenceService.php`
+- `app/Services/Country/CountryInferenceResult.php`
+- `tests/Feature/Country/CountryInferenceServiceTest.php`
+
+**Modified:**
+- `app/Providers/AppServiceProvider.php` (Reader singleton binding)
+- `app/Services/Auth/AuthService.php` (inject inference, drop resolveCountry, return confirmation flag)
+- `app/Http/Controllers/Api/V1/Auth/AuthController.php` (pass IP, surface flag)
+- `app/Http/Requests/Auth/RegisterRequest.php` (comment refresh)
+- `app/Services/Listing/ListingService.php` (countryId filter on search + mapPins)
+- `app/Http/Controllers/Api/V1/Listing/ListingController.php` (resolve geo-fence country)
+- `app/Services/Visit/VisitService.php` (cross-country reject)
+- `tests/Feature/Auth/AuthTest.php`
+- `tests/Feature/Listing/ListingTest.php`
+- `tests/Feature/Visit/VisitTest.php`
+- `composer.json` / `composer.lock` (libphonenumber)
+
+### Next session entry point
+
+Phase 5.5 is now complete. Next is **Phase 5.6 — Booking via gateway** (`awaiting_payment` Visit state, top-up-then-debit atomic via webhook, abandoned-payment cleanup). Design notes already captured in `project_next_implementation_sequence.md`.
+
+---
+
 ## [2026-04-27] Phase 5.5 Commit B — Wallet refactor + market_activities currency/country/visit_fee + profiles country_id
 
 **Scope:** Second of three commits for Phase 5.5. Threads currency + country context through the existing wallet, payment, visit, and listing domains. After this commit every fee and balance carries explicit currency context — no more hardcoded `'XAF'` literals or global `config('visits.fee')` reads. D2 (agent-set per-listing visit fee with platform-enforced bounds) is now live.

@@ -53,6 +53,16 @@ class VisitService
             throw new RuntimeException('You already have an active visit for this listing.');
         }
 
+        // Renter and listing must be in the same country. CinetPay is country-
+        // scoped and our payout/refund rails assume a single fiat per visit;
+        // until cross-border settlement is designed we hard-block the case.
+        $renter->loadMissing('profile');
+        if ($renter->profile !== null
+            && $listing->country_id !== null
+            && $renter->profile->country_id !== $listing->country_id) {
+            throw new RuntimeException('You cannot book a visit for a listing in a different country.');
+        }
+
         // Fee + currency are agent-set per listing (D2). Server is the source
         // of truth — renter does not echo the fee in the booking request.
         $listing->loadMissing('currency');

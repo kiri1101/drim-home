@@ -5,13 +5,16 @@ declare(strict_types=1);
 use App\Enums\MarketActivityType;
 use App\Models\Amenity;
 use App\Models\AmenityCategory;
+use App\Models\Country;
 use App\Models\Location;
 use App\Models\MarketActivity;
 use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
+use GeoIp2\Database\Reader;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
@@ -306,4 +309,120 @@ it('forbids deleting another agents listing', function () {
     $response = $this->actingAs($agent)->deleteJson("/api/v1/listings/{$listing->uuid}");
 
     $response->assertForbidden();
+});
+
+// --- Geo-fence (Phase 5.5 Commit C) ---
+
+function stubListingGeoIpReader(?string $iso): void
+{
+    if ($iso === null) {
+        app()->instance(Reader::class, new class
+        {
+            public function country(string $ip): mixed
+            {
+                throw new RuntimeException('no reader');
+            }
+        });
+
+        return;
+    }
+
+    app()->instance(Reader::class, new class($iso)
+    {
+        public function __construct(private string $iso) {}
+
+        public function country(string $ip): object
+        {
+            $iso = $this->iso;
+
+            return new class($iso)
+            {
+                public object $country;
+
+                public function __construct(string $iso)
+                {
+                    $this->country = new class($iso)
+                    {
+                        public ?string $isoCode;
+
+                        public function __construct(string $iso)
+                        {
+                            $this->isoCode = $iso;
+                        }
+                    };
+                }
+            };
+        }
+    });
+}
+
+it('geo-fences authenticated non-admin users to their profile country', function () {
+    $cm = Country::firstWhere('iso_code', 'CM');
+    $td = Country::firstWhere('iso_code', 'TD');
+
+    MarketActivity::factory()->active()->count(2)->create(['country_id' => $cm->id]);
+    MarketActivity::factory()->active()->count(3)->create(['country_id' => $td->id]);
+
+    $renter = User::factory()->withRole('renter')->inCountry($cm)->create();
+    Sanctum::actingAs($renter);
+
+    $this->getJson('/api/v1/listings')
+        ->assertOk()
+        ->assertJsonCount(2, 'data');
+});
+
+it('shows all listings to authenticated admins regardless of profile country', function () {
+    $cm = Country::firstWhere('iso_code', 'CM');
+    $td = Country::firstWhere('iso_code', 'TD');
+
+    MarketActivity::factory()->active()->count(2)->create(['country_id' => $cm->id]);
+    MarketActivity::factory()->active()->count(3)->create(['country_id' => $td->id]);
+
+    $admin = User::factory()->withRole('admin')->inCountry($cm)->create();
+    Sanctum::actingAs($admin);
+
+    $this->getJson('/api/v1/listings')
+        ->assertOk()
+        ->assertJsonCount(5, 'data');
+});
+
+it('geo-fences guests to the country inferred from the request IP', function () {
+    stubListingGeoIpReader('TD');
+
+    $cm = Country::firstWhere('iso_code', 'CM');
+    $td = Country::firstWhere('iso_code', 'TD');
+
+    MarketActivity::factory()->active()->count(2)->create(['country_id' => $cm->id]);
+    MarketActivity::factory()->active()->count(3)->create(['country_id' => $td->id]);
+
+    $this->getJson('/api/v1/listings')
+        ->assertOk()
+        ->assertJsonCount(3, 'data');
+});
+
+it('shows all listings to guests when IP inference cannot resolve a country', function () {
+    stubListingGeoIpReader(null);
+
+    $cm = Country::firstWhere('iso_code', 'CM');
+    $td = Country::firstWhere('iso_code', 'TD');
+
+    MarketActivity::factory()->active()->count(2)->create(['country_id' => $cm->id]);
+    MarketActivity::factory()->active()->count(3)->create(['country_id' => $td->id]);
+
+    $this->getJson('/api/v1/listings')
+        ->assertOk()
+        ->assertJsonCount(5, 'data');
+});
+
+it('does not geo-fence the single-listing show endpoint', function () {
+    $cm = Country::firstWhere('iso_code', 'CM');
+    $td = Country::firstWhere('iso_code', 'TD');
+
+    $listing = MarketActivity::factory()->active()->create(['country_id' => $td->id]);
+    $renter = User::factory()->withRole('renter')->inCountry($cm)->create();
+    Sanctum::actingAs($renter);
+
+    $this->getJson("/api/v1/listings/{$listing->uuid}")
+        ->assertOk()
+        ->assertJsonPath('data.id', $listing->uuid);
 });

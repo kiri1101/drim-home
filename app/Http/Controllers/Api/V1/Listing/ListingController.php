@@ -12,14 +12,17 @@ use App\Http\Requests\Listing\StoreMarketActivityRequest;
 use App\Http\Requests\Listing\UpdateMarketActivityRequest;
 use App\Http\Resources\V1\MarketActivityResource;
 use App\Models\MarketActivity;
+use App\Services\Country\CountryInferenceService;
 use App\Services\Listing\ListingService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
 
 class ListingController extends Controller
 {
     public function __construct(
         private ListingService $listingService,
+        private CountryInferenceService $countryInference,
     ) {}
 
     /**
@@ -27,7 +30,10 @@ class ListingController extends Controller
      */
     public function map(MapListingRequest $request): JsonResponse
     {
-        $result = $this->listingService->mapPins($request->validated());
+        $result = $this->listingService->mapPins(
+            $request->validated(),
+            $this->resolveGeoFenceCountryId($request),
+        );
 
         return response()->json($result);
     }
@@ -37,11 +43,45 @@ class ListingController extends Controller
      */
     public function index(SearchListingRequest $request): JsonResponse
     {
-        $listings = $this->listingService->search($request->validated());
+        $listings = $this->listingService->search(
+            $request->validated(),
+            $this->resolveGeoFenceCountryId($request),
+        );
 
         return response()->json(
             MarketActivityResource::collection($listings)->response()->getData(true),
         );
+    }
+
+    /**
+     * Resolve the country_id that index() and map() should scope results to.
+     *
+     * Tier 1 — admin: returns null (no geo-fence, sees every country).
+     * Tier 2 — authenticated non-admin: their profile.country_id.
+     * Tier 3 — guest: country inferred from request IP via MaxMind, or null
+     *          if the IP can't be resolved (no .mmdb, private IP, unknown range).
+     *
+     * The show() endpoint deliberately skips this check so cross-country share
+     * links keep working; cross-country booking is blocked at the service layer.
+     */
+    private function resolveGeoFenceCountryId(Request $request): ?int
+    {
+        // Routes are public, so $request->user() is null even when a valid
+        // bearer token is sent. Resolve the sanctum guard explicitly so
+        // authenticated browsers still get the auth-tier geo-fence applied.
+        $user = Auth::guard('sanctum')->user();
+
+        if ($user !== null) {
+            if ($user->hasRole('admin')) {
+                return null;
+            }
+
+            $user->loadMissing('profile');
+
+            return $user->profile?->country_id;
+        }
+
+        return $this->countryInference->inferFromIp($request->ip())?->id;
     }
 
     /**

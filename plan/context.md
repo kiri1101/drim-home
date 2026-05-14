@@ -1165,3 +1165,408 @@ Full analysis in `plan/regulatory_decisions.md`. Key points:
 
 ### Next session entry point
 Start mini-phase 1 — Auth hardening (D4 + D1 + D5 in one commit). All design decisions captured in approved plan file `C:\Users\jtuku\.claude\plans\hi-claude-please-go-generic-crayon.md`.
+
+---
+
+## [2026-04-26] Mini-phase 1 — Auth hardening (D4 + D1 + D5) IMPLEMENTED
+
+### Outcome
+Single commit `c5f4638` — "Auth hardening (D4 + D1 + D5) — pepper, multi-session, signed-state OAuth". Test suite 286 → 315 (770 assertions), all green. Zero regressions in pre-existing phases.
+
+### What landed
+
+**D4 — HMAC-SHA256 doc hash with env pepper**
+- `VerificationService::hashDocumentNumber()` private helper replaces the inline `hash('sha256', ...)` call. Uses `hash_hmac('sha256', $documentNumber, config('verification.hash_pepper'))`. Throws if pepper is empty.
+- `config/verification.php` exposes `hash_pepper` from `VERIFICATION_HASH_PEPPER` env.
+- `AppServiceProvider::assertVerificationPepperConfigured()` runs in `boot()` and throws outside `local`/`testing` when the pepper is empty.
+- `phpunit.xml` seeds a deterministic pepper for tests; existing duplicate-detection test updated to seed via HMAC.
+- `.env.example` and `.env` (local dev) updated.
+- New tests: pepper-vs-plain assertion, empty-pepper-throws.
+
+**D1 — Multi-session auth with guardrails**
+- Dropped `$user->tokens()->delete()` from `AuthService::login`. Tokens now coexist per device.
+- `AuthService::issueToken()` private helper resolves the device label (explicit `device_name` → `User-Agent` → `'unknown-device'`, capped at 255 chars) and revokes any prior token of the same name on the same user before creating the new one — keeps the sessions list tidy on same-device re-login.
+- `AuthService::register()` and `login()` now accept `?string $deviceName` and `?string $userAgent`.
+- `LoginRequest` and `RegisterRequest` accept optional `device_name` (nullable, max 255).
+- `AuthController` passes `$request->userAgent()` into the service.
+- `config/sanctum.php` `expiration` now reads `SANCTUM_TOKEN_TTL_MINUTES` (default 43200 = 30 days).
+- New `App\Http\Controllers\Api\V1\Auth\SessionController`:
+  - `index()` → `GET    /api/v1/auth/sessions` — sorted by `last_used_at` desc, returns `SessionResource` collection
+  - `destroy($id)` → `DELETE /api/v1/auth/sessions/{id}` — scoped to current user (404 on cross-user attempt)
+  - `logoutEverywhere()` → `POST   /api/v1/auth/logout-everywhere`
+- New `App\Http\Resources\V1\SessionResource` exposes `id, name, last_used_at, created_at, expires_at, is_current`.
+- Routes registered under existing `auth:sanctum` group with `whereNumber('id')`.
+- **Latent bug found and fixed**: `App\Models\User` was missing `Laravel\Sanctum\HasApiTokens` trait — `createToken()` and `tokens()` would have errored at runtime. There were no tests covering the auth flow before this commit, so the gap had been hidden.
+- New tests in `tests/Feature/Auth/AuthTest.php` (register / multi-session retention / same-device dedup / bad creds / current-token-only logout) and `tests/Feature/Auth/SessionTest.php` (list / revoke / cross-user 404 / logout-everywhere / unauth / expiry config).
+
+**D5 — Social auth: signed state + PKCE + Policy B**
+- New `App\Services\Auth\OAuthStateService`:
+  - `issue()` → `{state, code_verifier, code_challenge}`. State = `base64url(json{v,n,e,cv}).base64url(hmac_sha256(body, app.key))`.
+  - `consume(string $state): string` — validates signature (constant-time), version, expiry; checks cache for nonce reuse and marks consumed; returns the embedded code_verifier.
+  - PKCE: 64 random bytes → base64url verifier (≥86 chars), code_challenge = base64url(sha256(verifier)).
+  - Replay protection via `Cache::has`/`put` keyed by nonce, TTL = remaining state TTL.
+- `config/auth.php` adds `oauth_state_ttl` (env `OAUTH_STATE_TTL_SECONDS`, default 600).
+- `SocialAuthService` refactored:
+  - `generateRedirectUrl(SocialProvider)` → `{url, state}`. Builds Socialite URL via `->stateless()->with([state, code_challenge, code_challenge_method=S256])->redirect()->getTargetUrl()`. Skips Socialite's own PKCE since that uses the session.
+  - `handleProviderCallback($provider, $code, $state, $deviceName, $userAgent)` — consumes state (one-shot), passes `code_verifier` via Socialite's `with([code_verifier])` (stateless mode merges into token-fields), then resolves user.
+  - Policy B enforced in `resolveUser()`: existing email + no link → throws `EmailAlreadyExistsException` instead of silently linking.
+- New `App\Exceptions\Auth\EmailAlreadyExistsException` with `render()` method returning `422 { message, code: 'EMAIL_EXISTS_REQUIRES_LINK', email, provider }`.
+- New `App\Http\Requests\Auth\SocialCallbackRequest` validates `{code, state, device_name?, user?}` (the `user` shape supports Apple's POST callback fields).
+- `SocialAuthController::redirect()` returns JSON `{url, state}`. `callback()` is now POST and accepts `SocialCallbackRequest`.
+- `routes/api.php` flips `/auth/social/{provider}/callback` from `GET` → `POST`.
+- `.env` and `.env.example` repoint `GOOGLE_REDIRECT_URI` / `FACEBOOK_REDIRECT_URI` / `APPLE_REDIRECT_URI` to `${FRONTEND_URL}/auth/{provider}/callback`. **OAuth client redirect URIs in each provider's dashboard must be updated to match before the social flow works against real providers.**
+- New env vars documented: `OAUTH_STATE_TTL_SECONDS`, `OAUTH_ALLOWED_REDIRECT_URIS` (the latter is reserved for future use — when the SPA passes a `return_to` URL we'll enforce it; not used today).
+- Tests: `tests/Feature/Auth/OAuthStateServiceTest.php` (issue, round-trip, tampered sig, tampered body, malformed, expired, replayed) and `tests/Feature/Auth/SocialAuthTest.php` (redirect URL shape, unknown provider, new user creation, existing linked user, Policy B collision blocks auto-link, invalid state, replayed state, request-body validation).
+
+### Discoveries during implementation
+
+- **`User` model lacked `HasApiTokens`** — discovered when SocialAuthTest first hit `tokens()` and the dynamic call failed. Pre-existing `AuthService::login` and `register` would have errored in production at the `createToken('auth-token')` call. This was a latent bug masked by the absence of any auth-flow tests.
+- **Sanctum `expires_at` is null on token rows** — Sanctum enforces TTL via `created_at + config('sanctum.expiration')` in the Guard's `isValidAccessToken()`. The token row's `expires_at` column is only populated when an explicit `DateTimeInterface` is passed to `createToken()`. The session-resource `expires_at` field will mostly be null in our setup.
+- **AuthManager caches resolved guards across HTTP requests inside the shared test container.** After a bearer-auth request, `Auth::guard('sanctum')->user()` returns the cached user on the next request inside the same test, even after the underlying token row was deleted. Production isn't affected (each request gets its own container scope). The `logout-everywhere` test calls `Auth::forgetGuards()` between the POST and the follow-up GET — documented in the test with a comment.
+- **Socialite PKCE works with stateless flow** by skipping `enablePKCE()` and instead passing `code_challenge` / `code_challenge_method` via `->with(...)` on redirect, and `code_verifier` via `->with(...)` on token exchange. `with()`-supplied values are merged into both `getCodeFields()` and `getTokenFields()` regardless of the `usesPKCE` flag.
+
+### Files created/updated
+
+New files (10):
+- `app/Services/Auth/OAuthStateService.php`
+- `app/Http/Controllers/Api/V1/Auth/SessionController.php`
+- `app/Http/Resources/V1/SessionResource.php`
+- `app/Http/Requests/Auth/SocialCallbackRequest.php`
+- `app/Exceptions/Auth/EmailAlreadyExistsException.php`
+- `tests/Feature/Auth/AuthTest.php`
+- `tests/Feature/Auth/SessionTest.php`
+- `tests/Feature/Auth/SocialAuthTest.php`
+- `tests/Feature/Auth/OAuthStateServiceTest.php`
+- `plan/regulatory_decisions.md` (carried forward from 2026-04-25 — committed in this commit)
+
+Modified files (16): `AuthService.php`, `AuthController.php`, `LoginRequest.php`, `RegisterRequest.php`, `SocialAuthService.php`, `SocialAuthController.php`, `VerificationService.php`, `AppServiceProvider.php`, `User.php`, `config/auth.php`, `config/sanctum.php`, `config/verification.php`, `phpunit.xml`, `routes/api.php`, `.env`, `.env.example`, `tests/Feature/Verification/VerificationTest.php`, `plan/changelog/devLog.md`, `plan/changelog/prodLog.md`.
+
+### Pre-deploy checklist (from prodLog)
+
+1. Generate per-environment `VERIFICATION_HASH_PEPPER` (`bin2hex(random_bytes(32))`).
+2. Set `SANCTUM_TOKEN_TTL_MINUTES`, `OAUTH_STATE_TTL_SECONDS` in each env.
+3. Update Google / Facebook / Apple OAuth client redirect URIs in each provider's dashboard to the Nuxt callback URLs.
+4. Confirm Nuxt SPA OAuth flow updated to POST `{code, state}` to Laravel callback (was GET).
+5. Communicate to frontend: login no longer revokes other tokens; `EMAIL_EXISTS_REQUIRES_LINK` is a new error code from the social callback.
+
+### Next session entry point
+
+Mini-phase 2 — **Phase 5.5: Multi-currency foundations + D2** per the approved plan file (`C:\Users\jtuku\.claude\plans\hi-claude-please-go-generic-crayon.md`). Schema lives in plan; rollout sequence:
+
+1. Currencies + countries + payment_gateways + pivots (tables + seeders for the 6 CEMAC countries on XAF/CinetPay).
+2. `currency_visit_fee_bounds` table + seeder (XAF: min 1000, max 10000, default 3000).
+3. Add `country_id` to `profiles` (nullable → backfill → NOT NULL).
+4. Refactor wallets (string `currency` → FK `currency_id`, drop unique on `user_id`, add unique `[user_id, currency_id]`).
+5. Add `country_id` + `visit_fee` to `market_activities`.
+6. Service refactors (`WalletService`, `PaymentService`, `VisitService::book`, listing geo-fence) + tests.
+7. New `CountryInferenceService` (libphonenumber + MaxMind GeoLite2) + `RegisterRequest` integration.
+
+Two new packages to install: `giggsey/libphonenumber-for-php`, `geoip2/geoip2`. MaxMind GeoLite2 free DB needs to be downloaded (will need a license key from MaxMind — flag this at session start).
+
+Implementation may want to be split into 2-3 commits if the diff gets large: (a) tables + seeders, (b) wallet refactor, (c) country inference + listing geo-fence. User's commit-after-every-task rule applies — confirm grouping at session start.
+
+---
+
+## [2026-04-26] Phase 5.5 Commit A — Reference data + MaxMind plumbing
+
+### Outcome
+Single commit `353ee72` — "Phase 5.5 Commit A — reference data + MaxMind plumbing". Test suite 315 → 333 (821 assertions), all green. Zero regressions.
+
+### Session decisions confirmed
+- **Local MaxMind DB approach** (over Web Service tier) — sub-millisecond lookups, no query caps, weekly auto-update via cron.
+- **GeoLite2 Country edition** (not City) — country precision is sufficient for CEMAC bloc geo-fencing (~9.4 MB vs ~80 MB for City).
+- **Per-environment license keys** — one MaxMind license key per environment (drim-home-dev, drim-home-test, drim-home-prod), each named distinctly. Blast radius = one env on rotation.
+- **Gitignored DB + manual first-time install** — `.mmdb` lives in `storage/app/private/geoip/` (private storage, never publicly accessible). First-time install per env is a manual `php artisan geoip:update`; cron handles ongoing refresh weekly Tuesday 03:00.
+- **Q1 — Country backfill**: dev DB will be refreshed via `migrate:fresh --seed` for Commit B (no production data to preserve pre-launch).
+- **Q2 — Geo-fence for guests**: 3-tier visibility — auth user sees their country only, unauth guests see all listings from `is_active = true` countries, admin bypasses.
+- **Q3 — Deploy hook strategy**: scheduler-only + manual first run per env (simplest, no deploy-pipeline coupling).
+
+### What landed in Commit A
+
+**6 new tables** (migrations `2026_04_26_120000-120005`): `currencies`, `countries`, `country_currency` pivot, `payment_gateways`, `country_currency_gateway` triple-pivot, `currency_visit_fee_bounds`.
+
+**4 new models** (HasUuid + SoftDeletes): `Currency`, `Country`, `PaymentGateway`, `CurrencyVisitFeeBound`. Relationships wired: Country→defaultCurrency belongsTo, Country↔Currency belongsToMany via pivot, Country→paymentGateways belongsToMany via triple-pivot.
+
+**5 new seeders** (all idempotent via `updateOrCreate`):
+- `CurrencySeeder` — XAF active (FCFA, 0 dec); XOF, NGN, USD, EUR seeded inactive
+- `CountrySeeder` — 6 CEMAC active (CM, CF, TD, CG, GQ, GA) on XAF default, with phone prefixes; pivot links each to XAF as default
+- `PaymentGatewaySeeder` — cinetpay active; flutterwave, paystack inactive placeholders
+- `CountryCurrencyGatewaySeeder` — 6 rows: each CEMAC country routes XAF through CinetPay
+- `CurrencyVisitFeeBoundSeeder` — XAF min 1000 / max 10000 / default 3000
+
+**MaxMind plumbing**:
+- `composer require geoip2/geoip2:^3.3` (1 new prod dep)
+- `config/geoip.php` exposing account_id, license_key, edition_id, database_path, download_url
+- `app/Console/Commands/UpdateGeoIpDatabase.php` (`php artisan geoip:update`):
+  - License-key-as-query-param auth — **NOT Basic Auth**. The MaxMind permalink endpoint returns 401 for Basic Auth despite some older docs implying it works.
+  - Streams via Guzzle `sink` to a per-run tmp dir, extracts via PharData, walks the dated subdir to find the `.mmdb`, atomically renames to final location
+  - Cleanup uses recursive `scandir` (RecursiveDirectoryIterator can hold file handles on Windows that block rmdir)
+  - SUCCESS/FAILURE exit codes for cron, logs build epoch + size to app log
+- `routes/console.php` — `Schedule::command('geoip:update')->tuesdays()->at('03:00')->withoutOverlapping()` (MaxMind ships Tue/Fri; weekly satisfies the 30-day GeoLite2 EULA cadence requirement)
+- `AppServiceProvider::assertGeoIpConfigured()` — boot guard mirroring `assertVerificationPepperConfigured()` from D4. Fails outside local/testing if `MAXMIND_LICENSE_KEY` is empty
+- `.gitignore` — `/storage/app/private/geoip/`
+
+**Latent bugs surfaced + fixed in same commit**:
+- **`DatabaseSeeder` had `WithoutModelEvents`** — silently disabled `HasUuid::bootHasUuid()` (the `creating` event hook). Any `Model::updateOrCreate(...)` seeder call would fail with `null value in column "uuid" of relation X violates not-null constraint` once the UUID migration was active. Hidden because the dev DB had been seeded once *before* the UUID migration landed and was never refreshed since. Trait removed; commented out reason in code.
+- **`PropertyTypeSeeder` and `AmenityCategorySeeder`** used raw `DB::table()->insert()` — same UUID failure path because raw inserts skip model events entirely. Refactored both to `Model::updateOrCreate(...)` (also gives idempotency).
+
+**Tests**: 18 new across `tests/Feature/Seeders/{Currency,Country,PaymentGateway,CountryCurrencyGateway,CurrencyVisitFeeBound}SeederTest.php` and `tests/Feature/Console/UpdateGeoIpDatabaseTest.php`. The console test builds an in-memory `.tar.gz` fixture via `PharData` so we don't ship MaxMind data in the repo. Suite 315 → 333.
+
+**Real end-to-end smoke**: `php artisan geoip:update` ran successfully against MaxMind with the dev license key — installed `GeoLite2-Country.mmdb` (~9.4 MB), tinker verified `8.8.8.8 → US` and `41.205.0.1 → CM`.
+
+### Discoveries during implementation
+
+- **MaxMind permalink endpoint auth quirk** (worth remembering): `https://download.maxmind.com/app/geoip_download` does NOT use HTTP Basic Auth despite older docs and several Stack Overflow answers implying otherwise. Use `?license_key=...` as a query parameter; account_id is only used by the `geoipupdate` Go binary for request tracking. Initial Basic Auth attempt returned HTTP 401.
+- **License key propagation delay** — MaxMind sometimes takes a few minutes after key generation for the key to start working. First 401 vs subsequent 200 was likely a propagation/server caching effect, not Basic Auth alone.
+- **Windows file-handle quirk** — `RecursiveDirectoryIterator` can hold file handles on Windows that prevent `rmdir` from succeeding inside the same process. `scandir` recursion sidesteps the issue.
+- **`Schedule::TUESDAY` constant doesn't exist on `Illuminate\Support\Facades\Schedule`** — it's only on the Carbon-backed `PendingDispatch`. Use `->tuesdays()->at('03:00')` instead of `->weeklyOn(Schedule::TUESDAY, '03:00')`.
+- **`Http::fake` + `sink` work together correctly** in tests — Guzzle's mock handler honours the sink option and writes the fake response body to the given path, so the command's atomic-extract-and-rename logic can be tested end-to-end with an in-memory tarball fixture.
+
+### Files created/updated
+
+**New files (16)**:
+- `app/Models/{Country,Currency,PaymentGateway,CurrencyVisitFeeBound}.php`
+- `app/Console/Commands/UpdateGeoIpDatabase.php`
+- `config/geoip.php`
+- 6 migrations
+- 5 new seeders
+- 6 test files
+
+**Modified files (10)**:
+- `app/Providers/AppServiceProvider.php`, `routes/console.php`
+- `database/seeders/{DatabaseSeeder,AmenityCategorySeeder,PropertyTypeSeeder}.php`
+- `.env.example`, `.gitignore`, `composer.json`, `composer.lock`, `plan/changelog/{devLog,prodLog}.md`
+
+### Pre-deploy checklist (from prodLog)
+
+1. Generate per-environment MaxMind license keys (`drim-home-test`, `drim-home-prod`); set `MAXMIND_ACCOUNT_ID` + `MAXMIND_LICENSE_KEY`.
+2. Run `php artisan migrate` then `php artisan db:seed --class=DatabaseSeeder` (idempotent).
+3. Run `php artisan geoip:update` once manually after first deploy in each env.
+4. Verify `php artisan schedule:list` shows `geoip:update`.
+
+### Pre-launch action items (still parallel to coding work)
+- Lawyer Phase A scoping consultation (before D3)
+- CinetPay informational outreach (before D3)
+- Test/prod MaxMind license keys (will generate when those envs come online)
+- Lawyer Phase B deep review (pre-launch)
+
+### Next session entry point
+
+**Phase 5.5 Commit B** — wallet refactor + `market_activities` currency/country/visit_fee + `profiles` country_id. Per the approved plan file (`C:\Users\jtuku\.claude\plans\where-did-we-end-idempotent-pony.md`), the rollout for Commit B is:
+
+1. Migration: `add_currency_id_to_wallets` (nullable FK, no row backfill — dev DB refresh covers it)
+2. Migration: `migrate_wallets_to_per_currency_unique` (drop unique on `user_id`, add unique `[user_id, currency_id]`, NOT NULL on currency_id, drop string `currency` column)
+3. Migration: `add_currency_country_visit_fee_to_market_activities` (3 NOT NULL FKs/columns, no backfill)
+4. Migration: `add_country_id_to_profiles` (NOT NULL FK, no backfill)
+5. Service refactors:
+   - `WalletService::getOrCreateWallet(User, Currency): Wallet`
+   - `User::wallets()` → HasMany; new `User::defaultWallet()` HasOne scoped via profile.country.default_currency_id
+   - `App\Services\Payment\PaymentGatewayResolver::resolve(Country, Currency): PaymentGateway` (new) + `App\Exceptions\Payment\NoGatewayConfiguredException`
+   - `PaymentService` — replace hardcoded CinetPay with resolver call
+   - `EscrowService` — operate on listing currency (not implicit XAF)
+6. Request validation:
+   - `BookVisitRequest` — visit_fee matches listing's; verify within bounds at booking time
+   - `StoreMarketActivityRequest` + `UpdateMarketActivityRequest` — `visit_fee` (between currency_visit_fee_bounds.min/max), `currency_id` (must exist + active; defaults to listing country's default currency)
+7. Resource changes — `WalletResource`, `MarketActivityResource`, `VisitResource` expose `currency` as object `{iso_code, symbol, decimal_places}` instead of string
+8. Factory updates — `WalletFactory`, `MarketActivityFactory` get `currency_id`, `country_id`, `visit_fee` states
+9. Config cleanup — remove `fee` and `currency` keys from `config/visits.php`; update any `config('visits.fee')` references in services + tests
+10. Tests — `Wallet/PerCurrencyWalletTest`, `Payment/PaymentGatewayResolverTest`, `Visit/VisitFeeBoundsTest`, `MarketActivity/CurrencyContextTest`; update existing wallet/escrow/visit/listing tests
+11. Run `php artisan migrate:fresh --seed` to repopulate dev DB with new schema
+12. Pint + full suite green; commit; update changelogs + memory; pause.
+
+After Commit B: **Commit C** — `composer require giggsey/libphonenumber-for-php`, `CountryInferenceService` (phone-first via libphonenumber, IP fallback via local `.mmdb`), Reader singleton binding in `AppServiceProvider::register()`, `RegisterRequest` country override + auto-inference + `requires_country_confirmation` flag, 3-tier listing geo-fence (auth user / guest / admin), `BookVisitRequest` cross-country reject (`LISTING_OUT_OF_REGION`), tests, devLog/prodLog/memory consolidation.
+
+### Reminder
+- Local dev MaxMind license key is in local `.env` only (gitignored).
+- Test/prod license keys still need to be generated when those environments come online (per memory `project_deployment_environments.md`).
+- All Commit A discoveries above are worth keeping handy when adapting the geoip command for production deploy (the auth-quirk + Windows file-handle issues are easy to retrigger).
+
+## 2026-04-27 — Phase 5.5 Commit B done (`8ea506d`)
+
+**What shipped**: wallet refactor + market_activities currency/country/visit_fee + profiles country_id. Threads currency + country context through the wallet, payment, visit, and listing domains. After this commit every fee and balance carries explicit currency context — no more hardcoded `'XAF'` literals or global `config('visits.fee')` reads. D2 (agent-set per-listing visit fee with platform-enforced bounds) is now fully live (reference data + domain wiring).
+
+### Three decisions made this session (worth carrying forward)
+
+1. **Wallet auto-creation at signup is dropped (lazy-only)** — `WalletService::getOrCreateWallet(User, Currency)` is the single entry point. `AuthService::register` and `SocialAuthService::createUserFromSocial` no longer create wallets. PaymentService creates the wallet on first top-up; VisitService creates it on first booking. **Why**: cleanest decoupling, auth no longer needs to know about currency context, and post-Commit-C the country itself is inferred lazily.
+
+2. **Visit fee is server-only at booking (Option A)** — renter does NOT submit `visit_fee` in the booking POST. Server reads `market_activity.visit_fee`, copies it onto the new Visit, holds escrow. **Why**: matches existing API patterns (renter never echoes prices), smaller diff, and the mid-edit fee race (agent bumping the fee while renter is on the booking page) is rare and recoverable via the dispute flow (Phase 9). Frontend can mitigate by re-fetching the listing on click before submitting.
+
+3. **Dual payment path (book + pay via CinetPay UX) deferred to a new Phase 5.6 mini-phase** — inserted between Commit C and D3. **Why**: the unified UX needs careful design (`awaiting_payment` Visit state, atomic top-up-then-debit via webhook, idempotency under double-fire webhooks, abandoned-payment cleanup, frontend redirect coordination). It's its own focused commit. Today renters with empty wallets can already top up via `POST /wallet/top-up` then book — capability exists, only the unified UX is missing.
+
+### What landed
+
+**Schema (6 reversible migrations)**:
+- `2026_04_27_100000_add_currency_id_to_wallets` — nullable FK + defensive XAF backfill
+- `2026_04_27_100001_migrate_wallets_to_per_currency_unique` — drop unique on `user_id`, add unique `[user_id, currency_id]`, set `currency_id` NOT NULL, drop string `currency`
+- `2026_04_27_100002_add_country_currency_visit_fee_to_market_activities` — three new columns NOT NULL with backfill, drop string `currency`
+- `2026_04_27_100003_add_country_id_to_profiles` — `country_id` FK NOT NULL with backfill to CM
+- `2026_04_27_100004_add_currency_id_to_payment_transactions` — same pattern (consistency: every monetary row carries `currency_id`)
+- `2026_04_27_100005_add_currency_id_to_visits` — same pattern
+
+NOT NULL flips use raw `DB::statement('ALTER TABLE ... ALTER COLUMN ... SET NOT NULL')` so no `doctrine/dbal` dependency. Each migration has a clean `down()` that reverses both the column drops and the constraint changes.
+
+**Domain models**:
+- `User::wallet(): HasOne` → `User::wallets(): HasMany`; new `User::defaultWallet(): ?Wallet` returns the wallet matching `profile.country.default_currency_id`
+- `Wallet`: `currency` string → `currency_id` FK; new `currency()` BelongsTo
+- `MarketActivity`: new `currency_id`, `country_id`, `visit_fee` columns; new `currency()`, `country()` relationships; `visit_fee` cast to `decimal:2`
+- `Profile`: new `country_id` FK + `country()` relationship
+- `Visit`, `PaymentTransaction`: same `currency` string → `currency_id` FK + `currency()` relationship pattern
+
+**Services**:
+- New `App\Services\Payment\PaymentGatewayResolver::resolve(Country, Currency): PaymentGateway` — queries `country_currency_gateway` pivot, prefers `is_default = true`, throws `NoGatewayConfiguredException` (422 `NO_GATEWAY_CONFIGURED`) on miss or inactive gateway
+- New `App\Exceptions\Payment\NoGatewayConfiguredException` — mirrors `EmailAlreadyExistsException` render() pattern
+- `WalletService::getOrCreateWallet(User, Currency)` — currency now mandatory, idempotent on `[user_id, currency_id]`
+- `PaymentService::initializeTopUp(User, Currency, array)` — currency now explicit; resolves gateway via the new resolver; dispatches on resolved gateway code (`match` on `$gateway->code`); `customer_country` now derived from `$user->profile->country->iso_code` instead of hardcoded `'CM'`. CinetPay-specific implementation extracted to private `initializeCinetPayTopUp`.
+- `VisitService::book` — drops `config('visits.fee')` and `config('visits.currency')` reads; copies `visit_fee` and `currency_id` from `$marketActivity` onto the new Visit
+- `EscrowService` — agent and renter wallet auto-creation now passes the visit's currency (`getOrCreateWallet($user, $visit->currency)`)
+- `AuthService::register` — accepts `country_iso_code`; threads through to profile creation; dropped wallet pre-creation; new private `resolveCountry($isoCode)` helper defaults to CM until Commit C wires phone/IP inference
+- `SocialAuthService::createUserFromSocial` — dropped wallet pre-creation; new `defaultCountry()` helper
+
+**Validation**:
+- New `App\Rules\WithinVisitFeeBounds` — checks fee against `currency_visit_fee_bounds.min_fee/max_fee`; fails with literal string `VISIT_FEE_OUT_OF_BOUNDS` so frontend can branch on a code rather than parse a message
+- `RegisterRequest` — adds optional `country_iso_code` (size:2, must be active in `countries` table)
+- `StoreMarketActivityRequest` — adds **required** `currency_iso_code`, `country_iso_code`, `visit_fee`; auto-fills missing ISO codes from agent's profile country in `prepareForValidation`; new `resolved()` method swaps ISO codes for FK ids before passing to the service
+- `UpdateMarketActivityRequest` — `sometimes` variants with the same `resolved()` indirection
+
+**Resources** (breaking — pre-launch frontend coordination needed):
+- New `App\Http\Resources\V1\CurrencyResource` — `{ iso_code, symbol, decimal_places }`
+- `WalletResource`, `MarketActivityResource`, `VisitResource`, `PaymentTransactionResource` — `currency` is now a `CurrencyResource` object (was a string)
+- `MarketActivityResource` — adds `country: { iso_code, name }` and `visit_fee`
+- `UserResource` — `wallet` block removed (no longer auto-loaded; clients fetch via `/wallet/balance`); `profile` block exposes `country` when loaded
+- `WalletController::resolveCurrency(User)` — private helper reads through `profile.country.defaultCurrency`; all 4 endpoints (`balance`, `transactions`, `topUp`, `withdraw`) now operate on the user's default-currency wallet
+- `ListingService::mapPins` — joins `currencies` to expose `iso_code as currency` (the column it was selecting was dropped)
+
+**Test infrastructure**:
+- `tests/Pest.php` — global `pest()->beforeEach(...)` seeds reference tables (currencies, countries, gateways, pivots, fee bounds) for every Feature test that opts into `RefreshDatabase`. All seeders are idempotent (`updateOrCreate`) so this is safe to run on every test.
+- `UserFactory::configure()` — auto-creates a `Profile` (with default CM country) after every user creation, so existing tests that don't explicitly create a profile keep working unchanged. New `inCountry(Country)` state for cross-country test scenarios.
+- `WalletFactory` / `MarketActivityFactory` / `ProfileFactory` / `VisitFactory` / `PaymentTransactionFactory` — all updated to resolve `currency_id` / `country_id` from seeded reference data; new `forCurrency(Currency)`, `inCountry(Country)`, `withVisitFee(float)` states
+
+**Tests**:
+- 17 new tests across 4 files: `Wallet/PerCurrencyWalletTest` (5), `Payment/PaymentGatewayResolverTest` (4), `Visit/VisitFeeBoundsTest` (4), `MarketActivity/CurrencyContextTest` (4)
+- Existing tests updated: `Wallet/WalletTest`, `Models/WalletTest`, `Models/UserTest`, `Visit/VisitTest`, `Factories/UserFactoryTest`, `Listing/ListingTest`
+- Suite: 333 → 350 tests, 821 → 878 assertions, all green. Pint clean.
+
+### Implementation notes worth keeping
+
+- **Postgres NOT NULL flips need raw SQL**, not Laravel's `change()`, to avoid pulling in `doctrine/dbal`. Pattern: add column nullable → backfill via `DB::statement('UPDATE ...')` → `DB::statement('ALTER TABLE ... ALTER COLUMN ... SET NOT NULL')`. Same in `down()` to reverse cleanly.
+- **`firstOrCreate` is the correct primitive for lazy wallet creation** — race-safe under Postgres' default isolation; the unique constraint on `[user_id, currency_id]` does the heavy lifting.
+- **`prepareForValidation` is the cleanest place to thread profile defaults** into FormRequest validation. Keeps controllers free of conditional logic and makes the API ergonomic in the single-currency launch.
+- **ISO codes in requests, FK ids internally**. Clients never see internal ids; the request `resolved()` helper does the lookup once after validation passes. Mirrors the project's UUID-vs-id pattern.
+- **Tests/Pest.php auto-seeding via class_uses_recursive(static::class)** — the only safe way to scope a global `beforeEach` to RefreshDatabase users without disrupting unit/architecture tests.
+
+### New error codes
+
+- `VISIT_FEE_OUT_OF_BOUNDS` — 422, on listing create/update when fee is outside `currency_visit_fee_bounds`
+- `NO_GATEWAY_CONFIGURED` — 422, on top-up when no active gateway is configured for the user's `(country, currency)` tuple
+
+### Frontend coordination needed (pre-launch)
+
+- Currency object shape on every resource (was a string)
+- Listing create form needs `visit_fee` field + `VISIT_FEE_OUT_OF_BOUNDS` error handling
+- Drop `user.wallet` from auth/me response — fetch via `/wallet/balance`
+- Register form may add optional country picker (until Commit C inference lands)
+
+### Updated implementation sequence (locked 2026-04-27)
+
+| Order | Mini-phase | Status |
+|-------|-----------|--------|
+| 1 | Auth hardening (D4 + D1 + D5) | DONE `c5f4638` |
+| 2a | Phase 5.5 Commit A (reference data + MaxMind) | DONE `353ee72` |
+| 2b | **Phase 5.5 Commit B (wallet refactor + currency wiring)** | DONE `8ea506d` ← THIS COMMIT |
+| 2c | **Phase 5.5 Commit C (geo + register flow)** | NEXT |
+| 2d | **Phase 5.6 (NEW) — Booking via gateway** | TODO |
+| 3 | D3 (rescoped agent payout + renter refund) | TODO |
+| 4 | Phase 9 (Disputes + Reports) | TODO |
+| 5 | Phase 10 (Notifications) | TODO |
+| 6 | Phase 11 (Subscriptions + Feature Gating) | TODO |
+| 7 | Phase 12 (Admin Dashboard) | TODO |
+
+### Next session entry point — Phase 5.5 Commit C
+
+**Goal**: country inference + register-flow integration + listing geo-fence.
+
+**Authoritative plan**: section "Commit C" in `C:\Users\jtuku\.claude\plans\where-did-we-end-idempotent-pony.md`. Adjusted for what already shipped in Commit B:
+
+1. `composer require giggsey/libphonenumber-for-php`
+2. New service: `App\Services\Geo\CountryInferenceService`
+   - `inferFromPhone(string $phoneE164): ?Country` — uses `libphonenumber\PhoneNumberUtil::getRegionCodeForNumber()` → ISO2 → `Country`
+   - `inferFromIp(string $ip): ?Country` — uses `GeoIp2\Database\Reader` against the local `.mmdb`
+   - `infer(string $phoneE164, ?string $ip): ?Country` — phone-first, IP fallback, null if both fail
+3. `AppServiceProvider::register()` — bind `GeoIp2\Database\Reader` as a singleton (lazily opens the `.mmdb` once per request); throw clear exception if DB file is missing in non-testing environments
+4. `RegisterRequest` — already accepts `country_iso_code` from Commit B; Commit C adds inference: if absent, controller calls `CountryInferenceService::infer($phone, $request->ip())`. If inference returns null OR returns an inactive country, response includes `requires_country_confirmation: true` + a candidate list of CEMAC countries. **Drop the temporary CM fallback in `AuthService::resolveCountry`** — replace with the inference path.
+5. Listing geo-fence — 3-tier visibility on `MarketActivityController::index/search`:
+   - **Authenticated non-admin user**: `WHERE country_id = auth()->user()->profile->country_id`
+   - **Unauthenticated guest**: `WHERE country_id IN (SELECT id FROM countries WHERE is_active = true)`
+   - **Admin**: bypasses via a `BypassGeoFence` ability
+6. `BookVisitRequest` — reject cross-country bookings with `LISTING_OUT_OF_REGION` error code
+7. Tests:
+   - `Geo/CountryInferenceServiceTest.php` — phone-only path (mock libphonenumber), IP-only path (Mockery on Reader), both-fail, both-agree. **Do not download the real MaxMind DB in CI** — register a stubbed Reader binding in `tests/TestCase.php` or via a Pest helper.
+   - `Auth/RegisterCountryInferenceTest.php` — `+237` phone → CM resolved; no phone + `8.8.8.8` IP → US (inactive, triggers confirmation flow); explicit override wins over inference
+   - `MarketActivity/GeoFenceTest.php` — agent in CM creates listing; renter in CG cannot see/book it; admin sees both; guest sees both (any active country)
+8. Memory + changelog consolidation — devLog/prodLog entries for Commit C; memory updates for Phase 5.5 fully complete
+9. Pint + full suite green; commit; pause
+
+**Packages still pending**: `giggsey/libphonenumber-for-php` (Commit C only).
+
+**MaxMind**: dev license key already in local `.env` (Commit A). Test/prod keys deferred until those envs come online.
+
+### Pre-launch action items (still parallel to coding)
+- Lawyer Phase A scoping consultation (before D3)
+- CinetPay informational outreach (before D3)
+- Test/prod MaxMind license keys (when those envs come online)
+- Lawyer Phase B deep review (pre-launch)
+- Frontend updates for the breaking resource shape changes from Commit B
+
+---
+
+## [2026-05-14] Phase 5.5 Commit C — Country inference + listing geo-fence + register flow IMPLEMENTED
+
+### Outcome
+
+Single commit closes Phase 5.5. Test suite 350 → 371 (878 → 926 assertions), all green. No regressions.
+
+### Design decisions confirmed this session
+1. **Geo-fence on `index` + `map` only** — `show` (single fetch by UUID) stays unfenced so cross-country share links work. UUIDs are unguessable so there's no info-leak risk.
+2. **Cross-country booking reject in `VisitService::book`** as a `RuntimeException`, matching existing rejection patterns (own-listing, inactive, duplicate). Domain rule belongs in the service, not the FormRequest.
+3. **`requires_country_confirmation` fires only for `source === 'ip'`** — phone-derived answers are high-confidence; the silent CM-default fallback shouldn't trigger a confirmation UI.
+
+### What landed
+
+**Country inference**
+- New package `giggsey/libphonenumber-for-php:^9.0`.
+- New `App\Services\Country\CountryInferenceService` with public `infer(?explicitIso, ?phone, ?phoneCode, ?ip): CountryInferenceResult`. Resolution order: explicit ISO → phone (via libphonenumber → `getRegionCodeForNumber()` → Country lookup) → IP (via MaxMind `Reader::country()` → ISO → Country lookup) → CM default.
+- New readonly DTO `App\Services\Country\CountryInferenceResult { Country country; string source; requiresConfirmation(): bool }`.
+- `AppServiceProvider::register` now binds `GeoIp2\Database\Reader` as a singleton; factory throws if the `.mmdb` file doesn't exist, and the inference service catches and falls through. So a fresh deploy without `php artisan geoip:update` still allows registration via phone or default.
+- `normalizePhone` rejects any phone with zero digit characters — libphonenumber would otherwise interpret `+237not-a-phone` as a bare country code with empty NSN and hand back CM.
+
+**Register flow**
+- `AuthService::__construct(CountryInferenceService)` (dropped private `resolveCountry`). `register()` now takes a third arg `?string $ip` and returns a third key `requires_country_confirmation` in the result array.
+- `AuthController::register` passes `$request->ip()` and surfaces the flag as a top-level field in the 201 JSON response.
+- `RegisterRequest` comment refreshed; rule unchanged (still optional, still must be `is_active=true`).
+
+**Listing geo-fence (3-tier)**
+- `ListingController` gained a `CountryInferenceService` dep and a private `resolveGeoFenceCountryId(Request): ?int`. Uses `Auth::guard('sanctum')->user()` because the public listing routes don't run auth middleware so `$request->user()` is always null.
+- Tier 1 (admin): returns null → no fence
+- Tier 2 (auth non-admin): returns `profile.country_id`
+- Tier 3 (guest): returns `CountryInferenceService::inferFromIp($request->ip())?->id` (null if IP can't resolve → no fence)
+- `ListingService::search` and `mapPins` both gained `?int $countryId = null` second param — non-null adds a `where('country_id', ...)` filter.
+
+**Cross-country booking reject**
+- `VisitService::book` loads `$renter->profile` after the duplicate check; throws `RuntimeException('You cannot book a visit for a listing in a different country.')` if `profile->country_id !== $listing->country_id`. Skipped if either side is null (defensive).
+
+**Tests (+17)**
+- `tests/Feature/Country/CountryInferenceServiceTest.php` — 11 cases covering all 4 signals and their priority order
+- AuthTest — 4 new register inference cases (default/phone/IP/explicit override)
+- ListingTest — 5 new geo-fence cases (auth non-admin / admin bypass / guest IP / guest unresolvable / show unaffected)
+- VisitTest — 1 new cross-country reject case
+- All use anonymous-class `Reader` doubles bound via `app()->instance(Reader::class, ...)` so the suite needs no `.mmdb`
+
+### What's next
+
+Phase 5.5 is fully closed. Next mini-phase is **Phase 5.6 — Booking via gateway**: `awaiting_payment` Visit state, top-up-then-debit atomically via CinetPay webhook, `BookVisitRequest.payment_method` enum (`wallet`/`cinetpay`), abandoned-payment cleanup job. Design notes already captured in `project_next_implementation_sequence.md`.
+
+### Files touched
+
+New: `app/Services/Country/CountryInferenceService.php`, `app/Services/Country/CountryInferenceResult.php`, `tests/Feature/Country/CountryInferenceServiceTest.php`
+
+Modified: `app/Providers/AppServiceProvider.php`, `app/Services/Auth/AuthService.php`, `app/Http/Controllers/Api/V1/Auth/AuthController.php`, `app/Http/Requests/Auth/RegisterRequest.php`, `app/Services/Listing/ListingService.php`, `app/Http/Controllers/Api/V1/Listing/ListingController.php`, `app/Services/Visit/VisitService.php`, `tests/Feature/Auth/AuthTest.php`, `tests/Feature/Listing/ListingTest.php`, `tests/Feature/Visit/VisitTest.php`, `composer.json`, `composer.lock`, `plan/changelog/devLog.md`, `plan/changelog/prodLog.md`

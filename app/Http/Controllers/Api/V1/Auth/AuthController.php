@@ -29,12 +29,14 @@ class AuthController extends Controller
         $result = $this->authService->register(
             $request->validated(),
             $request->userAgent(),
+            $request->ip(),
         );
 
         return response()->json([
             'data' => new UserResource($result['user']),
             'token' => $result['token'],
             'token_type' => 'Bearer',
+            'requires_country_confirmation' => $result['requires_country_confirmation'],
         ], 201);
     }
 

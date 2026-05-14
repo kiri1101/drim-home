@@ -8,6 +8,7 @@
     "require": {
         "php": "^8.3",
         "geoip2/geoip2": "^3.3",
+        "giggsey/libphonenumber-for-php": "^9.0",
         "laravel/framework": "^13.0",
         "laravel/reverb": "*",
         "laravel/sanctum": "^4.0",

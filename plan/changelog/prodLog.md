@@ -4,6 +4,52 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-14] Phase 5.5 Commit C — Country inference + listing geo-fence + register flow
+
+### TL;DR
+
+Adds phone + IP-based country inference at registration, geo-fences public listing discovery to the viewer's country, and rejects cross-country bookings. No new migrations. No new env vars beyond Commit A's MaxMind creds. One new Composer package. Frontend should consume a new top-level `requires_country_confirmation` field on the register response and prompt the user to confirm when true.
+
+### Migrations
+
+None. All schema for this work landed in Commits A and B.
+
+### Composer
+
+Adds `giggsey/libphonenumber-for-php:^9.0`. Standard `composer install --no-dev` will pull it on deploy.
+
+### Env vars
+
+No new vars. The `MAXMIND_*` vars from Commit A continue to drive the IP-fallback branch. Without `MAXMIND_LICENSE_KEY` set, the boot guard already refuses to start in non-local environments. Without the `.mmdb` file on disk (downloaded by `php artisan geoip:update`), IP inference silently returns null and registration falls back to phone or CM default — no failures, just lower-confidence answers.
+
+### Breaking API changes
+
+- **`POST /api/v1/auth/register` response** now includes a new top-level boolean `requires_country_confirmation`. It is `true` only when the country was resolved from the request IP (the lowest-confidence path). Frontend should read this and prompt the user to confirm or change the country before letting them act on it. False on explicit, phone-derived, and CM-default branches.
+- **`GET /api/v1/listings` and `GET /api/v1/listings/map`** are now geo-fenced. Behavior by viewer:
+  - **Authenticated admin** — sees all countries (no fence).
+  - **Authenticated non-admin** — sees only listings in `profile.country_id`.
+  - **Guest with resolvable IP** — sees only listings in the IP-inferred country.
+  - **Guest with unresolvable IP** — no fence (fallback to current behavior). This includes private IPs in dev / test environments.
+  - `GET /api/v1/listings/{listing}` (single fetch) is NOT geo-fenced. Share links across countries keep working.
+- **`POST /api/v1/visits`** now rejects with a 500-class error when the renter's profile country does not match the listing's country. Message: `"You cannot book a visit for a listing in a different country."`
+
+### Deploy sequence
+
+1. `composer install --no-dev`
+2. No `php artisan migrate` needed (schema unchanged).
+3. Ensure `php artisan geoip:update` has been run at least once if you want the IP-fallback branch to fire on this environment. Already scheduled weekly via Commit A.
+
+### Verification post-deploy
+
+- Register a user with `phone_code=+237` and a 9-digit Cameroon mobile → response `requires_country_confirmation` should be `false`, user's `profile.country.iso_code` should be `CM`.
+- Hit `GET /api/v1/listings` as an unauthenticated request from a non-CEMAC IP (or from a private IP in dev) and inspect the result count vs. what the admin sees.
+
+### Test status
+
+371 tests / 926 assertions green at commit time.
+
+---
+
 ## [2026-04-27] Phase 5.5 Commit B — Wallet refactor + market_activities currency/country/visit_fee + profiles country_id
 
 ### TL;DR
