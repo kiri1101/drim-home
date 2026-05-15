@@ -4,6 +4,45 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-15] Strategic pivot — preface to Phase 14 (Financial Restructure)
+
+**Scope of this entry:** No code changes — this is a session-decisions checkpoint that frames the upcoming Phase 14 commits. Memory + `plan/context.md` updated to reflect the strategic pivot from Posture 1 (closed-loop wallet) to Pure SaaS (Alternative A). All wallet/escrow/visit-fee processing infrastructure is being dismantled in subsequent commits.
+
+### Decisions ratified this session
+
+1. **Pure SaaS architecture (Alternative A)** — platform never touches transactional money. Revenue comes only from subscriptions / featured listings / B2B data / verification badges paid TO US for OUR software.
+2. **D3 cancelled** — no wallet to refund and no escrow accrual to pay out.
+3. **Phase 14 inserted as next mini-phase** — financial restructure: dismantle wallet/escrow code, repurpose CinetPay for direct subscription charges, add three agent-protection mitigations (KYC gate at booking, trust signals on agent's incoming-request view, concurrent-booking throttle).
+4. **Phase 11 moved to second-next** — subscriptions become the launch revenue floor, not a later add-on.
+5. **Trial-grant system designed** for Phase 11 — 4 mechanisms (launch calendar promo, per-user signup trial, action-earned, referral) + manual grants, all admin-toggleable from day one. Soft paywall with 7-day grace.
+
+### Why this happened
+
+User consulted attorneys about the Cameroonian regulatory environment. Even technically-compliant practices leave attack surface for bad-faith actors (corrupt agents at COBAC, tax authority, judiciary, competitors). Posture 1 was sound for good-faith regulators but doesn't structurally prevent bad-faith weaponization. The pivot makes the platform structurally incapable of being framed as a financial intermediary.
+
+### Files touched in this commit
+
+**Memory (`C:\Users\jtuku\.claude\projects\D--laragon-www-drim-home\memory\`):**
+- `MEMORY.md` — index refreshed, obsolete entries replaced
+- `project_regulatory_posture.md` — replaced (Posture 1 → Pure SaaS)
+- `project_implementation_progress.md` — phase queue rewritten, D3 cancelled
+- `project_next_implementation_sequence.md` — new order: 14 → 11 → 9 → 10 → 12
+- `project_pending_discussions.md` — D3 marked CANCELLED
+- `project_phase6_plan.md` — marked HISTORICAL (escrow being dismantled)
+- `project_trial_grant_system.md` — NEW (Phase 11 design contract)
+- `project_agent_protection_mitigations.md` — NEW (KYC + trust + throttle replacement for escrow safety net)
+
+**Plan docs:**
+- `plan/context.md` — Strategic pivot session appended at the tail
+- `plan/changelog/devLog.md` — this entry
+- `plan/changelog/prodLog.md` — preface entry for Phase 14 deployment guidance
+
+### What's next
+
+Task #2 of Phase 14: dismantle wallet HTTP + service code (delete `app/Services/Wallet/`, wallet routes, `Wallet`/`WalletTransaction` models, `WalletTransactionType` enum, related tests). Code-only — table drops happen in a later task once nothing references them.
+
+---
+
 ## [2026-05-14] Phase 5.6 — Booking via gateway
 
 **Scope:** Lets renters fund a visit booking directly through the country-resolved payment gateway in a single user-perceived action, instead of having to top up the wallet first and then book. Maintains the closed-loop wallet posture (Pattern A: gateway → wallet credit → atomic escrow debit). Adds a payment state machine on the Visit (`awaiting_payment` → `pending`/`paid`), abandoned-payment cleanup, and a uniform booking response envelope.

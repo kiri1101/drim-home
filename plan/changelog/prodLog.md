@@ -4,6 +4,36 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-15] Phase 14 PREFACE — Strategic pivot to Pure SaaS
+
+### TL;DR
+
+No code changes in this commit. Documentation and memory updated to reflect that subsequent Phase 14 commits will **remove the wallet, escrow, and visit-fee processing infrastructure entirely** as part of a strategic pivot to a Pure SaaS architecture (the platform no longer touches transactional money). Heads-up so that anyone reviewing the upcoming PR diffs understands the why before they see the deletions.
+
+### What's coming in subsequent Phase 14 commits
+
+- **Code deletions**: `app/Services/Wallet/`, `app/Services/Visit/EscrowService.php`, `app/Services/Visit/BookingPaymentService.php`, `WalletController`, related models, enums, tests.
+- **Schema changes**: `wallets`, `wallet_transactions`, `currency_visit_fee_bounds` tables dropped via reversible migrations. `visits` loses `escrow_status`, `escrow_deadline_at`, `currency_id` columns. `payment_transactions` loses `visit_id` FK and the `visit_booking`/`topup` purpose enum values (will be reintroduced in Phase 11 with `subscription_charge`).
+- **Behavior changes**: visit booking no longer accepts a `payment_method`; no funds move; renter and agent coordinate the visit fee off-platform via mobile money. `visit_fee` field on `market_activities` becomes informational only.
+- **New gates**: booking now requires `identity_verified=true` (returns `403 IDENTITY_VERIFICATION_REQUIRED` otherwise). New env var `VISIT_MAX_CONCURRENT_PENDING` (default 3) limits concurrent pending visits per renter.
+- **Removed routes**: all `/api/v1/wallet/*` endpoints. `POST /api/v1/visits` response envelope drops the `payment` field — returns `{ data: { visit } }`.
+- **Removed scheduled job**: `visits:cancel-abandoned-payments` (no more abandoned-payment state). `escrow:process-deadlines` renamed to `visits:process-confirmations` (still runs, but emits reputation events instead of refunds).
+- **Trust signals**: `VisitResource` now exposes `renter.trust_score`, `renter.completed_visits_count`, `renter.no_show_count`, `renter.identity_verified` when serialized for the agent.
+
+### No migrations to run for THIS commit
+
+This is a docs-only commit. Migrations land in subsequent Phase 14 commits — full migration list will be in those entries.
+
+### No new env vars for THIS commit
+
+`VISIT_MAX_CONCURRENT_PENDING` will be introduced in Task #7 of Phase 14.
+
+### Why
+
+User consulted attorneys about Cameroonian regulatory risk. Even technically-compliant practices leave attack surface for bad-faith actors. Pivot to Pure SaaS makes the platform structurally incapable of being framed as a financial intermediary. See `plan/context.md` 2026-05-15 entry for full reasoning.
+
+---
+
 ## [2026-05-14] Phase 5.6 — Booking via gateway
 
 ### TL;DR

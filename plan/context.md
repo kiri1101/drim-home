@@ -1635,3 +1635,73 @@ D3 (rescoped per Posture 1) — Agent earnings payout + renter refund-to-origina
 
 **Modified:**
 - `app/Enums/VisitStatus.php`, `app/Models/PaymentTransaction.php`, `app/Services/Wallet/PaymentService.php`, `app/Services/Visit/VisitService.php`, `app/Http/Controllers/Api/V1/Visit/VisitController.php`, `app/Http/Requests/Visit/BookVisitRequest.php`, `config/visits.php`, `routes/console.php`, `tests/Feature/Visit/VisitTest.php`, `plan/changelog/devLog.md`, `plan/changelog/prodLog.md`
+
+---
+
+## [2026-05-15] Strategic pivot — Pure SaaS architecture (supersedes Posture 1)
+
+### Why this happened
+
+User consulted attorneys about the Cameroonian regulatory environment and concluded that even technically-compliant practices leave attack surface for bad-faith actors at COBAC, tax authority, judiciary, or competitors. Posture 1 (closed-loop wallet, ratified 2026-04-25 in `plan/regulatory_decisions.md`) was sound for *good-faith* regulators — it doesn't protect against *bad-faith* corruption.
+
+The risk reframing: from "are we compliant?" to "can a corrupt actor weaponize anything we do?" The clean answer is to make the platform structurally incapable of being framed as a financial intermediary — never touch transactional money at all.
+
+### What was decided
+
+**1. Alternative A ratified — Pure SaaS architecture.** The platform never holds, transmits, or routes other parties' money. Revenue comes only from money paid TO US for OUR own software (subscriptions, featured listings, B2B data, verification badges). Visit fees move off-platform — renters and agents arrange them directly via mobile money / cash. Wallet, escrow, and visit-fee processing are dismantled.
+
+**2. Anti-scam shifts from financial deterrent to reputational deterrent.** Hard KYC gate before booking + visible renter trust signals on the agent's view + concurrent-booking throttle + (Phase 9) no-show penalty mechanic. Replaces escrow's protection of agents against fake-refund scams. Pre-payment via mobile money is left to chat — platform doesn't formalize it (would recreate the "platform touches money" optics we're escaping).
+
+**3. D3 cancelled.** No wallet to refund and no escrow accrual to pay out. The whole D3 mini-phase becomes obsolete.
+
+**4. Phase 14 inserted as next mini-phase.** Financial Restructure: dismantle wallet/escrow/visit-fee processing; repurpose CinetPay integration for direct subscription charges only; add the three agent-protection mitigations.
+
+**5. Phase 11 moved to second-next.** Subscriptions + Feature Gating + Trial System are now the launch revenue floor, not a Phase 11 add-on. Build them immediately after Phase 14 so the rails are exercised before any user pays.
+
+**6. Trial-grant system designed (Phase 11 work).** Four mechanisms, all admin-toggleable from day one:
+- **Launch calendar promo** — anyone signing up before date X gets Premium until date X
+- **Per-user signup trial** — every new user gets N days from signup
+- **Action-earned days** — verify ID / complete profile / leave 5 reviews → +N days each (powers the data-bootstrapping flywheel; KYC compliance becomes an unlock not a tax)
+- **Referral grants** — invite a friend, both get +N days (free virality)
+
+Plus manual grants via `php artisan grants:issue {user} {plan} {days}` for support tooling until Phase 12 admin UI lands.
+
+**7. Soft paywall, never hard cutoff.** When a grant or paid subscription expires, 7-day grace period where the feature still works but the upgrade banner shows. Free tier remains generous (browse, contact, book, search) — losing the trial only loses the *intelligence layer* (heatmaps, neighborhood scores, AI alerts).
+
+### What this obsoletes
+
+- **D3** (agent earnings payout + renter refund-to-source) — cancelled outright.
+- **`WalletController` and the entire `app/Services/Wallet/` directory** — being deleted in Phase 14.
+- **`EscrowService`, `BookingPaymentService`, `EscrowStatus`, `BookingPaymentMethod`** — being deleted.
+- **`wallets`, `wallet_transactions`, `currency_visit_fee_bounds` tables** — being dropped.
+- **`WithinVisitFeeBounds` validation rule** — being dropped (visit_fee becomes informational).
+- **CinetPay wallet-as-a-service partnership outreach** — no longer needed.
+- **"Balance / Solde" user-facing terminology migration** — there is no balance anymore.
+- **Lawyer Phase A scoping consultation** — still useful but narrower scope (ToS, KYC, data protection — no longer needs to validate fund-handling framing).
+
+### What stays valuable
+
+- **Identity verification (Phase 13)** — load-bearing now; gates booking.
+- **Trust scores (Phase 8)** — load-bearing now; exposed to agents at confirmation time.
+- **PaymentGatewayResolver, CinetPay HTTP client, signature verification** — repurposed for direct subscription charges.
+- **Country/currency reference data (Phase 5.5 Commit A)** — needed for localized subscription pricing.
+- **Visit scheduling / confirmation / dispute lifecycle** — keeps existing business logic minus the money parts.
+
+### What agents experience
+
+- They keep 100% of visit fees forever (previous plan implied a future 10-15% platform commission on escrow).
+- Visit fees hit their mobile money instantly (no wait for escrow release / payout request).
+- They lose the escrow safety net against fake-refund scams (good — that scam category is now structurally impossible) but gain exposure to no-show renters.
+- The big-money flow (rent commissions on closed deals — ~100k XAF per deal) was always off-platform and is unaffected.
+- During launch, free Premium trial means professional tools (CRM, analytics, featured placement, leads) at zero cost.
+- Earning trial extensions through verifying ID, completing profile, leaving reviews, and referrals turns onboarding into a positive-feedback loop.
+
+### New phase order
+
+1. **Phase 14 — Financial Restructure** (NEXT)
+2. **Phase 11 — Subscriptions + Feature Gating + Trial System**
+3. **Phase 9 — Disputes + Reports** (reframed as pure reputation events)
+4. **Phase 10 — Notifications**
+5. **Phase 12 — Admin Dashboard** (includes trial-grant config UI)
+
+Plan file (Phase 14 + Phase 11 detail): `C:\Users\jtuku\.claude\plans\i-have-thought-it-snoopy-marshmallow.md`.
