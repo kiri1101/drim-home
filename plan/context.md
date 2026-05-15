@@ -1698,10 +1698,63 @@ Plus manual grants via `php artisan grants:issue {user} {plan} {days}` for suppo
 
 ### New phase order
 
-1. **Phase 14 — Financial Restructure** (NEXT)
-2. **Phase 11 — Subscriptions + Feature Gating + Trial System**
+1. ✅ **Phase 14 — Financial Restructure** — DONE 2026-05-15 (see Phase 14 wrap entry below)
+2. **Phase 11 — Subscriptions + Feature Gating + Trial System** ← NEXT
 3. **Phase 9 — Disputes + Reports** (reframed as pure reputation events)
 4. **Phase 10 — Notifications**
 5. **Phase 12 — Admin Dashboard** (includes trial-grant config UI)
 
 Plan file (Phase 14 + Phase 11 detail): `C:\Users\jtuku\.claude\plans\i-have-thought-it-snoopy-marshmallow.md`.
+
+---
+
+## [2026-05-15] Phase 14 wrap — financial-stack out, agent-protection mitigations in
+
+Phase 14 shipped in 7 commits over a single working session. The platform now provably touches no transactional money: every wallet/escrow code path, every supporting model/enum/resource/factory/test, and every schema table is gone. Agent protection is reputation-based: KYC at booking, trust signals on the agent's view, and a per-renter throttle on concurrent pending visits.
+
+### Commit chain
+
+| # | Commit | What |
+|---|---|---|
+| 1 | `534c125` | Strategic pivot preface (docs + memory only) |
+| 2 | `83efc3b` + `c74fbce` | Dismantle financial stack — deletions + reference updates landed as a pair because the modifications missed initial staging; net effect is one atomic green-suite change |
+| 3 | `f62906d` | Drop wallet/escrow schema — 5 reversible migrations + orphaned fee-bounds model/rule/seeder removed |
+| 4 | `77e5151` | KYC gate on `POST /api/v1/visits` (verified.id middleware + `IDENTITY_VERIFICATION_REQUIRED` code) |
+| 5 | `1bd4608` | Renter trust signals on `VisitResource` (agent view only) |
+| 6 | `6ec6ff8` | Concurrent-booking throttle (`VISIT_MAX_CONCURRENT_PENDING`, default 3, returns `429 TOO_MANY_PENDING_VISITS`) |
+
+### Test suite delta
+
+Pre-Phase-14: 378 tests / 956 assertions
+Post-Phase-14: 327 tests / 806 assertions
+Net: -51 tests (wallet/escrow/fee-bounds removed), +12 tests (agent-protection scenarios).
+
+### What's structurally gone
+
+- **Code**: `app/Services/Wallet/` (whole directory), `EscrowService`, `BookingPaymentService`, `Wallet`/`WalletTransaction`/`PaymentTransaction` models, `CurrencyVisitFeeBound` model + `WithinVisitFeeBounds` rule, `WalletController`, `PaymentWebhookController`, `Wallet*` request/resource classes, 5 enums (`WalletTransactionType`, `EscrowStatus`, `BookingPaymentMethod`, `PaymentMethod`, `PaymentStatus`), 2 commands (`CancelAbandonedBookingPayments`, `ProcessEscrowDeadlines`), `VisitStatus::AWAITING_PAYMENT` case.
+- **Schema**: `wallets`, `wallet_transactions`, `payment_transactions`, `currency_visit_fee_bounds` tables; `visits.escrow_status`, `escrow_deadline_at`, `currency_id` columns.
+- **Routes**: `/api/v1/wallet/*` (4 endpoints), `/api/v1/payments/webhook`.
+- **Scheduled jobs**: `escrow:process-deadlines`, `visits:cancel-abandoned-payments`.
+- **Env vars**: `VISIT_ESCROW_DEADLINE_HOURS`, `VISIT_PAYMENT_TIMEOUT_MINUTES`.
+
+### What's structurally new
+
+- **Middleware enrichment**: `EnsureIdVerified` now adds `code: IDENTITY_VERIFICATION_REQUIRED` to its 403 body. Other consumers (`POST /api/v1/reviews`) inherit the new field automatically.
+- **Trust signals contract**: `VisitResource.renter` for agent view includes `trust_score` (decimal:2 string), `completed_visits_count` (int), `no_show_count` (int, hard-zero until Phase 9), `identity_verified` (bool). Renter view never sees these keys.
+- **Factory helper**: `User::factory()->identityVerified()` attaches an APPROVED `IdentityVerification` record.
+- **Env var**: `VISIT_MAX_CONCURRENT_PENDING` (default 3).
+- **Error code**: `TOO_MANY_PENDING_VISITS` returned with HTTP 429.
+
+### What's deferred to later phases
+
+- **No-show penalty mechanic** — Phase 9. The `no_show_count` field is already published on `VisitResource`; Phase 9 just needs to make the underlying count real (TBD: column on `users` vs derived from `visits.status = EXPIRED` with a flag).
+- **Phase 11 PaymentService rebuild** — the original `app/Services/Wallet/PaymentService.php` was deleted rather than slimmed. Phase 11 will rebuild a subscription-shaped `app/Services/Payment/PaymentService.php` from the git-history shape. CinetPay HTTP integration is small enough to rebuild cleanly without dragging in the wallet/booking-payment cruft.
+- **`payment_transactions` schema** — Phase 11 will create a fresh table with subscription-friendly columns (`purpose: subscription_charge`, no `wallet_id`, etc.).
+
+### Pre-Phase-11 reminders (for next session)
+
+- The detailed Phase 11 plan lives at `C:\Users\jtuku\.claude\plans\i-have-thought-it-snoopy-marshmallow.md`.
+- Reuse: `PaymentGatewayResolver`, `CountryInferenceService`, `HasUuid` trait, existing role + identity-verification flows.
+- New files expected: `Plan`, `Feature`, `UserSubscription`, `PromotionalCampaign`, `UserGrant` models; `FeatureGateService`, `GrantService`, `SubscriptionService`; `SubscriptionController`; grant-issuing listeners on `IdentityVerified`/`ProfileCompleted`/`ReviewSubmitted` events; `grants:issue` and `subscriptions:check-expiring` commands; seeders for plans + the launch promo campaign.
+- Schema additions: `plans`, `features`, `plan_feature`, `user_subscriptions`, `promotional_campaigns`, `user_grants` tables; `referral_code` on `profiles`.
+- Soft paywall: 7-day grace window after grant/subscription expiry; `FeatureGateService::can()` still returns true during grace but flags `is_in_grace_period=true` so frontend renders the upgrade banner.
