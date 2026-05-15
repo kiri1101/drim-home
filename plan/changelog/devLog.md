@@ -4,6 +4,48 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-15] Phase 14 — Concurrent-booking throttle (final Phase 14 commit)
+
+**Scope:** Third and final agent-protection mitigation. A renter is capped at `visits.max_concurrent_pending` visits in `PENDING` or `SCHEDULED` status. Booking past the cap returns `429 TOO_MANY_PENDING_VISITS`. Phase 14 is complete after this commit.
+
+### Files MODIFIED
+
+- `config/visits.php` — adds `max_concurrent_pending` (default 3, env `VISIT_MAX_CONCURRENT_PENDING`).
+- `app/Services/Visit/VisitService.php`:
+  - new private `assertPendingThreshold(User $renter)` method counting renter's `PENDING`/`SCHEDULED` visits and throwing `HttpResponseException` with 429 + `code: TOO_MANY_PENDING_VISITS` when at-or-over threshold.
+  - `assertBookable()` now calls `assertPendingThreshold()` last (after listing-state, ownership, duplicate, and country guards).
+- `tests/Feature/Visit/VisitTest.php` — adds six throttle tests.
+
+### Why `HttpResponseException` instead of `RuntimeException`
+
+Other domain-rule violations in `assertBookable()` (listing inactive, own listing, duplicate, country mismatch) throw `RuntimeException` and end up as 500s — the existing tests assert `assertStatus(500)`. That pattern is fine for "should never happen if the frontend is correct" cases but the throttle is different: it's a normal operational condition that clients need to detect and recover from. A dedicated 429 with a machine-parsable `code` makes the recovery flow ergonomic. The other RuntimeExceptions stay as-is — refactoring the broader pattern is out of scope for Phase 14.
+
+### What slot a SCHEDULED visit occupies
+
+Counted alongside PENDING. The plan's reasoning: SCHEDULED still represents the renter's claim on the agent's calendar, and a no-show on SCHEDULED hurts the agent just as much as a no-show on PENDING. CANCELLED/COMPLETED/EXPIRED/DISPUTED are terminal states and don't count.
+
+### Test suite
+
+321 → 327 tests / 806 assertions, all green.
+
+### Phase 14 wrap
+
+Seven sub-commits total (preface + 6 implementation commits):
+1. `534c125` — Strategic pivot preface (docs + memory only)
+2. `83efc3b` + `c74fbce` — Dismantle financial stack (the missed-staging pair)
+3. `f62906d` — Drop wallet/escrow schema
+4. `77e5151` — KYC gate at booking
+5. `1bd4608` — Renter trust signals on agent's view
+6. `<this commit>` — Concurrent-booking throttle
+
+Test suite: 378/956 → 327/806 (51 wallet/escrow/fee-bounds tests removed; 12 new agent-protection tests added).
+
+### What's next
+
+Phase 11 — Subscriptions + Feature Gating + Trial System. Launch revenue floor.
+
+---
+
 ## [2026-05-15] Phase 14 — Renter trust signals on agent's visit view
 
 **Scope:** Second of three agent-protection mitigations. When the agent is the request's viewer, `VisitResource.renter` is enriched with `trust_score`, `completed_visits_count`, `no_show_count`, `identity_verified`. Renter view is unchanged.

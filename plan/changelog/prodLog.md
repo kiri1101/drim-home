@@ -4,6 +4,44 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-15] Phase 14 — Concurrent-booking throttle (final Phase 14 commit)
+
+### TL;DR
+
+A renter can hold at most `VISIT_MAX_CONCURRENT_PENDING` visits in PENDING or SCHEDULED state at once. Default is 3. Trying to book past this returns `429 TOO_MANY_PENDING_VISITS`. Third and final agent-protection mitigation replacing escrow's role — Phase 14 is now complete.
+
+### New env var
+
+- **`VISIT_MAX_CONCURRENT_PENDING`** — integer, default `3`. Cap on concurrent pending+scheduled visits per renter. Configurable per environment if launch metrics show 3 is too tight or too loose.
+
+### API change (new error response)
+
+- **`POST /api/v1/visits`** — when the renter already holds at-or-above the threshold:
+  - HTTP `429 Too Many Requests`
+  - `{message: "You have too many pending visit requests (limit: 3). Resolve one before booking another.", code: "TOO_MANY_PENDING_VISITS"}`
+  - Slot is freed when an existing visit transitions to CANCELLED, COMPLETED, EXPIRED, or DISPUTED.
+
+### Frontend integration notes
+
+- Branch on `code === 'TOO_MANY_PENDING_VISITS'` rather than parsing the message — the threshold number is interpolated into the message and may change per environment.
+- Recommended UX: surface a list of the renter's existing pending visits with a "cancel" CTA, then allow retry.
+
+### No migrations, no scheduled-job changes
+
+### Test suite
+
+321 → 327 tests / 806 assertions, all green. Six new throttle tests cover the threshold, the count of SCHEDULED visits, slot reopening on cancel + complete, and per-renter scoping.
+
+### Why
+
+Escrow's economic friction implicitly discouraged renters from spamming agents with bookings they wouldn't follow through on. Without escrow, a cap on concurrent pending requests serves the same purpose at zero cost to the renter (still gets generous headroom) and zero risk to the agent (won't get drowned in fake requests from one user). KYC gate + trust signals + this throttle together replace escrow's three implicit protections.
+
+### Phase 14 status
+
+Complete. Next mini-phase: Phase 11 — Subscriptions + Feature Gating + Trial System (launch revenue floor).
+
+---
+
 ## [2026-05-15] Phase 14 — Renter trust signals on agent's visit view
 
 ### TL;DR

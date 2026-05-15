@@ -10,6 +10,7 @@ use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -229,7 +230,8 @@ class VisitService
 
     /**
      * Shared preconditions for booking. Country + listing-state + duplicate
-     * guards. KYC gate (identity verification) lands in a subsequent commit.
+     * guards + concurrent-pending throttle. KYC is enforced by the
+     * `verified.id` middleware before this method runs.
      */
     private function assertBookable(User $renter, MarketActivity $listing): void
     {
@@ -259,6 +261,41 @@ class VisitService
             && $listing->country_id !== null
             && $renter->profile->country_id !== $listing->country_id) {
             throw new RuntimeException('You cannot book a visit for a listing in a different country.');
+        }
+
+        $this->assertPendingThreshold($renter);
+    }
+
+    /**
+     * Throttle: a renter can hold at most `visits.max_concurrent_pending`
+     * visits in PENDING or SCHEDULED state. Replaces escrow's economic
+     * friction now that no funds are held. Cancelling or completing an
+     * existing visit re-opens a slot.
+     *
+     * Uses HttpResponseException so this surfaces as a proper 429 instead of
+     * the controller-mapped 500 used by the other domain-rule violations
+     * above — the throttle is operationally meaningful to clients (they need
+     * to know to retry after resolving an existing request) so it warrants
+     * a dedicated status code.
+     */
+    private function assertPendingThreshold(User $renter): void
+    {
+        $threshold = (int) config('visits.max_concurrent_pending');
+
+        $pendingCount = Visit::where('renter_id', $renter->id)
+            ->whereIn('status', [
+                VisitStatus::PENDING->value,
+                VisitStatus::SCHEDULED->value,
+            ])
+            ->count();
+
+        if ($pendingCount >= $threshold) {
+            throw new HttpResponseException(
+                response()->json([
+                    'message' => "You have too many pending visit requests (limit: {$threshold}). Resolve one before booking another.",
+                    'code' => 'TOO_MANY_PENDING_VISITS',
+                ], 429),
+            );
         }
     }
 }

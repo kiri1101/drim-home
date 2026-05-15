@@ -276,6 +276,103 @@ it('forbids a third party from viewing a visit', function () {
         ->assertForbidden();
 });
 
+// ── Concurrent-booking throttle (Phase 14) ─────────────────────
+
+it('allows up to max_concurrent_pending pending visits per renter', function () {
+    config()->set('visits.max_concurrent_pending', 3);
+
+    $renter = User::factory()->identityVerified()->create();
+
+    // Pre-seed 2 pending visits — same renter, different listings.
+    Visit::factory()->pending()->count(2)->create(['renter_id' => $renter->id]);
+
+    // 3rd booking succeeds (at the limit).
+    $listing = MarketActivity::factory()->active()->create();
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertCreated();
+
+    expect(Visit::where('renter_id', $renter->id)->count())->toBe(3);
+});
+
+it('rejects a 4th concurrent pending booking with 429', function () {
+    config()->set('visits.max_concurrent_pending', 3);
+
+    $renter = User::factory()->identityVerified()->create();
+    Visit::factory()->pending()->count(3)->create(['renter_id' => $renter->id]);
+
+    $listing = MarketActivity::factory()->active()->create();
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertStatus(429)
+        ->assertJsonPath('code', 'TOO_MANY_PENDING_VISITS');
+
+    expect(Visit::where('renter_id', $renter->id)->count())->toBe(3);
+});
+
+it('counts SCHEDULED visits against the throttle', function () {
+    config()->set('visits.max_concurrent_pending', 2);
+
+    $renter = User::factory()->identityVerified()->create();
+    Visit::factory()->scheduled()->count(2)->create(['renter_id' => $renter->id]);
+
+    $listing = MarketActivity::factory()->active()->create();
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertStatus(429)
+        ->assertJsonPath('code', 'TOO_MANY_PENDING_VISITS');
+});
+
+it('reopens a slot when a pending visit is cancelled', function () {
+    config()->set('visits.max_concurrent_pending', 3);
+
+    $renter = User::factory()->identityVerified()->create();
+    $stale = Visit::factory()->pending()->create(['renter_id' => $renter->id]);
+    Visit::factory()->pending()->count(2)->create(['renter_id' => $renter->id]);
+
+    // At the limit: 4th would 429
+    $this->actingAs($renter)->postJson("/api/v1/visits/{$stale->uuid}/cancel")
+        ->assertOk();
+
+    $listing = MarketActivity::factory()->active()->create();
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertCreated();
+});
+
+it('reopens a slot when a visit is completed', function () {
+    config()->set('visits.max_concurrent_pending', 3);
+
+    $renter = User::factory()->identityVerified()->create();
+    Visit::factory()->bothConfirmed()->create(['renter_id' => $renter->id]);
+    Visit::factory()->pending()->count(2)->create(['renter_id' => $renter->id]);
+
+    $listing = MarketActivity::factory()->active()->create();
+
+    // 3 visits total, but only 2 are pending/scheduled — booking 4th total/3rd pending is OK.
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertCreated();
+});
+
+it('throttle is scoped per renter — another renter is pendings do not count', function () {
+    config()->set('visits.max_concurrent_pending', 3);
+
+    $otherRenter = User::factory()->create();
+    Visit::factory()->pending()->count(5)->create(['renter_id' => $otherRenter->id]);
+
+    $renter = User::factory()->identityVerified()->create();
+    $listing = MarketActivity::factory()->active()->create();
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertCreated();
+});
+
 // ── Trust signals on agent's view (Phase 14) ────────────────────
 
 it('exposes renter trust signals when the agent fetches the visit', function () {
