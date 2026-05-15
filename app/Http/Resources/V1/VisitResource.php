@@ -18,8 +18,6 @@ class VisitResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
-        $this->resource->loadMissing('currency');
-
         return [
             'id' => $this->uuid,
             'listing' => new MarketActivityResource($this->whenLoaded('marketActivity')),
@@ -27,7 +25,6 @@ class VisitResource extends JsonResource
             'agent' => new UserResource($this->whenLoaded('agent')),
             'scheduled_at' => $this->scheduled_at,
             'visit_fee' => $this->visit_fee,
-            'currency' => new CurrencyResource($this->currency),
             'status' => $this->status,
             'renter_confirmed_at' => $this->renter_confirmed_at,
             'agent_confirmed_at' => $this->agent_confirmed_at,

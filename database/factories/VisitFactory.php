@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Enums\VisitStatus;
-use App\Models\Currency;
 use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
@@ -27,7 +26,6 @@ class VisitFactory extends Factory
             'agent_id' => User::factory(),
             'scheduled_at' => fake()->dateTimeBetween('+1 day', '+7 days'),
             'visit_fee' => 3000.00,
-            'currency_id' => Currency::firstWhere('iso_code', 'XAF')?->id,
             'status' => VisitStatus::PENDING,
         ];
     }

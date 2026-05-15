@@ -5,7 +5,6 @@ declare(strict_types=1);
 use Database\Seeders\CountryCurrencyGatewaySeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\CurrencySeeder;
-use Database\Seeders\CurrencyVisitFeeBoundSeeder;
 use Database\Seeders\PaymentGatewaySeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -13,8 +12,8 @@ use Tests\TestCase;
 pest()->extend(TestCase::class)->in('Feature');
 
 /*
- * Auto-seed reference data (currencies, countries, payment gateways, fee bounds)
- * before every Feature test that opts into RefreshDatabase.
+ * Auto-seed reference data (currencies, countries, payment gateways) before
+ * every Feature test that opts into RefreshDatabase.
  *
  * Why: factories for Profile, MarketActivity, Visit look up rows in those tables
  * (e.g. Currency::firstWhere('iso_code', 'XAF')); without seeding, factory-driven
@@ -36,6 +35,5 @@ pest()->beforeEach(function () {
         CountrySeeder::class,
         PaymentGatewaySeeder::class,
         CountryCurrencyGatewaySeeder::class,
-        CurrencyVisitFeeBoundSeeder::class,
     ]);
 })->in('Feature');

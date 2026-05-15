@@ -4,6 +4,46 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-15] Phase 14 — Drop wallet/escrow schema
+
+### TL;DR
+
+Five reversible migrations remove the orphaned financial tables and visit columns left behind by the previous commit. After this commit, `php artisan migrate:fresh` returns a clean schema with zero wallet/escrow remnants. Pair this with `83efc3b` + `c74fbce` for the full "dismantle financial stack" deploy unit — do not deploy the previous two without this one.
+
+### Migrations to run (in order; all reversible)
+
+1. `2026_05_15_120547_drop_escrow_columns_and_currency_from_visits` — drops `visits.escrow_status`, `escrow_deadline_at`, `currency_id` columns + the `[status, escrow_deadline_at]` index + the FK constraint on `currency_id`.
+2. `2026_05_15_120548_drop_payment_transactions_table` — drops the whole table. Phase 11 will introduce a fresh `payment_transactions` schema sized for subscription charges.
+3. `2026_05_15_120549_drop_wallet_transactions_table` — drops the append-only ledger table.
+4. `2026_05_15_120550_drop_wallets_table` — drops the wallets table. Order matters: must run after the two FK-dependent tables above are dropped.
+5. `2026_05_15_120551_drop_currency_visit_fee_bounds_table` — drops the platform fee-bounds enforcement table.
+
+### Data loss
+
+All four dropped tables and the three dropped columns. Pre-launch — no production data to migrate.
+
+### Removed seeders
+
+- `CurrencyVisitFeeBoundSeeder` (table is gone). Dropped from `DatabaseSeeder::run()` and from the auto-seed list in `tests/Pest.php`.
+
+### Removed validation rule (frontend behavior change)
+
+- `App\Rules\WithinVisitFeeBounds` is gone. `POST /api/v1/listings` and `PUT /api/v1/listings/{listing}` now accept any non-negative numeric `visit_fee`. Frontend can drop any "fee must be between X and Y" copy — replace with informational hint text if desired (visit_fee is now settled off-platform).
+
+### Test suite
+
+315 tests / 772 assertions, all green (down from 321 — 6 fee-bounds-validation tests removed along with the rule).
+
+### Reversibility
+
+Each migration's `down()` recreates the table/column with its cumulative pre-drop schema. `php artisan migrate:rollback --step=5` was exercised locally and rolls back cleanly. Be aware: the recreated tables come back empty (no data backup), so rollback is structurally reversible but not data-preserving.
+
+### Deploy notes
+
+Safe to deploy together with `83efc3b` + `c74fbce` as one unit. After deploy, run `php artisan schedule:list` and confirm only `geoip:update` remains scheduled.
+
+---
+
 ## [2026-05-15] Phase 14 — Financial stack dismantled
 
 ### TL;DR

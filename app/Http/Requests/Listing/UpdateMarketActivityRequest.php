@@ -7,7 +7,6 @@ namespace App\Http\Requests\Listing;
 use App\Enums\MarketActivityType;
 use App\Models\Country;
 use App\Models\Currency;
-use App\Rules\WithinVisitFeeBounds;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -35,12 +34,7 @@ class UpdateMarketActivityRequest extends FormRequest
                 'sometimes', 'string', 'size:3',
                 Rule::exists('currencies', 'iso_code')->where('is_active', true),
             ],
-            'visit_fee' => [
-                'sometimes', 'numeric',
-                new WithinVisitFeeBounds(
-                    $this->input('currency_iso_code') ?? $this->route('listing')?->currency?->iso_code,
-                ),
-            ],
+            'visit_fee' => ['sometimes', 'numeric', 'min:0'],
             'available_from' => ['nullable', 'date'],
         ];
     }

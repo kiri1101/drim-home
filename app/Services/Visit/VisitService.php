@@ -40,7 +40,6 @@ class VisitService
                 'agent_id' => $listing->user_id,
                 'scheduled_at' => $data['scheduled_at'] ?? null,
                 'visit_fee' => $listing->visit_fee,
-                'currency_id' => $listing->currency_id,
                 'status' => VisitStatus::PENDING,
             ]);
 

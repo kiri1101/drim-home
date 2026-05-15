@@ -4,6 +4,58 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-15] Phase 14 — Drop wallet/escrow schema
+
+**Scope:** Five reversible migrations remove every wallet/escrow table and column from PostgreSQL, plus the orphaned `CurrencyVisitFeeBound` model + `WithinVisitFeeBounds` rule + their seeder/test. After this commit `migrate:fresh` returns a clean schema and `database-schema` confirms the financial tables are gone.
+
+### Migrations
+
+In dependency-safe order:
+1. `2026_05_15_120547_drop_escrow_columns_and_currency_from_visits` — drops the `[status, escrow_deadline_at]` index first, then `escrow_status`, `escrow_deadline_at`, and the `currency_id` FK column.
+2. `2026_05_15_120548_drop_payment_transactions_table` — drops the table (model already removed in commit `83efc3b`).
+3. `2026_05_15_120549_drop_wallet_transactions_table` — drops the append-only ledger.
+4. `2026_05_15_120550_drop_wallets_table` — only safe after the two FK-dependent tables above are gone.
+5. `2026_05_15_120551_drop_currency_visit_fee_bounds_table` — bounds enforcement retired (visit_fee informational).
+
+Each `down()` recreates the table/column with its cumulative pre-drop schema (final post-Phase-5.5 shape, not the original create migration). Tested with `migrate:rollback --step=5` followed by `migrate` — clean round-trip.
+
+### Files DELETED (code)
+
+- `app/Models/CurrencyVisitFeeBound.php`
+- `app/Rules/WithinVisitFeeBounds.php`
+- `database/seeders/CurrencyVisitFeeBoundSeeder.php`
+- `tests/Feature/Seeders/CurrencyVisitFeeBoundSeederTest.php`
+- `tests/Feature/Visit/VisitFeeBoundsTest.php`
+
+### Files MODIFIED
+
+- `app/Models/Visit.php` — drops `currency_id` from fillable + PHPDoc + the `currency()` BelongsTo relationship.
+- `app/Services/Visit/VisitService.php` — `book()` no longer copies `currency_id` from the listing into the new Visit.
+- `app/Http/Resources/V1/VisitResource.php` — drops `currency` field and the implicit `loadMissing('currency')`.
+- `app/Models/Currency.php` — drops `visitFeeBounds()` HasOne relation and its now-unused `HasOne` import.
+- `app/Http/Requests/Listing/StoreMarketActivityRequest.php` — `visit_fee` rule becomes `['required', 'numeric', 'min:0']` (was `['required', 'numeric', new WithinVisitFeeBounds(...)]`).
+- `app/Http/Requests/Listing/UpdateMarketActivityRequest.php` — same.
+- `database/seeders/DatabaseSeeder.php` — drops `CurrencyVisitFeeBoundSeeder` from the `run()` list.
+- `database/factories/VisitFactory.php` — drops `currency_id` default and the unused `Currency` import.
+- `tests/Pest.php` — drops `CurrencyVisitFeeBoundSeeder` from auto-seed list and the corresponding import.
+
+### Test suite
+
+321 → 315 tests / 772 assertions, all green (6 fee-bounds tests removed; suite shrinks again on schema cleanup).
+
+### Verification done
+
+- `php artisan migrate:fresh --seed --no-interaction` succeeds end-to-end.
+- `php artisan migrate:rollback --step=5 --no-interaction` rolls back the five new migrations cleanly.
+- `php artisan migrate --no-interaction` re-applies them.
+- `php artisan test --compact` green.
+
+### What's next
+
+Task #5 of Phase 14: hard KYC gate at booking time — `BookVisitRequest` rejects users without `identity_verified=true` and returns `403 IDENTITY_VERIFICATION_REQUIRED`.
+
+---
+
 ## [2026-05-15] Phase 14 — Dismantle financial stack + reduce Visit to pure scheduling
 
 **Scope:** Strip out the wallet/escrow/booking-payment infrastructure entirely. Visit booking becomes pure scheduling — `visit_fee` is informational metadata, no funds move through the platform. Single atomic commit so the test suite stays green; tables stay intact and get dropped in the next commit (Task #2: schema drop).

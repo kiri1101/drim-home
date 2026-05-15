@@ -8,7 +8,6 @@ use App\Enums\MarketActivityType;
 use App\Models\Country;
 use App\Models\Currency;
 use App\Models\Property;
-use App\Rules\WithinVisitFeeBounds;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -75,7 +74,7 @@ class StoreMarketActivityRequest extends FormRequest
                 'required', 'string', 'size:3',
                 Rule::exists('currencies', 'iso_code')->where('is_active', true),
             ],
-            'visit_fee' => ['required', 'numeric', new WithinVisitFeeBounds($this->input('currency_iso_code'))],
+            'visit_fee' => ['required', 'numeric', 'min:0'],
             'available_from' => ['nullable', 'date', 'after_or_equal:today'],
         ];
     }

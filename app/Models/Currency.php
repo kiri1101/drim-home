@@ -9,7 +9,6 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
@@ -37,10 +36,5 @@ class Currency extends Model
     public function countries(): BelongsToMany
     {
         return $this->belongsToMany(Country::class)->withPivot('is_default')->withTimestamps();
-    }
-
-    public function visitFeeBounds(): HasOne
-    {
-        return $this->hasOne(CurrencyVisitFeeBound::class);
     }
 }
