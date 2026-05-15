@@ -4,6 +4,31 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-15] Phase 14 — KYC gate on visit booking
+
+**Scope:** First of three agent-protection mitigations replacing escrow's safety net. The existing `verified.id` middleware (created in Phase 13) now also guards `POST /api/v1/visits`, returning `403 IDENTITY_VERIFICATION_REQUIRED` for renters without an APPROVED IdentityVerification record.
+
+### Files MODIFIED
+
+- `app/Http/Middleware/EnsureIdVerified.php` — adds `code: IDENTITY_VERIFICATION_REQUIRED` to the 403 response body. Additive — `message` text is unchanged, so existing consumers (`POST /api/v1/reviews`) keep working and inherit the new code field automatically.
+- `routes/api.php` — applies `verified.id` middleware to `POST /api/v1/visits` only. `index/show/confirm/cancel/dispute` stay open so an unverified renter can still manage existing visits (you just can't book new ones).
+- `database/factories/UserFactory.php` — adds `identityVerified()` state. Creates the user, then attaches an APPROVED `IdentityVerification` record via the existing `IdentityVerificationFactory::approved()` state. One-liner for tests that need a renter who can book.
+- `tests/Feature/Visit/VisitTest.php` — 7 booking-success tests now use `User::factory()->identityVerified()->create()` for renters. Two new tests cover the gate behavior (unverified → 403, pending-verification → 403).
+
+### Test suite
+
+315 → 317 tests / 777 assertions, all green.
+
+### Why no separate FormRequest::authorize() check
+
+The middleware fires before the FormRequest even instantiates, so a redundant `authorize()` check would add a second 403 path that's harder to introspect (FormRequest's 403 is a generic `AuthorizationException` without our error code). One enforcement point, one error shape.
+
+### What's next
+
+Task #6 of Phase 14: expose renter trust signals (`trust_score`, `completed_visits_count`, `no_show_count`, `identity_verified`) on `VisitResource` when the resource is serialized for the agent — gives agents the info to evaluate incoming requests now that escrow no longer pre-screens.
+
+---
+
 ## [2026-05-15] Phase 14 — Drop wallet/escrow schema
 
 **Scope:** Five reversible migrations remove every wallet/escrow table and column from PostgreSQL, plus the orphaned `CurrencyVisitFeeBound` model + `WithinVisitFeeBounds` rule + their seeder/test. After this commit `migrate:fresh` returns a clean schema and `database-schema` confirms the financial tables are gone.

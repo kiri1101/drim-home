@@ -19,7 +19,10 @@ class EnsureIdVerified
         }
 
         if (! $user->isIdentityVerified()) {
-            return response()->json(['message' => 'Identity verification required.'], 403);
+            return response()->json([
+                'message' => 'Identity verification required.',
+                'code' => 'IDENTITY_VERIFICATION_REQUIRED',
+            ], 403);
         }
 
         return $next($request);

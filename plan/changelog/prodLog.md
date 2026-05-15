@@ -4,6 +4,35 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-15] Phase 14 — KYC gate on visit booking
+
+### TL;DR
+
+`POST /api/v1/visits` now requires the renter to have an APPROVED identity verification. Unverified or pending-verification users get a `403` with `{message: "Identity verification required.", code: "IDENTITY_VERIFICATION_REQUIRED"}`. This is the first of three agent-protection mitigations replacing escrow's role (trust signals + concurrent-booking throttle come next).
+
+### API change (breaking — frontend coordination required)
+
+- **`POST /api/v1/visits`** — gated by `verified.id` middleware. Renters without an `APPROVED` IdentityVerification record receive:
+  - HTTP `403`
+  - `{message: "Identity verification required.", code: "IDENTITY_VERIFICATION_REQUIRED"}`
+  - Frontend should branch on the `code` field (machine-parsable) rather than the human-readable `message`. Recommended UX: redirect the renter to the verification flow with a return-after-success destination back to the booking screen.
+
+### Middleware change (additive — backward-compatible)
+
+The existing `EnsureIdVerified` middleware (alias `verified.id`) now adds a `code: IDENTITY_VERIFICATION_REQUIRED` field to its 403 response body. The `message` text is unchanged, so existing consumers that key on `message` keep working. Other routes already using this middleware (`POST /api/v1/reviews`) inherit the new code field automatically.
+
+### No migrations, no env vars, no scheduled-job changes
+
+### Test suite
+
+315 → 317 tests / 777 assertions, all green. Two new gate tests added (unverified renter → 403, pending-verification renter → 403).
+
+### Why
+
+Replaces escrow's deterrent against fake-renter scams. With no platform-held funds to dispute, the friction shifts to "you can't book a visit until you've proven who you are." Synergy with the upcoming trial-grant system (Phase 11): verifying ID will also unlock an action-earned grant, so the gate becomes an upgrade incentive rather than just a tax.
+
+---
+
 ## [2026-05-15] Phase 14 — Drop wallet/escrow schema
 
 ### TL;DR

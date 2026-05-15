@@ -6,6 +6,7 @@ namespace Database\Factories;
 
 use App\Enums\SocialProvider;
 use App\Models\Country;
+use App\Models\IdentityVerification;
 use App\Models\Profile;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -97,6 +98,20 @@ class UserFactory extends Factory
     {
         return $this->afterCreating(function (User $user) use ($roleName) {
             $user->assignRole($roleName);
+        });
+    }
+
+    /**
+     * Mark the user as identity-verified by attaching an APPROVED
+     * IdentityVerification record. Required for booking visits after
+     * Phase 14's KYC gate landed on POST /api/v1/visits.
+     */
+    public function identityVerified(): static
+    {
+        return $this->afterCreating(function (User $user): void {
+            IdentityVerification::factory()->approved()->create([
+                'user_id' => $user->id,
+            ]);
         });
     }
 

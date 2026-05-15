@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Country;
+use App\Models\IdentityVerification;
 use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
@@ -15,7 +16,7 @@ uses(RefreshDatabase::class);
 it('books a visit on an active listing', function () {
     $agent = User::factory()->create();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
-    $renter = User::factory()->create();
+    $renter = User::factory()->identityVerified()->create();
 
     $response = $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
@@ -36,7 +37,7 @@ it('books a visit on an active listing', function () {
 it('rejects booking on inactive listing', function () {
     $agent = User::factory()->create();
     $listing = MarketActivity::factory()->draft()->create(['user_id' => $agent->id]);
-    $renter = User::factory()->create();
+    $renter = User::factory()->identityVerified()->create();
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
@@ -44,7 +45,7 @@ it('rejects booking on inactive listing', function () {
 });
 
 it('rejects booking on own listing', function () {
-    $agent = User::factory()->create();
+    $agent = User::factory()->identityVerified()->create();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
 
     $this->actingAs($agent)->postJson('/api/v1/visits', [
@@ -55,7 +56,7 @@ it('rejects booking on own listing', function () {
 it('rejects duplicate active visit for same listing', function () {
     $agent = User::factory()->create();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
-    $renter = User::factory()->create();
+    $renter = User::factory()->identityVerified()->create();
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
@@ -82,11 +83,38 @@ it('rejects booking when renter and listing are in different countries', functio
         'country_id' => $td->id,
     ]);
 
-    $renter = User::factory()->inCountry($cm)->create();
+    $renter = User::factory()->identityVerified()->inCountry($cm)->create();
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
     ])->assertStatus(500);
+});
+
+// ── KYC gate (Phase 14) ─────────────────────────────────────────
+
+it('rejects booking from a renter who is not identity-verified', function () {
+    $agent = User::factory()->create();
+    $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
+    $renter = User::factory()->create();
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertForbidden()
+        ->assertJsonPath('code', 'IDENTITY_VERIFICATION_REQUIRED');
+
+    $this->assertDatabaseMissing('visits', ['renter_id' => $renter->id]);
+});
+
+it('rejects booking from a renter whose verification is only pending', function () {
+    $agent = User::factory()->create();
+    $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
+    $renter = User::factory()->create();
+    IdentityVerification::factory()->pending()->create(['user_id' => $renter->id]);
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertForbidden()
+        ->assertJsonPath('code', 'IDENTITY_VERIFICATION_REQUIRED');
 });
 
 // ── Cancellation ─────────────────────────────────────────────────
@@ -252,7 +280,7 @@ it('forbids a third party from viewing a visit', function () {
 it('rejects scheduled_at beyond the max booking window', function () {
     $agent = User::factory()->create();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
-    $renter = User::factory()->create();
+    $renter = User::factory()->identityVerified()->create();
 
     $maxDays = (int) config('visits.max_schedule_days');
 
@@ -264,7 +292,7 @@ it('rejects scheduled_at beyond the max booking window', function () {
 });
 
 it('validates booking request requires market_activity_id', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->identityVerified()->create();
 
     $this->actingAs($user)->postJson('/api/v1/visits', [])
         ->assertUnprocessable()

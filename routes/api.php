@@ -109,7 +109,7 @@ Route::prefix('v1')->group(function () {
         // Visits
         Route::prefix('visits')->group(function () {
             Route::get('/', [VisitController::class, 'index']);
-            Route::post('/', [VisitController::class, 'store']);
+            Route::post('/', [VisitController::class, 'store'])->middleware('verified.id');
             Route::get('/{visit}', [VisitController::class, 'show']);
             Route::post('/{visit}/confirm', [VisitController::class, 'confirm']);
             Route::post('/{visit}/cancel', [VisitController::class, 'cancel']);
