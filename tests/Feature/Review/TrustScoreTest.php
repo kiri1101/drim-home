@@ -116,14 +116,6 @@ it('reports isTrusted correctly', function () {
         ->and($low->isTrusted())->toBeFalse();
 });
 
-it('reports isEscrowRevoked correctly', function () {
-    $low = TrustScore::factory()->lowScore()->create();
-    $normal = TrustScore::factory()->create();
-
-    expect($low->isEscrowRevoked())->toBeTrue()
-        ->and($normal->isEscrowRevoked())->toBeFalse();
-});
-
 it('reports hasRankPenalty correctly', function () {
     $low = TrustScore::factory()->lowScore()->create();
     $normal = TrustScore::factory()->create();

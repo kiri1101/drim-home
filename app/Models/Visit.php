@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Models;
 
-use App\Enums\EscrowStatus;
 use App\Enums\VisitStatus;
 use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -12,7 +11,6 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
-use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
@@ -26,10 +24,8 @@ use Illuminate\Support\Carbon;
  * @property string $visit_fee
  * @property int $currency_id
  * @property VisitStatus $status
- * @property EscrowStatus|null $escrow_status
  * @property Carbon|null $renter_confirmed_at
  * @property Carbon|null $agent_confirmed_at
- * @property Carbon|null $escrow_deadline_at
  * @property Carbon|null $auto_released_at
  * @property string|null $renter_latitude
  * @property string|null $renter_longitude
@@ -47,10 +43,8 @@ use Illuminate\Support\Carbon;
     'visit_fee',
     'currency_id',
     'status',
-    'escrow_status',
     'renter_confirmed_at',
     'agent_confirmed_at',
-    'escrow_deadline_at',
     'auto_released_at',
     'renter_latitude',
     'renter_longitude',
@@ -68,12 +62,10 @@ class Visit extends Model
     {
         return [
             'status' => VisitStatus::class,
-            'escrow_status' => EscrowStatus::class,
             'visit_fee' => 'decimal:2',
             'scheduled_at' => 'datetime',
             'renter_confirmed_at' => 'datetime',
             'agent_confirmed_at' => 'datetime',
-            'escrow_deadline_at' => 'datetime',
             'auto_released_at' => 'datetime',
             'renter_latitude' => 'decimal:7',
             'renter_longitude' => 'decimal:7',
@@ -105,14 +97,6 @@ class Visit extends Model
     public function conversation(): HasOne
     {
         return $this->hasOne(Conversation::class);
-    }
-
-    /**
-     * Wallet transactions referencing this visit (escrow hold/release/refund).
-     */
-    public function walletTransactions(): MorphMany
-    {
-        return $this->morphMany(WalletTransaction::class, 'reference');
     }
 
     /**

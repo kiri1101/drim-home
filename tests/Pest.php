@@ -16,10 +16,9 @@ pest()->extend(TestCase::class)->in('Feature');
  * Auto-seed reference data (currencies, countries, payment gateways, fee bounds)
  * before every Feature test that opts into RefreshDatabase.
  *
- * Why: factories for Wallet, Profile, MarketActivity now look up rows in those
- * tables (e.g. Currency::firstWhere('iso_code', 'XAF')); without seeding,
- * factory-driven tests fail with FK violations. Seeders are idempotent
- * (updateOrCreate-based).
+ * Why: factories for Profile, MarketActivity, Visit look up rows in those tables
+ * (e.g. Currency::firstWhere('iso_code', 'XAF')); without seeding, factory-driven
+ * tests fail with FK violations. Seeders are idempotent (updateOrCreate-based).
  */
 pest()->beforeEach(function () {
     $usesRefreshDatabase = in_array(

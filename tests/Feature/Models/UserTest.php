@@ -6,7 +6,6 @@ use App\Enums\SocialProvider;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -45,14 +44,6 @@ describe('User model', function () {
 
         expect($user->roles())->toBeInstanceOf(
             BelongsToMany::class
-        );
-    });
-
-    it('has many wallets — one per currency', function () {
-        $user = User::factory()->create();
-
-        expect($user->wallets())->toBeInstanceOf(
-            HasMany::class
         );
     });
 

@@ -4,6 +4,90 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-15] Phase 14 — Dismantle financial stack + reduce Visit to pure scheduling
+
+**Scope:** Strip out the wallet/escrow/booking-payment infrastructure entirely. Visit booking becomes pure scheduling — `visit_fee` is informational metadata, no funds move through the platform. Single atomic commit so the test suite stays green; tables stay intact and get dropped in the next commit (Task #2: schema drop).
+
+### What was deleted
+
+**Services:**
+- `app/Services/Wallet/WalletService.php`
+- `app/Services/Wallet/PaymentService.php` (CinetPay HTTP adapter — Phase 11 will rebuild a slim subscription-only PaymentService from the git-history shape)
+- `app/Services/Visit/EscrowService.php`
+- `app/Services/Visit/BookingPaymentService.php`
+
+**Models:**
+- `app/Models/Wallet.php`, `app/Models/WalletTransaction.php`
+- `app/Models/PaymentTransaction.php` (Phase 11 will recreate with `subscription_charge` semantics)
+
+**HTTP layer:**
+- `app/Http/Controllers/Api/V1/Wallet/WalletController.php`
+- `app/Http/Controllers/Api/V1/Wallet/PaymentWebhookController.php`
+- `app/Http/Requests/Wallet/{TopUp,Withdrawal,TransactionHistory}Request.php`
+- `app/Http/Resources/V1/{Wallet,WalletTransaction,PaymentTransaction}Resource.php`
+
+**Enums (with `VisitStatus::AWAITING_PAYMENT` case also removed):**
+- `app/Enums/WalletTransactionType.php`
+- `app/Enums/EscrowStatus.php`
+- `app/Enums/BookingPaymentMethod.php`
+- `app/Enums/PaymentMethod.php`
+- `app/Enums/PaymentStatus.php`
+
+**Commands:**
+- `app/Console/Commands/CancelAbandonedBookingPayments.php`
+- `app/Console/Commands/ProcessEscrowDeadlines.php`
+
+**Tests:**
+- `tests/Feature/Wallet/{WalletTest,PerCurrencyWalletTest}.php`
+- `tests/Feature/Models/WalletTest.php`
+
+**Factories:**
+- `database/factories/{Wallet,WalletTransaction,PaymentTransaction}Factory.php`
+
+### What was reduced
+
+- **`VisitService`** — `book()` is pure scheduling + chat-thread bootstrap (no payment method, no escrow hold). `cancel/confirm/dispute` keep state-machine semantics minus escrow side effects. Reputation-event side effects land in Phase 9.
+- **`VisitController`** — no longer injects `BookingPaymentService`; `store()` returns `{ data: <visit>, message }` (Phase 5.6's `{ data: { visit, payment }, message }` envelope is gone).
+- **`BookVisitRequest`** — drops `payment_method` and `return_url` fields.
+- **`VisitResource`** — drops `escrow_status` and `escrow_deadline_at`.
+- **`Visit` model** — drops `EscrowStatus` cast, fillable for `escrow_status` / `escrow_deadline_at`, and the `walletTransactions()` relationship. Columns still in DB until Task #2 migration; they sit ignored.
+- **`User` model** — drops `wallets()` and `defaultWallet()`. `HasMany` import no longer needed for wallet relation but still used by 10+ other relations.
+- **`TrustScore` model** — drops `isEscrowRevoked()` (no escrow to gate).
+- **`config/visits.php`** — drops `escrow_deadline_hours` and `payment_timeout_minutes`. Only `max_schedule_days` survives.
+- **`config/trust.php`** — drops `gates.escrow_revoked` (no escrow to revoke).
+- **`VisitFactory`** — drops all escrow-status states; keeps lifecycle states (`pending`, `scheduled`, `agentConfirmed`, `renterConfirmed`, `bothConfirmed`, `cancelled`, `disputed`). `pastDeadline`/`pastDeadlineAgentConfirmed` states removed (reputation-deadline logic lands in Phase 9).
+- **`UserFactory`** — drops `withWallet()` state and the `Wallet` / `Currency` imports it pulled in.
+- **`routes/api.php`** — drops `Wallet` controller imports, `/api/v1/wallet/*` routes, `/api/v1/payments/webhook` route, `'wallet'` from the `/user` eager-load list.
+- **`routes/console.php`** — drops both `escrow:process-deadlines` and `visits:cancel-abandoned-payments` schedules. Only `geoip:update` remains.
+- **`tests/Feature/Visit/VisitTest.php`** — rewritten for pure-scheduling flow (booking, cancel, confirm, dispute, list, filter, validation). No wallet, no escrow, no gateway-flow tests.
+- **`tests/Feature/Factories/UserFactoryTest.php`** — drops the two `withWallet` factory tests.
+- **`tests/Feature/Models/UserTest.php`** — drops the `wallets()` relationship test.
+- **`tests/Feature/Review/TrustScoreTest.php`** — drops the `isEscrowRevoked` assertion.
+- **`tests/Pest.php`** — comment refreshed (wallet no longer in the factory dependency story).
+- **`app/Services/Auth/AuthService.php`** + **`SocialAuthService.php`** — drops stale "wallets are not pre-created" comments.
+
+### What stayed deliberately
+
+- **`payment_transactions`, `wallets`, `wallet_transactions`, `currency_visit_fee_bounds` tables** — present in DB but unreferenced. Dropped in the next commit (Task #2: schema drop).
+- **`visits.escrow_status`, `escrow_deadline_at`, `currency_id`** columns — same story. `escrow_status` is nullable so factory rows just leave it `NULL`; `currency_id` is NOT NULL with FK and is still populated from the listing's currency.
+- **`market_activities.visit_fee`** — kept as informational display field (will be flagged as informational in Phase 9 once the agent UI surfaces it as "this agent typically charges X — paid offline").
+- **`PaymentGatewayResolver`, `CountryInferenceService`** — both keep working; Phase 11 will reuse them for localized subscription pricing.
+- **`currencies`, `countries`, `country_currency`, `payment_gateways`, `country_currency_gateway`** — still seeded; needed for subscription audience routing.
+
+### Test suite
+
+378 tests → 321 tests / 788 assertions, all green. Suite will grow again starting in Task #6 (KYC gate) and continuing through Phase 11.
+
+### Why this was one big commit (not the planned split)
+
+The original Phase 14 outline had this as two commits: (a) delete the wallet HTTP+service code, (b) reduce `VisitService` to pure scheduling. But `VisitService` injects `EscrowService` and `BookingPaymentService` and `VisitFactory` uses `EscrowStatus`, so any partial deletion leaves the test suite red between commits. One atomic commit keeps `git bisect` clean and matches the "always commit green" working norm. The remaining six Phase-14 commits stay individually atomic and small.
+
+### What's next
+
+Task #2 of Phase 14: drop the wallet/escrow schema via reversible migrations — `wallets`, `wallet_transactions`, `payment_transactions`, `currency_visit_fee_bounds` tables and `visits.{escrow_status,escrow_deadline_at,currency_id}` columns.
+
+---
+
 ## [2026-05-15] Strategic pivot — preface to Phase 14 (Financial Restructure)
 
 **Scope of this entry:** No code changes — this is a session-decisions checkpoint that frames the upcoming Phase 14 commits. Memory + `plan/context.md` updated to reflect the strategic pivot from Posture 1 (closed-loop wallet) to Pure SaaS (Alternative A). All wallet/escrow/visit-fee processing infrastructure is being dismantled in subsequent commits.

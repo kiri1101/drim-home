@@ -4,6 +4,61 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-15] Phase 14 — Financial stack dismantled
+
+### TL;DR
+
+The wallet, escrow, and booking-payment infrastructure is now gone from the codebase. Visit booking is pure scheduling — no funds move through the platform. The database tables (`wallets`, `wallet_transactions`, `payment_transactions`, `currency_visit_fee_bounds`, plus several `visits` columns) are NOT yet dropped; they'll be removed in the next migration commit. Routes, queues, env vars, and API shapes have changed materially — frontend and ops coordination required before deploying.
+
+### No migrations in this commit
+
+Schema drops land in the next Phase 14 commit (Task #2: "Drop wallet/escrow schema"). Until then the tables sit unused.
+
+### Removed env vars
+
+- `VISIT_ESCROW_DEADLINE_HOURS` — escrow deadline no longer exists
+- `VISIT_PAYMENT_TIMEOUT_MINUTES` — gateway booking timeout no longer applies (no gateway booking)
+
+### Removed routes (breaking — frontend must drop these calls)
+
+- `GET /api/v1/wallet/balance`
+- `GET /api/v1/wallet/transactions`
+- `POST /api/v1/wallet/top-up`
+- `POST /api/v1/wallet/withdraw`
+- `POST /api/v1/payments/webhook` (the CinetPay webhook — Phase 11 will reintroduce a new webhook for subscription charges)
+
+### Changed API shapes (breaking — frontend coordination required)
+
+- **`POST /api/v1/visits` request**: the optional `payment_method` and `return_url` fields are dropped. Sending them is now an unprocessable-entity validation error (Laravel rejects unknown fields only when explicitly validated, but the schema reduction means they're silently ignored — clients should stop sending them to keep the diff clean).
+- **`POST /api/v1/visits` response**: envelope is now `{ data: <visit>, message }` again. The `data.payment` block and the inner `data.visit` nesting from Phase 5.6 are gone.
+- **`VisitResource`**: drops `escrow_status` and `escrow_deadline_at` fields.
+- **`GET /user`**: no longer eager-loads `wallet` (the relationship is gone).
+
+### Removed scheduled jobs
+
+- `escrow:process-deadlines` (15-minute cadence)
+- `visits:cancel-abandoned-payments` (5-minute cadence)
+
+`routes/console.php` keeps only `geoip:update` (Tuesdays at 03:00). Confirm via `php artisan schedule:list` after deploy.
+
+### Removed enums and constants
+
+PHP enums removed (only relevant if any external integration references their string values via API): `WalletTransactionType`, `EscrowStatus`, `BookingPaymentMethod`, `PaymentMethod`, `PaymentStatus`. `VisitStatus::AWAITING_PAYMENT` case removed; any UI translation key for it can be deleted.
+
+### Test suite shrinkage
+
+378 tests → 321 tests (57 wallet/escrow tests removed). All 321 green at `php artisan test --compact`.
+
+### Why
+
+See `plan/context.md` 2026-05-15 entry. The platform no longer touches transactional money — visit fees move directly between renter and agent off-platform; the agent-protection role previously played by escrow is replaced by KYC + trust signals + concurrent-booking throttle in the next three commits.
+
+### Deploy notes
+
+This commit alone is **not** production-deployable — the schema still has orphan tables (`wallets`, `wallet_transactions`, `payment_transactions` etc.) that no code reads but the migration test would catch. Ship the schema-drop commit (next) together with this one.
+
+---
+
 ## [2026-05-15] Phase 14 PREFACE — Strategic pivot to Pure SaaS
 
 ### TL;DR

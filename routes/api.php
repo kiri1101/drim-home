@@ -18,13 +18,11 @@ use App\Http\Controllers\Api\V1\Review\ReviewController;
 use App\Http\Controllers\Api\V1\Review\TrustScoreController;
 use App\Http\Controllers\Api\V1\Verification\VerificationController;
 use App\Http\Controllers\Api\V1\Visit\VisitController;
-use App\Http\Controllers\Api\V1\Wallet\PaymentWebhookController;
-use App\Http\Controllers\Api\V1\Wallet\WalletController;
 use App\Http\Resources\V1\UserResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-Route::get('/user', fn (Request $request) => new UserResource($request->user()->load(['roles', 'wallet', 'profile'])))->middleware('auth:sanctum');
+Route::get('/user', fn (Request $request) => new UserResource($request->user()->load(['roles', 'profile'])))->middleware('auth:sanctum');
 
 Route::get('/timezone', fn () => response()->json([
     'timezones' => timezone_identifiers_list(),
@@ -36,11 +34,6 @@ Route::get('/timezone', fn () => response()->json([
 |--------------------------------------------------------------------------
 */
 Route::prefix('v1')->group(function () {
-
-    // Payment webhooks (no auth — verified by gateway signature)
-    Route::post('/payments/webhook', [PaymentWebhookController::class, 'handle'])
-        ->middleware('throttle:30,1')
-        ->name('api.v1.payments.webhook');
 
     // Auth routes (public, rate-limited)
     Route::prefix('auth')->middleware('throttle:10,1')->group(function () {
@@ -138,14 +131,6 @@ Route::prefix('v1')->group(function () {
             Route::patch('/{message}', [MessageController::class, 'update']);
             Route::delete('/{message}', [MessageController::class, 'destroy']);
             Route::get('/{message}/download', [MessageController::class, 'download'])->name('api.v1.messages.download');
-        });
-
-        // Wallet (rate-limited: 5 top-ups/withdrawals per minute)
-        Route::prefix('wallet')->group(function () {
-            Route::get('/balance', [WalletController::class, 'balance']);
-            Route::get('/transactions', [WalletController::class, 'transactions']);
-            Route::post('/top-up', [WalletController::class, 'topUp'])->middleware('throttle:5,1');
-            Route::post('/withdraw', [WalletController::class, 'withdraw'])->middleware('throttle:5,1');
         });
 
         // Identity Verification (user)

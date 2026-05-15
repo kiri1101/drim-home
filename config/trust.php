@@ -15,7 +15,6 @@ return [
     'max_score' => 100,
 
     'gates' => [
-        'escrow_revoked' => 20,
         'rank_penalty' => 40,
         'trusted_badge' => 70,
     ],

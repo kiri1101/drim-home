@@ -149,7 +149,6 @@ class SocialAuthService
 
         $user->assignRole(UserRole::Renter->value);
 
-        // Wallets are not pre-created — see WalletService::getOrCreateWallet.
         $user->profile()->create([
             'country_id' => $country->id,
             'active_name' => ProfileActiveName::PERSONAL,

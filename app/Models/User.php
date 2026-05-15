@@ -90,34 +90,6 @@ class User extends Authenticatable
     }
 
     /**
-     * Get all of the user's wallets — one per currency.
-     */
-    public function wallets(): HasMany
-    {
-        return $this->hasMany(Wallet::class);
-    }
-
-    /**
-     * The wallet denominated in the user's profile country's default currency.
-     * Returns null if the profile or country is not yet loaded/set, or if the
-     * wallet has not been lazily created yet (see WalletService::getOrCreateWallet).
-     */
-    public function defaultWallet(): ?Wallet
-    {
-        $this->loadMissing('profile.country');
-
-        $defaultCurrencyId = $this->profile?->country?->default_currency_id;
-
-        if ($defaultCurrencyId === null) {
-            return null;
-        }
-
-        return $this->wallets()
-            ->where('currency_id', $defaultCurrencyId)
-            ->first();
-    }
-
-    /**
      * Get the user's renter situation.
      */
     public function renterSituation(): HasOne

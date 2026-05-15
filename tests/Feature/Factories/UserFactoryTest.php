@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use App\Enums\SocialProvider;
 use App\Models\User;
-use App\Models\Wallet;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Carbon;
@@ -60,19 +59,4 @@ describe('UserFactory', function () {
             ->and($user->roles)->toHaveCount(1);
     });
 
-    it('creates a wallet for the user using withWallet state', function () {
-        $user = User::factory()->withWallet()->create();
-        $wallet = $user->wallets()->first();
-
-        expect($wallet)->not->toBeNull()
-            ->and($wallet)->toBeInstanceOf(Wallet::class)
-            ->and($wallet->balance)->toBe('0.00');
-    });
-
-    it('creates a wallet with a custom balance using withWallet state', function () {
-        $user = User::factory()->withWallet(25000.00)->create();
-        $wallet = $user->wallets()->first();
-
-        expect($wallet->balance)->toBe('25000.00');
-    });
 });

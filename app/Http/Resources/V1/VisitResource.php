@@ -29,10 +29,8 @@ class VisitResource extends JsonResource
             'visit_fee' => $this->visit_fee,
             'currency' => new CurrencyResource($this->currency),
             'status' => $this->status,
-            'escrow_status' => $this->escrow_status,
             'renter_confirmed_at' => $this->renter_confirmed_at,
             'agent_confirmed_at' => $this->agent_confirmed_at,
-            'escrow_deadline_at' => $this->escrow_deadline_at,
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

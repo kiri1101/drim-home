@@ -4,8 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services\Visit;
 
-use App\Enums\EscrowStatus;
+use App\Enums\MarketActivityStatus;
 use App\Enums\VisitStatus;
+use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
@@ -13,27 +14,42 @@ use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
- * Lifecycle service for an already-booked visit. Booking itself lives in
- * BookingPaymentService since it owns the payment-method state machine.
+ * Lifecycle service for visits. Post-Phase 14 the platform no longer touches
+ * transactional money — `visit_fee` is informational only and is settled
+ * directly between renter and agent off-platform. Cancel/confirm/dispute fire
+ * reputation events (wired in Phase 9), not escrow transactions.
  */
 class VisitService
 {
-    public function __construct(
-        private EscrowService $escrowService,
-        private BookingPaymentService $bookingPaymentService,
-    ) {}
+    /**
+     * Book a visit. Pure scheduling — no payment flow. Visit_fee is copied
+     * from the listing as informational metadata only.
+     *
+     * @param  array{market_activity_id: string, scheduled_at?: string|null}  $data
+     */
+    public function book(User $renter, array $data): Visit
+    {
+        $listing = MarketActivity::where('uuid', $data['market_activity_id'])->firstOrFail();
+
+        $this->assertBookable($renter, $listing);
+
+        return DB::transaction(function () use ($renter, $listing, $data): Visit {
+            $visit = Visit::create([
+                'market_activity_id' => $listing->id,
+                'renter_id' => $renter->id,
+                'agent_id' => $listing->user_id,
+                'scheduled_at' => $data['scheduled_at'] ?? null,
+                'visit_fee' => $listing->visit_fee,
+                'currency_id' => $listing->currency_id,
+                'status' => VisitStatus::PENDING,
+            ]);
+
+            return $visit->load(['marketActivity', 'renter', 'agent']);
+        }, attempts: 3);
+    }
 
     /**
      * Agent or renter cancels a visit before completion.
-     *
-     * Two paths:
-     *  - AWAITING_PAYMENT (gateway-funded booking that never settled) — no
-     *    escrow refund since nothing was held; just flip the visit and mark
-     *    the linked PaymentTransaction CANCELLED. Delegated to
-     *    BookingPaymentService::cancelAbandoned so the cleanup job and the
-     *    user-initiated cancel share one code path.
-     *  - PENDING / SCHEDULED with PAID|CONFIRMED escrow — refund the escrow
-     *    to the renter and flip the visit.
      */
     public function cancel(Visit $visit, User $user): Visit
     {
@@ -41,30 +57,15 @@ class VisitService
             throw new RuntimeException('You are not authorized to cancel this visit.');
         }
 
-        if ($visit->status === VisitStatus::AWAITING_PAYMENT) {
-            $this->bookingPaymentService->cancelAbandoned($visit);
-
-            return $visit->fresh(['marketActivity', 'renter', 'agent']);
-        }
-
         if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
             throw new RuntimeException('Visit cannot be cancelled in its current state.');
         }
 
-        if (! in_array($visit->escrow_status, [EscrowStatus::PAID, EscrowStatus::CONFIRMED])) {
-            throw new RuntimeException('Escrow is not in a cancellable state.');
-        }
-
-        return DB::transaction(function () use ($visit) {
+        return DB::transaction(function () use ($visit): Visit {
             /** @var Visit $visit */
             $visit = Visit::lockForUpdate()->find($visit->id);
 
-            $this->escrowService->refund($visit);
-
-            $visit->update([
-                'status' => VisitStatus::CANCELLED,
-                'escrow_status' => EscrowStatus::CANCELLED,
-            ]);
+            $visit->update(['status' => VisitStatus::CANCELLED]);
 
             return $visit->fresh(['marketActivity', 'renter', 'agent']);
         }, attempts: 3);
@@ -72,7 +73,7 @@ class VisitService
 
     /**
      * Either party confirms the visit happened.
-     * If both have now confirmed, release escrow immediately.
+     * If both have now confirmed, mark the visit COMPLETED.
      *
      * @param  array<string, mixed>  $data  Optional: latitude, longitude
      */
@@ -82,10 +83,6 @@ class VisitService
             throw new RuntimeException('Visit cannot be confirmed in its current state.');
         }
 
-        if (! in_array($visit->escrow_status, [EscrowStatus::PAID, EscrowStatus::CONFIRMED])) {
-            throw new RuntimeException('Escrow is not in a confirmable state.');
-        }
-
         $isRenter = $user->id === $visit->renter_id;
         $isAgent = $user->id === $visit->agent_id;
 
@@ -93,11 +90,11 @@ class VisitService
             throw new RuntimeException('You are not a party to this visit.');
         }
 
-        return DB::transaction(function () use ($visit, $isRenter, $isAgent, $data) {
+        return DB::transaction(function () use ($visit, $isRenter, $isAgent, $data): Visit {
             /** @var Visit $visit */
             $visit = Visit::lockForUpdate()->find($visit->id);
 
-            $updates = ['escrow_status' => EscrowStatus::CONFIRMED];
+            $updates = [];
 
             if ($isRenter) {
                 if ($visit->renter_confirmed_at !== null) {
@@ -124,23 +121,16 @@ class VisitService
                     $updates['agent_longitude'] = $data['longitude'];
                 }
 
-                // Agent confirming moves status to SCHEDULED if still PENDING
                 if ($visit->status === VisitStatus::PENDING) {
                     $updates['status'] = VisitStatus::SCHEDULED;
-                    if (! $visit->escrow_deadline_at && $visit->scheduled_at) {
-                        $updates['escrow_deadline_at'] = $visit->scheduled_at->copy()->addHours((int) config('visits.escrow_deadline_hours'));
-                    }
                 }
             }
 
-            // Check if both parties have now confirmed
             $renterConfirmed = $visit->renter_confirmed_at !== null || $isRenter;
             $agentConfirmed = $visit->agent_confirmed_at !== null || $isAgent;
 
             if ($renterConfirmed && $agentConfirmed) {
-                $this->escrowService->release($visit);
                 $updates['status'] = VisitStatus::COMPLETED;
-                $updates['escrow_status'] = EscrowStatus::COMPLETED;
             }
 
             $visit->update($updates);
@@ -150,7 +140,8 @@ class VisitService
     }
 
     /**
-     * Renter disputes the visit (escrow frozen).
+     * Renter disputes the visit. Reputation event side effects are wired in
+     * Phase 9; for now this only flips the status.
      */
     public function dispute(Visit $visit, User $renter): Visit
     {
@@ -158,18 +149,15 @@ class VisitService
             throw new RuntimeException('Only the renter can dispute a visit.');
         }
 
-        if (! in_array($visit->escrow_status, [EscrowStatus::PAID, EscrowStatus::CONFIRMED])) {
-            throw new RuntimeException('Escrow is not in a disputable state.');
+        if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
+            throw new RuntimeException('Visit cannot be disputed in its current state.');
         }
 
-        return DB::transaction(function () use ($visit) {
+        return DB::transaction(function () use ($visit): Visit {
             /** @var Visit $visit */
             $visit = Visit::lockForUpdate()->find($visit->id);
 
-            $visit->update([
-                'status' => VisitStatus::DISPUTED,
-                'escrow_status' => EscrowStatus::DISPUTED,
-            ]);
+            $visit->update(['status' => VisitStatus::DISPUTED]);
 
             return $visit->fresh(['marketActivity', 'renter', 'agent']);
         }, attempts: 3);
@@ -200,5 +188,40 @@ class VisitService
         }
 
         return $query->latest()->paginate(min((int) ($filters['per_page'] ?? 15), 100));
+    }
+
+    /**
+     * Shared preconditions for booking. Country + listing-state + duplicate
+     * guards. KYC gate (identity verification) lands in a subsequent commit.
+     */
+    private function assertBookable(User $renter, MarketActivity $listing): void
+    {
+        if ($listing->status !== MarketActivityStatus::ACTIVE) {
+            throw new RuntimeException('Listing is not active.');
+        }
+
+        if ($listing->user_id === $renter->id) {
+            throw new RuntimeException('Cannot book a visit on your own listing.');
+        }
+
+        $existingVisit = Visit::where('renter_id', $renter->id)
+            ->where('market_activity_id', $listing->id)
+            ->whereNotIn('status', [
+                VisitStatus::CANCELLED->value,
+                VisitStatus::COMPLETED->value,
+                VisitStatus::EXPIRED->value,
+            ])
+            ->exists();
+
+        if ($existingVisit) {
+            throw new RuntimeException('You already have an active visit for this listing.');
+        }
+
+        $renter->loadMissing('profile');
+        if ($renter->profile !== null
+            && $listing->country_id !== null
+            && $renter->profile->country_id !== $listing->country_id) {
+            throw new RuntimeException('You cannot book a visit for a listing in a different country.');
+        }
     }
 }

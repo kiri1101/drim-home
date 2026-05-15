@@ -26,10 +26,6 @@ class AuthService
     /**
      * Register a new user with role and profile.
      *
-     * Wallets are NOT created at registration — they are lazily provisioned
-     * the first time the user transacts in a given currency, via
-     * WalletService::getOrCreateWallet().
-     *
      * `requires_country_confirmation` is true only when the country was
      * resolved from the request IP (the lowest-confidence signal). Explicit
      * and phone-derived answers don't trigger the confirmation UX.

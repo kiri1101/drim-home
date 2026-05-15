@@ -6,10 +6,8 @@ namespace Database\Factories;
 
 use App\Enums\SocialProvider;
 use App\Models\Country;
-use App\Models\Currency;
 use App\Models\Profile;
 use App\Models\User;
-use App\Models\Wallet;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
@@ -45,10 +43,9 @@ class UserFactory extends Factory
 
     /**
      * Every user gets a Profile attached automatically — Phase 5.5 wired the
-     * profile.country_id NOT NULL FK, and most domain code (wallet currency
-     * resolution, payment gateway routing) reads through the profile chain.
-     * Auto-creating it keeps every existing test green without a per-test
-     * `Profile::factory()` call.
+     * profile.country_id NOT NULL FK, and most domain code reads through the
+     * profile chain. Auto-creating it keeps every existing test green without
+     * a per-test `Profile::factory()` call.
      */
     public function configure(): static
     {
@@ -100,25 +97,6 @@ class UserFactory extends Factory
     {
         return $this->afterCreating(function (User $user) use ($roleName) {
             $user->assignRole($roleName);
-        });
-    }
-
-    /**
-     * Create a wallet for the user after creation, denominated in the
-     * user's profile-country default currency (XAF for CM-default profiles).
-     */
-    public function withWallet(float $balance = 0): static
-    {
-        return $this->afterCreating(function (User $user) use ($balance) {
-            $user->loadMissing('profile.country');
-            $currencyId = $user->profile?->country?->default_currency_id
-                ?? Currency::firstWhere('iso_code', 'XAF')?->id;
-
-            Wallet::factory()->state([
-                'user_id' => $user->id,
-                'currency_id' => $currencyId,
-                'balance' => $balance,
-            ])->create();
         });
     }
 

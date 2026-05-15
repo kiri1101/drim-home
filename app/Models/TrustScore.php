@@ -67,14 +67,6 @@ class TrustScore extends Model
     }
 
     /**
-     * Check if escrow protection is revoked due to low score.
-     */
-    public function isEscrowRevoked(): bool
-    {
-        return (float) $this->score < config('trust.gates.escrow_revoked');
-    }
-
-    /**
      * Check if listings should rank lower due to low trust.
      */
     public function hasRankPenalty(): bool
