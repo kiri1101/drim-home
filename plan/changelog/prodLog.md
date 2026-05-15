@@ -4,6 +4,38 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-15] Phase 14 — Renter trust signals on agent's visit view
+
+### TL;DR
+
+When an agent fetches a visit (single or list), the response now includes `renter.trust_score`, `renter.completed_visits_count`, `renter.no_show_count`, and `renter.identity_verified` so the agent can evaluate the renter before confirming. The renter never sees this enriched shape on their own visit responses. Second of three agent-protection mitigations replacing escrow's pre-screening role.
+
+### API change (additive — backward-compatible for renters; new fields for agents)
+
+- **`GET /api/v1/visits/{uuid}`** (agent view) — `data.renter` now includes:
+  - `trust_score` — decimal:2 string (e.g. `"72.50"`) or `null` if the renter has no trust record yet. Matches the format used by `GET /api/v1/trust-scores/{user}`.
+  - `completed_visits_count` — integer.
+  - `no_show_count` — integer. Always `0` until Phase 9's no-show mechanic lands; the field is wired now so the contract is stable across phases.
+  - `identity_verified` — boolean.
+- **`GET /api/v1/visits/{uuid}`** (renter view) — `data.renter` shape unchanged. The four trust-signal keys are absent.
+- **`GET /api/v1/visits` and `GET /api/v1/visits?role=agent`** — same enrichment per row when the authenticated user is the visit's `agent_id`.
+
+### No migrations, no env vars, no scheduled-job changes
+
+### Eager-loading
+
+The controller now eager-loads `renter.trustScore`, `renter.latestVerification`, and a `completed_visits_count` subquery on every visit fetch — regardless of viewer. Resource layer decides exposure. One extra JOIN and one subquery per request; negligible at expected scale.
+
+### Test suite
+
+317 → 321 tests / 795 assertions, all green. Four new tests cover both perspectives (agent sees signals; renter does not; list endpoint; null trust_score for new renters).
+
+### Why
+
+With escrow gone, agents need other ways to evaluate incoming visit requests. The renter's reputation (trust score, completed-visits history, ID verification status) becomes the primary signal. The renter is intentionally not shown their own score to keep the signal tamper-resistant (the public `/api/v1/trust-scores/{user}` endpoint still exists for any user to look up another user's score, but the renter's visit lifecycle never reminds them of their number).
+
+---
+
 ## [2026-05-15] Phase 14 — KYC gate on visit booking
 
 ### TL;DR

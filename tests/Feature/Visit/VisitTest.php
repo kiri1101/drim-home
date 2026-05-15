@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Country;
 use App\Models\IdentityVerification;
 use App\Models\MarketActivity;
+use App\Models\TrustScore;
 use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -273,6 +274,78 @@ it('forbids a third party from viewing a visit', function () {
 
     $this->actingAs($stranger)->getJson("/api/v1/visits/{$visit->uuid}")
         ->assertForbidden();
+});
+
+// ── Trust signals on agent's view (Phase 14) ────────────────────
+
+it('exposes renter trust signals when the agent fetches the visit', function () {
+    $agent = User::factory()->create();
+    $renter = User::factory()->identityVerified()->create();
+    TrustScore::factory()->create(['user_id' => $renter->id, 'score' => 72.50]);
+
+    // Past completed visits inflate the count
+    Visit::factory()->bothConfirmed()->count(2)->create(['renter_id' => $renter->id]);
+
+    $visit = Visit::factory()->pending()->create([
+        'renter_id' => $renter->id,
+        'agent_id' => $agent->id,
+    ]);
+
+    $this->actingAs($agent)->getJson("/api/v1/visits/{$visit->uuid}")
+        ->assertOk()
+        ->assertJsonPath('data.renter.trust_score', '72.50')
+        ->assertJsonPath('data.renter.completed_visits_count', 2)
+        ->assertJsonPath('data.renter.no_show_count', 0)
+        ->assertJsonPath('data.renter.identity_verified', true);
+});
+
+it('does not expose renter trust signals when the renter views their own visit', function () {
+    $renter = User::factory()->identityVerified()->create();
+    TrustScore::factory()->create(['user_id' => $renter->id, 'score' => 72.50]);
+
+    $visit = Visit::factory()->pending()->create(['renter_id' => $renter->id]);
+
+    $response = $this->actingAs($renter)->getJson("/api/v1/visits/{$visit->uuid}")
+        ->assertOk();
+
+    $renterPayload = $response->json('data.renter');
+    expect($renterPayload)->toBeArray()
+        ->not->toHaveKey('trust_score')
+        ->not->toHaveKey('completed_visits_count')
+        ->not->toHaveKey('no_show_count')
+        ->not->toHaveKey('identity_verified');
+});
+
+it('exposes trust signals on the agent visit list', function () {
+    $agent = User::factory()->create();
+    $renter = User::factory()->create();
+    TrustScore::factory()->create(['user_id' => $renter->id, 'score' => 55.00]);
+
+    Visit::factory()->pending()->create([
+        'renter_id' => $renter->id,
+        'agent_id' => $agent->id,
+    ]);
+
+    $this->actingAs($agent)->getJson('/api/v1/visits?role=agent')
+        ->assertOk()
+        ->assertJsonPath('data.0.renter.trust_score', '55.00')
+        ->assertJsonPath('data.0.renter.identity_verified', false);
+});
+
+it('returns null trust_score when the renter has no trust record yet', function () {
+    $agent = User::factory()->create();
+    $renter = User::factory()->identityVerified()->create();
+
+    $visit = Visit::factory()->pending()->create([
+        'renter_id' => $renter->id,
+        'agent_id' => $agent->id,
+    ]);
+
+    $this->actingAs($agent)->getJson("/api/v1/visits/{$visit->uuid}")
+        ->assertOk()
+        ->assertJsonPath('data.renter.trust_score', null)
+        ->assertJsonPath('data.renter.completed_visits_count', 0)
+        ->assertJsonPath('data.renter.identity_verified', true);
 });
 
 // ── Validation ───────────────────────────────────────────────────

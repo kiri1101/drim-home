@@ -43,7 +43,11 @@ class VisitService
                 'status' => VisitStatus::PENDING,
             ]);
 
-            return $visit->load(['marketActivity', 'renter', 'agent']);
+            return $visit->load([
+                'marketActivity',
+                'renter' => $this->renterWithTrustSignalsEagerLoader(),
+                'agent',
+            ]);
         }, attempts: 3);
     }
 
@@ -66,7 +70,11 @@ class VisitService
 
             $visit->update(['status' => VisitStatus::CANCELLED]);
 
-            return $visit->fresh(['marketActivity', 'renter', 'agent']);
+            return $visit->fresh([
+                'marketActivity',
+                'renter' => $this->renterWithTrustSignalsEagerLoader(),
+                'agent',
+            ]);
         }, attempts: 3);
     }
 
@@ -134,7 +142,11 @@ class VisitService
 
             $visit->update($updates);
 
-            return $visit->fresh(['marketActivity', 'renter', 'agent']);
+            return $visit->fresh([
+                'marketActivity',
+                'renter' => $this->renterWithTrustSignalsEagerLoader(),
+                'agent',
+            ]);
         }, attempts: 3);
     }
 
@@ -158,12 +170,20 @@ class VisitService
 
             $visit->update(['status' => VisitStatus::DISPUTED]);
 
-            return $visit->fresh(['marketActivity', 'renter', 'agent']);
+            return $visit->fresh([
+                'marketActivity',
+                'renter' => $this->renterWithTrustSignalsEagerLoader(),
+                'agent',
+            ]);
         }, attempts: 3);
     }
 
     /**
      * List visits for a user (as renter or agent).
+     *
+     * Trust signals (trustScore, latestVerification, completed_visits_count)
+     * are eager-loaded on the renter regardless of viewer — the resource layer
+     * decides whether to expose them.
      *
      * @param  array<string, mixed>  $filters
      */
@@ -171,8 +191,11 @@ class VisitService
     {
         $role = $filters['role'] ?? null;
 
-        $query = Visit::query()
-            ->with(['marketActivity.property', 'renter', 'agent']);
+        $query = Visit::query()->with([
+            'marketActivity.property',
+            'renter' => $this->renterWithTrustSignalsEagerLoader(),
+            'agent',
+        ]);
 
         if ($role === 'agent') {
             $query->where('agent_id', $user->id);
@@ -187,6 +210,21 @@ class VisitService
         }
 
         return $query->latest()->paginate(min((int) ($filters['per_page'] ?? 15), 100));
+    }
+
+    /**
+     * Eager-loader closure for the renter relation that pulls trustScore +
+     * latestVerification and counts completed visits in a single subquery.
+     * Shared between the list and show paths so both views surface the same
+     * data to the agent.
+     */
+    public function renterWithTrustSignalsEagerLoader(): \Closure
+    {
+        return fn ($query) => $query
+            ->with(['trustScore', 'latestVerification', 'profile'])
+            ->withCount([
+                'visitsAsRenter as completed_visits_count' => fn ($q) => $q->where('status', VisitStatus::COMPLETED->value),
+            ]);
     }
 
     /**

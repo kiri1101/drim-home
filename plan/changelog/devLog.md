@@ -4,6 +4,35 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-15] Phase 14 — Renter trust signals on agent's visit view
+
+**Scope:** Second of three agent-protection mitigations. When the agent is the request's viewer, `VisitResource.renter` is enriched with `trust_score`, `completed_visits_count`, `no_show_count`, `identity_verified`. Renter view is unchanged.
+
+### Files MODIFIED
+
+- `app/Http/Resources/V1/VisitResource.php` — adds `renterWithTrustSignals()` helper. View detection compares `$request->user()->id` against `$this->agent_id`. The helper wraps the existing `UserResource` array with the four signal keys. `trust_score` is exposed as the model's decimal:2 string (matches `visit_fee` and the public `/trust-scores/{user}` shape); JSON encoding of floats normalizes trailing zeros (55.00 → 55) which would break agent UI parsers, so string-typed is the right choice. `no_show_count` is hard-coded `0` until Phase 9 wires the no-show mechanic; the field is published now so the contract is stable.
+- `app/Services/Visit/VisitService.php` — new `renterWithTrustSignalsEagerLoader()` closure returning a relation loader that pulls `trustScore`, `latestVerification`, `profile`, plus a `completed_visits_count` aliased withCount subquery filtered by `VisitStatus::COMPLETED`. `listForUser`, `book`, `cancel`, `confirm`, and `dispute` all use this loader so every visit reaches the resource fully hydrated. Single source of truth for what an agent-facing visit needs to render.
+- `app/Http/Controllers/Api/V1/Visit/VisitController.php` — `show()` switched to the new loader.
+- `tests/Feature/Visit/VisitTest.php` — adds four trust-signal tests (agent sees signals on detail; renter does not on their own detail; signals present on list; null trust_score for renter with no TrustScore record).
+
+### Why eager-load on every fetch (not just agent fetches)
+
+Conditional eager-loading by viewer would mean two branches in every controller method plus the same in `book/cancel/confirm/dispute`. Always-load keeps it one branch, the cost is one HasOne JOIN + one HasOne subquery + one aliased COUNT — negligible at expected scale. Resource layer alone decides exposure.
+
+### Why string trust_score (not float)
+
+PHP encodes `(float) 55.00` as JSON `55` (no decimal point) — agent UIs parsing it as a fixed-decimal would break. The model's `decimal:2` cast already returns a string `"55.00"`; the resource passes it through unchanged. Matches how `visit_fee` is serialized (same decimal:2 → string).
+
+### Test suite
+
+317 → 321 tests / 795 assertions, all green.
+
+### What's next
+
+Task #7 of Phase 14 (final agent-protection mitigation): concurrent-booking throttle — a renter can have at most N pending visit requests at once (configurable, default 3). Returns `429 TOO_MANY_PENDING_VISITS` when exceeded.
+
+---
+
 ## [2026-05-15] Phase 14 — KYC gate on visit booking
 
 **Scope:** First of three agent-protection mitigations replacing escrow's safety net. The existing `verified.id` middleware (created in Phase 13) now also guards `POST /api/v1/visits`, returning `403 IDENTITY_VERIFICATION_REQUIRED` for renters without an APPROVED IdentityVerification record.

@@ -55,7 +55,11 @@ class VisitController extends Controller
             return response()->json(['message' => 'Forbidden.'], 403);
         }
 
-        $visit->load(['marketActivity', 'renter', 'agent']);
+        $visit->load([
+            'marketActivity',
+            'renter' => $this->visitService->renterWithTrustSignalsEagerLoader(),
+            'agent',
+        ]);
 
         return response()->json([
             'data' => new VisitResource($visit),

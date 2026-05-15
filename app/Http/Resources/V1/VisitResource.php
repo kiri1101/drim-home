@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Resources\V1;
 
+use App\Enums\VisitStatus;
+use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -18,10 +20,15 @@ class VisitResource extends JsonResource
      */
     public function toArray(Request $request): array
     {
+        $viewer = $request->user();
+        $isAgentView = $viewer !== null && $viewer->id === $this->agent_id;
+
         return [
             'id' => $this->uuid,
             'listing' => new MarketActivityResource($this->whenLoaded('marketActivity')),
-            'renter' => new UserResource($this->whenLoaded('renter')),
+            'renter' => $isAgentView
+                ? $this->renterWithTrustSignals($request)
+                : new UserResource($this->whenLoaded('renter')),
             'agent' => new UserResource($this->whenLoaded('agent')),
             'scheduled_at' => $this->scheduled_at,
             'visit_fee' => $this->visit_fee,
@@ -31,5 +38,43 @@ class VisitResource extends JsonResource
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];
+    }
+
+    /**
+     * Agent-facing renter payload — adds trust signals on top of the base
+     * UserResource shape so agents can evaluate incoming visit requests now
+     * that escrow no longer pre-screens. Renter never sees this enriched
+     * shape for themselves.
+     *
+     * Counts assume the controller eager-loaded via
+     * VisitService::renterWithTrustSignalsEagerLoader(). The fallback queries
+     * keep tests/ad-hoc serializations working at the cost of an extra round
+     * trip; production paths should always be pre-loaded.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function renterWithTrustSignals(Request $request): ?array
+    {
+        /** @var User|null $renter */
+        $renter = $this->resource->renter;
+
+        if ($renter === null) {
+            return null;
+        }
+
+        $renter->loadMissing(['trustScore', 'latestVerification']);
+
+        $completedVisits = $renter->completed_visits_count
+            ?? $renter->visitsAsRenter()->where('status', VisitStatus::COMPLETED->value)->count();
+
+        return array_merge(
+            (new UserResource($renter))->toArray($request),
+            [
+                'trust_score' => $renter->trustScore?->score,
+                'completed_visits_count' => (int) $completedVisits,
+                'no_show_count' => 0,
+                'identity_verified' => $renter->isIdentityVerified(),
+            ],
+        );
     }
 }
