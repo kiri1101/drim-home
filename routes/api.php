@@ -16,6 +16,7 @@ use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use App\Http\Controllers\Api\V1\Review\ReviewController;
 use App\Http\Controllers\Api\V1\Review\TrustScoreController;
+use App\Http\Controllers\Api\V1\Subscription\SubscriptionController;
 use App\Http\Controllers\Api\V1\Verification\VerificationController;
 use App\Http\Controllers\Api\V1\Visit\VisitController;
 use App\Http\Resources\V1\UserResource;
@@ -131,6 +132,11 @@ Route::prefix('v1')->group(function () {
             Route::patch('/{message}', [MessageController::class, 'update']);
             Route::delete('/{message}', [MessageController::class, 'destroy']);
             Route::get('/{message}/download', [MessageController::class, 'download'])->name('api.v1.messages.download');
+        });
+
+        // Subscription state (soft paywall — Phase 11.4)
+        Route::prefix('subscriptions')->group(function () {
+            Route::get('/current', [SubscriptionController::class, 'current']);
         });
 
         // Identity Verification (user)

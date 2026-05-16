@@ -4,6 +4,53 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-16] Phase 11.4 — Soft paywall signals + `/subscriptions/current`
+
+### TL;DR
+
+Backend half of the soft paywall. After a paid subscription or grant expires, users keep their features for `SUBSCRIPTION_GRACE_DAYS` (default 7) more days. The new `GET /api/v1/subscriptions/current?audience=renter|agent` endpoint returns the state the frontend needs to render the "your trial is ending" banner without anything being hard-locked yet.
+
+### New env var
+
+- **`SUBSCRIPTION_GRACE_DAYS`** — integer, default `7`. Window in days during which `FeatureGateService` still answers feature checks as if the expired plan were active. Tune per environment if launch metrics show the window is too short (users churn) or too long (revenue loss).
+
+### New endpoint
+
+- **`GET /api/v1/subscriptions/current?audience={renter|agent}`** — requires `auth:sanctum`. `audience` is required; invalid values 422.
+- Response shape:
+  ```json
+  {
+    "data": {
+      "audience": {"value": "renter", "label": "Renter"},
+      "effective_plan": { /* PlanResource — null if no plan and not in grace */ },
+      "effective_until": "2026-06-15T12:00:00+00:00",
+      "is_in_grace_period": false,
+      "grace_until": null,
+      "paid_plan": { /* PlanResource — null if access comes from a grant or grace */ }
+    }
+  }
+  ```
+- `effective_plan` is the plan currently granting access (active sub, active grant, OR most-recently-expired record inside the grace window).
+- `effective_until` is `ends_at`/`expires_at` while active, `grace_until` while in grace.
+- `is_in_grace_period=true` is the frontend's signal to render the upgrade banner.
+- `paid_plan` is non-null *only* when there is a currently active paid subscription — distinguishes "Premium because they paid" from "Premium because of a launch grant".
+
+### Frontend integration notes
+
+- Render the upgrade banner whenever `is_in_grace_period` is true, regardless of audience.
+- `effective_plan` being null means feature gates should hard-block (no active plan, no grace coverage). Treat the no-plan and post-grace states identically from the UX perspective.
+- The endpoint is per-audience; for users active in both renter and agent flows, call twice (or cache the responses keyed by audience).
+
+### No migrations
+
+Schema unchanged from 11.3. The grace logic is computed at query time against existing `user_subscriptions.ends_at` and `user_grants.expires_at` columns.
+
+### Behavior change — `can()`/`limit()` during grace
+
+`FeatureGateService::can()` and `limit()` now return as if the plan were active during the grace window. Anything that called the gate service directly (no callers outside the service today, but the surface area is now public-shaped for 11.5+) needs to be aware that "yes" can mean "yes, but in grace" — query `isInGracePeriod()` if the caller needs to distinguish.
+
+---
+
 ## [2026-05-15] Phase 14 — Concurrent-booking throttle (final Phase 14 commit)
 
 ### TL;DR

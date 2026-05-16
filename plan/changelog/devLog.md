@@ -4,6 +4,63 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11.4 — Soft paywall signals + `GET /subscriptions/current`
+
+**Scope:** Closes out the backend half of the launch-growth paywall. After a subscription or grant expires, `FeatureGateService` now keeps the previous plan effective for a configurable grace window (default 7 days); during grace `can()`/`limit()` still pass but the new `SubscriptionResource` flips `is_in_grace_period=true` so the frontend renders the upgrade banner.
+
+### Grace resolution
+
+`FeatureGateService::effectivePlan` was a strict "currently active or null" query. It now:
+
+1. Looks for the highest-tier currently-active plan (sub or grant). Returns it if found.
+2. Otherwise, finds the most recently expired record (sub OR grant) whose expiry falls inside `now() - grace_days`. Returns its plan as the effective plan with `is_in_grace_period=true`.
+3. Otherwise returns null.
+
+The UNION query the service previously used to pick the best active plan was replaced with two ordered queries (one per table) merged in PHP, because we need both the plan and the underlying record's expiry (`ends_at` / `expires_at`) and UNIONs make returning that pair awkward. Per-instance memoization caches the full resolution tuple (`plan`, `ends_at`, `in_grace`, `grace_until`) under one key per `{user, audience}`.
+
+### New service methods
+
+- `effectiveUntil(user, audience, at)` — `ends_at` when active, `grace_until` when in grace.
+- `isInGracePeriod(user, audience, at)` — bool.
+- `graceUntil(user, audience, at)` — `expires_at + grace_days` when in grace, null otherwise.
+- `paidPlan(user, audience, at)` — highest-tier active *paid* subscription only (ignores grants and grace). Lets the resource distinguish "Premium because they paid" from "Premium because of a launch grant".
+
+### Soft-paywall semantics
+
+During grace, the service deliberately answers `can()`/`limit()` as if the plan were still live. The frontend sees `is_in_grace_period=true` and shows the banner; the user is not hard-locked. After the grace window closes, both `effectivePlan` and the gate predicates revert to null/0/false. This matches the "soft" framing — friction now, lockout later.
+
+### Active-beats-grace tie-break
+
+If an expired record sits within the grace window AND a different active record exists (even at a lower tier), the active record wins. Resolves the awkward case where a user re-subscribed to a cheaper plan after their Premium grant expired — they're not in grace, they're on Free (or whatever they signed up for).
+
+### Files NEW
+
+- `config/subscription.php` — single key `grace_days`, env-overridable via `SUBSCRIPTION_GRACE_DAYS`.
+- `app/Http/Resources/V1/PlanResource.php` — id (uuid), slug, name, audience, tier_rank, price, currency, billing_period, description, features (when loaded; pivot value is JSON-decoded into the map).
+- `app/Http/Resources/V1/SubscriptionResource.php` — non-conventional resource that takes `(User, PlanAudience)` and computes the state via FeatureGateService. Exposes `audience`, `effective_plan`, `effective_until`, `is_in_grace_period`, `grace_until`, `paid_plan`.
+- `app/Http/Controllers/Api/V1/Subscription/SubscriptionController.php` — `current()` action only for 11.4; subscribe/index land in 11.5.
+- `app/Http/Requests/Subscription/ShowCurrentSubscriptionRequest.php` — `audience` query param, validated via `Rule::enum(PlanAudience::class)`.
+- `tests/Feature/Subscription/GracePeriodTest.php` — 8 tests covering the in-grace flag, `grace_until` math, hard-lock after the window, `can()`/`limit()` during grace, active-beats-grace, most-recently-expired tie-break, custom `grace_days`, audience scoping.
+- `tests/Feature/Subscription/SubscriptionResourceTest.php` — 7 tests covering shape per state (no-plan, grant-only, paid sub, in-grace, active, audience scoping).
+- `tests/Feature/Subscription/SubscriptionCurrentEndpointTest.php` — 5 tests covering auth, audience validation, and response shape.
+
+### Files CHANGED
+
+- `app/Services/Subscription/FeatureGateService.php` — rewrote resolution as described; cache structure changed from single `planCache` to `resolutionCache` + `paidPlanCache` + `featureCache`. `flush()` updated.
+- `app/Models/User.php` — `activePlan()` docblock clarified to reflect grace-window inclusion (no behavior change; the gate service is the single source of truth).
+- `routes/api.php` — `GET /api/v1/subscriptions/current` wired inside the `auth:sanctum` group.
+
+### Test suite
+
+386 → 406 tests / 925 → 985 assertions, all green. Phase 11 net so far: +79 tests, +179 assertions.
+
+### What's still ahead in Phase 11
+
+- **11.5 — Direct CinetPay subscription charge flow:** rebuild a slim `App\Services\Payment\PaymentService`, fresh `payment_transactions` migration with subscription-shaped columns, `POST /subscriptions/{plan_uuid}/subscribe` → CinetPay redirect, webhook that writes `user_subscriptions` idempotently on `cinetpay_ref`, `subscriptions:check-expiring` reminder command.
+- **11.6 — End-to-end verification tests:** full signup → grant → expiry → grace → lock cycle with `Carbon::setTestNow`; CinetPay sandbox via mocked HTTP; admin grant flow via CLI.
+
+---
+
 ## [2026-05-16] Phase 11.3 wrap — context.md + memory sync
 
 **Scope:** No code changes. Documentation/memory sync to close out the Phase 11.3 work cleanly so next session can pick up Phase 11.4 (soft paywall signals) without re-deriving state.

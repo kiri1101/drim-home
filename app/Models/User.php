@@ -212,9 +212,12 @@ class User extends Authenticatable
     }
 
     /**
-     * Highest-tier active plan for the given audience, or null when the user
-     * has no active subscription or grant in that audience. Resolution lives
-     * in FeatureGateService so per-request caching applies.
+     * Highest-tier plan currently granting access in the given audience.
+     * Includes the soft-paywall grace window after a subscription or grant
+     * expires; the caller distinguishes grace via FeatureGateService
+     * ::isInGracePeriod(). Returns null only when the user has never had a
+     * plan in this audience (or every prior record has aged out of grace).
+     * Resolution lives in FeatureGateService so per-request caching applies.
      */
     public function activePlan(PlanAudience $audience): ?Plan
     {
