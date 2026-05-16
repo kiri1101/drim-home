@@ -42,25 +42,30 @@ class GrantService
     }
 
     /**
-     * Issue a grant for an action_earned campaign keyed on the given trigger.
-     * Idempotent: re-firing the same trigger does not stack grants.
+     * Issue grants for every action_earned campaign matching the given trigger
+     * (one per audience). Idempotent per (user, campaign) so re-firing the
+     * same trigger does not stack grants.
+     *
+     * @return array<int, UserGrant>
      */
-    public function issueForAction(User $user, string $trigger): ?UserGrant
+    public function issueForAction(User $user, string $trigger): array
     {
-        $campaign = PromotionalCampaign::query()
+        $campaigns = PromotionalCampaign::query()
             ->where('type', CampaignType::ACTION_EARNED->value)
             ->where('is_active', true)
             ->get()
-            ->first(function (PromotionalCampaign $candidate) use ($trigger): bool {
+            ->filter(function (PromotionalCampaign $candidate) use ($trigger): bool {
                 return ($candidate->config['trigger'] ?? null) === $trigger
                     && $candidate->isLive();
             });
 
-        if ($campaign === null) {
-            return null;
+        $grants = [];
+
+        foreach ($campaigns as $campaign) {
+            $grants[] = $this->issueForCampaign($user, $campaign);
         }
 
-        return $this->issueForCampaign($user, $campaign);
+        return $grants;
     }
 
     /**

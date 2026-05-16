@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Review;
 
 use App\Enums\VisitStatus;
+use App\Events\Grants\ReviewSubmitted;
 use App\Models\Review;
 use App\Models\User;
 use App\Models\Visit;
@@ -59,6 +60,9 @@ class ReviewService
         ]);
 
         $this->trustScoreService->recompute($visit->agent_id);
+
+        $reviewCount = Review::query()->where('reviewer_id', $renter->id)->count();
+        ReviewSubmitted::dispatch($renter, $reviewCount);
 
         return $review->load(['visit', 'reviewer', 'agent']);
     }

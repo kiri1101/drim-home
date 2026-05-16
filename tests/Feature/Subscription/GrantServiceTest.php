@@ -73,20 +73,21 @@ it('activates launch-promo with grant_until_campaign_end aligning to ends_at', f
     expect($grant->expires_at->isSameDay(now()->addDays(60)))->toBeTrue();
 });
 
-it('issueForAction grants on a known trigger and is idempotent', function () {
+it('issueForAction grants one per matching audience campaign and is idempotent', function () {
     $user = User::factory()->create();
 
     $first = grantService()->issueForAction($user, 'identity_verified');
     $second = grantService()->issueForAction($user, 'identity_verified');
 
-    expect($first)->not->toBeNull();
-    expect($second->id)->toBe($first->id);
+    expect($first)->toHaveCount(2);
+    expect(collect($second)->pluck('id')->sort()->values()->all())
+        ->toBe(collect($first)->pluck('id')->sort()->values()->all());
 });
 
-it('issueForAction returns null when no matching campaign exists', function () {
+it('issueForAction returns an empty array when no matching campaign exists', function () {
     $user = User::factory()->create();
 
-    expect(grantService()->issueForAction($user, 'never_seen_trigger'))->toBeNull();
+    expect(grantService()->issueForAction($user, 'never_seen_trigger'))->toBe([]);
 });
 
 it('issues a referral pair (inviter + invitee)', function () {

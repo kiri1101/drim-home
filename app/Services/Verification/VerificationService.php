@@ -6,6 +6,7 @@ namespace App\Services\Verification;
 
 use App\Enums\VerificationAction;
 use App\Enums\VerificationStatus;
+use App\Events\Grants\IdentityVerified;
 use App\Models\IdentityVerification;
 use App\Models\User;
 use App\Models\VerificationAuditLog;
@@ -94,6 +95,8 @@ class VerificationService
         ]);
 
         $this->logAudit($verification, VerificationAction::APPROVED, $admin, ipAddress: $ipAddress);
+
+        IdentityVerified::dispatch($verification->user);
 
         return $verification->refresh();
     }

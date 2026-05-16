@@ -4,6 +4,46 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11 commit #5 — Domain events + action-earned grant listeners
+
+**Scope:** The action-earned mechanism. Three new domain events (`IdentityVerified`, `ProfileCompleted`, `ReviewSubmitted`) plus three matching listeners that call `GrantService::issueForAction`. Existing dispatch sites: `VerificationService::approve()` fires `IdentityVerified`; `ReviewService::submit()` fires `ReviewSubmitted` with the new review count attached. `ProfileCompleted` is defined and listened-for now so future profile-update flows can dispatch it without revisiting this commit.
+
+### API change to `GrantService::issueForAction`
+
+`issueForAction` previously returned `?UserGrant` — picking just the first matching campaign. Each action-earned trigger maps to TWO campaigns (one per audience), so the single-campaign signature was silently dropping the second grant. New signature: `issueForAction(User, string): array<UserGrant>` — issues across every live campaign whose `config.trigger` matches. Still idempotent at the per-campaign level via `issueForCampaign`. The grant-service test was updated to assert two grants per trigger fire.
+
+### ReviewSubmitted gating
+
+The listener requires `reviewerReviewCount === 5` (exact match, not `>= 5`). Reason: the "crossing the threshold" semantic — re-firing on review 6, 7, … shouldn't try to grant again. Combined with `issueForCampaign` idempotency, even if the listener double-fires on the 5th submission, only one grant lands. If a review later moves the count back below 5 (deletion) and the user re-submits to land on 5 again, the existing grant remains in place; no second grant is issued because the (user, campaign) pair already has a row.
+
+### Events not yet dispatched
+
+`ProfileCompleted` has no natural dispatch site yet — there is no profile-update flow in the codebase. The event/listener exist so the next code path that mutates a profile (likely a Phase 12 admin or settings-page feature) can dispatch it without revisiting Phase 11. The seeder includes no `profile_completed` campaign by default, so even if the event fires today, the listener finds no matching campaign and issues nothing.
+
+### Files NEW
+
+- `app/Events/Grants/IdentityVerified.php`
+- `app/Events/Grants/ProfileCompleted.php`
+- `app/Events/Grants/ReviewSubmitted.php`
+- `app/Listeners/Grants/IssueGrantOnIdentityVerified.php`
+- `app/Listeners/Grants/IssueGrantOnProfileCompleted.php`
+- `app/Listeners/Grants/IssueGrantOnReviewSubmitted.php`
+- `tests/Feature/Subscription/ActionEarnedListenersTest.php` — 6 tests / 8 assertions: auto-discovery wiring on all three event→listener pairs, dual-audience IdentityVerified grant emission, idempotency on re-fire, `<5` gates `reviews_count_5` correctly, `=5` triggers the grant, and `VerificationService::approve` dispatches the event.
+
+### Files MODIFIED
+
+- `app/Services/Subscription/GrantService.php` — `issueForAction` signature change (single grant → array of grants).
+- `app/Services/Verification/VerificationService.php` — imports + dispatches `IdentityVerified` after approval.
+- `app/Services/Review/ReviewService.php` — imports + dispatches `ReviewSubmitted` with the running review count after submission.
+- `app/Listeners/Grants/IssueGrantOnReviewSubmitted.php` — exact-`5` gate rather than `>=5`.
+- `tests/Feature/Subscription/GrantServiceTest.php` — two tests updated to match the array return.
+
+### Test suite
+
+366 → 372 tests / 889 → 897 assertions, all green.
+
+---
+
 ## [2026-05-16] Phase 11 commit #4 — GrantService + signup grants wired into registration
 
 **Scope:** Service layer for the grant system, plus the launch-revenue knobs (8 campaigns across two audiences) seeded as the canonical reference data. Every user signing up via password or social OAuth now receives an automatic 30-day Premium signup-trial in BOTH audiences. Launch-promo, identity-verified bonus, and referral campaigns are seeded but only some are active at rest (see seeder doc-block).
