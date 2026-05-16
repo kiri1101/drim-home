@@ -7,6 +7,7 @@ namespace App\Services\Auth;
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
+use App\Models\Profile;
 use App\Models\User;
 use App\Services\Country\CountryInferenceService;
 use App\Services\Subscription\GrantService;
@@ -32,7 +33,7 @@ class AuthService
      * resolved from the request IP (the lowest-confidence signal). Explicit
      * and phone-derived answers don't trigger the confirmation UX.
      *
-     * @param  array{first_name: string, last_name: string, email: string, password: string, phone?: string|null, phone_code?: string|null, role?: string|null, country_iso_code?: string|null, device_name?: string|null}  $data
+     * @param  array{first_name: string, last_name: string, email: string, password: string, phone?: string|null, phone_code?: string|null, role?: string|null, country_iso_code?: string|null, device_name?: string|null, referral_code?: string|null}  $data
      * @return array{user: User, token: string, requires_country_confirmation: bool}
      */
     public function register(array $data, ?string $userAgent = null, ?string $ip = null): array
@@ -65,6 +66,14 @@ class AuthService
             ]);
 
             $this->grantService->applySignupGrants($user);
+
+            if (! empty($data['referral_code'])) {
+                $inviterProfile = Profile::query()->where('referral_code', $data['referral_code'])->first();
+
+                if ($inviterProfile !== null && $inviterProfile->user_id !== $user->id) {
+                    $this->grantService->issueReferralPair($inviterProfile->user, $user);
+                }
+            }
 
             $user->load(['roles', 'profile.country']);
             $token = $this->issueToken($user, $data['device_name'] ?? null, $userAgent);

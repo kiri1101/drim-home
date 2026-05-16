@@ -45,6 +45,9 @@ class RegisterRequest extends FormRequest
                 Rule::exists('countries', 'iso_code')->where('is_active', true),
             ],
             'device_name' => ['nullable', 'string', 'max:255'],
+            // Optional referral code from a friend. When valid and present, both
+            // the inviter and the new user receive a referral grant.
+            'referral_code' => ['nullable', 'string', 'size:8', 'exists:profiles,referral_code'],
         ];
     }
 }

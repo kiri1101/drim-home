@@ -14,6 +14,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id
@@ -33,6 +34,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $bio
  * @property string|null $avatar_url
  * @property string $tz
+ * @property string $referral_code
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
@@ -60,6 +62,29 @@ class Profile extends Model
     /** @use HasFactory<ProfileFactory> */
     use HasFactory, HasUuid, SoftDeletes;
 
+    protected static function booted(): void
+    {
+        static::creating(function (Profile $profile): void {
+            if ($profile->referral_code === null || $profile->referral_code === '') {
+                $profile->referral_code = self::generateReferralCode();
+            }
+        });
+    }
+
+    /**
+     * Generate a unique 8-character upper-case referral code. The 36^8 keyspace
+     * (~2.8 trillion) makes collisions vanishingly rare; the database-side
+     * unique index turns any clash into a retry.
+     */
+    public static function generateReferralCode(): string
+    {
+        do {
+            $code = strtoupper(Str::random(8));
+        } while (self::query()->where('referral_code', $code)->exists());
+
+        return $code;
+    }
+
     /**
      * Get the attributes that should be cast.
      *
@@ -77,5 +102,10 @@ class Profile extends Model
     public function country(): BelongsTo
     {
         return $this->belongsTo(Country::class);
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 }

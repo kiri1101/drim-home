@@ -4,6 +4,48 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11 commit #6 — Referral codes on profiles + accept at registration
+
+**Scope:** Wires the referral mechanism end-to-end. Every profile auto-generates an 8-char alphanumeric `referral_code` on creation; the registration endpoint accepts an optional `referral_code` and (when valid) fires `GrantService::issueReferralPair` so both inviter and new user receive a referral grant.
+
+### Code length & uniqueness
+
+8 chars from `Str::random()` (upper-cased) gives a `36^8 ≈ 2.8 trillion` keyspace. The migration adds a `UNIQUE` index, and `Profile::generateReferralCode()` retries in a `do/while` until a free code lands. At launch volumes (10s of thousands of users) the expected number of retries is essentially zero. The migration backfills existing rows before flipping the column to `NOT NULL` so the constraint applies uniformly.
+
+### Why 8 alphanumeric chars rather than a UUID
+
+UUIDs are 36 chars with dashes — bulky for share-links and copy/paste. 8 upper-case chars feel like a coupon, which matches the mental model. Trade-off: if the platform grows past ~100M users the entropy gets uncomfortable; revisit the code length then, not now.
+
+### Registration validation
+
+`RegisterRequest` adds `referral_code => ['nullable', 'string', 'size:8', 'exists:profiles,referral_code']`. Unknown codes 422 the request rather than silently dropping the grant — quiet failures hide misconfiguration during the launch period when ops need to verify the loop works.
+
+### AuthService wiring
+
+Inside the existing registration transaction, after `applySignupGrants($user)` runs, the service:
+1. Looks up the inviter via `Profile::where('referral_code', ...)`.
+2. Guards against the `inviter_id === new_user_id` case (impossible via the validated endpoint but defended in depth).
+3. Calls `$grantService->issueReferralPair($inviter, $newUser)`.
+
+The transaction wrapping the whole flow means a referral-pair issuance failure rolls back the entire registration, so partial states are not possible.
+
+### Files NEW
+
+- `database/migrations/2026_05_16_172401_add_referral_code_to_profiles.php` — nullable column + backfill + NOT NULL flip via raw `ALTER TABLE` to avoid pulling in doctrine/dbal.
+- `tests/Feature/Subscription/ReferralSignupTest.php` — 7 tests / 16 assertions: auto-generation length, uniqueness across users, end-to-end pair issuance via `/register`, unknown-code 422, registration without code still gets signup-trial grants, validation rejects fake codes, direct service-call self-referral guard.
+
+### Files MODIFIED
+
+- `app/Models/Profile.php` — adds `referral_code` to PHPDoc + `Str` import, `booted()` hook to generate the code on creation, `generateReferralCode()` static helper, `user()` BelongsTo relation.
+- `app/Http/Requests/Auth/RegisterRequest.php` — adds the `referral_code` validation rule.
+- `app/Services/Auth/AuthService.php` — accepts `referral_code` in the data array, looks up the inviter profile, fires `issueReferralPair` when applicable.
+
+### Test suite
+
+372 → 379 tests / 897 → 913 assertions, all green.
+
+---
+
 ## [2026-05-16] Phase 11 commit #5 — Domain events + action-earned grant listeners
 
 **Scope:** The action-earned mechanism. Three new domain events (`IdentityVerified`, `ProfileCompleted`, `ReviewSubmitted`) plus three matching listeners that call `GrantService::issueForAction`. Existing dispatch sites: `VerificationService::approve()` fires `IdentityVerified`; `ReviewService::submit()` fires `ReviewSubmitted` with the new review count attached. `ProfileCompleted` is defined and listened-for now so future profile-update flows can dispatch it without revisiting this commit.
