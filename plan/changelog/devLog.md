@@ -4,6 +4,45 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11 commit #2 — FeatureGateService + User::activePlan resolver
+
+**Scope:** The resolution layer over the schema landed in commit #1. `FeatureGateService` picks the highest-tier active plan for a user/audience pair, looks up feature pivot values, and answers two questions every call site needs: "can this user do X?" (`can()`) and "what's their numeric quota for X?" (`limit()`). Grants are not yet folded in — Phase 11.3 adds `user_grants` and updates `resolveBestPaidPlan` into a unified union. The contract is finalized here so 11.3 is purely additive.
+
+### What landed
+
+- `App\Services\Subscription\FeatureGateService` — registered as a container singleton (in `AppServiceProvider::register`). Two internal arrays memoize `effectivePlan()` and feature lookups per `(user, audience)` and `(plan, feature_slug)` keys, so repeated calls within a request only hit the database once. `flush()` is exposed for tests and future cache-busting flows.
+- `App\Services\Subscription\FeatureGate` — thin fluent wrapper so call sites read `app(FeatureGateService::class)->for($user)->can('heatmaps')`. `defaultAudience()` picks the user's stronger-tier audience automatically when the caller doesn't specify one.
+- `App\Models\User::activePlan(PlanAudience): ?Plan` — delegates to the singleton so model code can ask the simple question without injecting the service.
+
+### Resolution rule
+
+`resolveBestPaidPlan()` is a single join (`plans` × `user_subscriptions`) filtered by `user_subscriptions.status='active'`, `ends_at > now()`, `plans.audience = ?`, and ordered by `plans.tier_rank DESC LIMIT 1`. Soft-deleted plans and subscriptions are excluded. The `tier_rank` ordering is the load-bearing decision from this session — picking by `price DESC` would have been ambiguous on zero-priced grants (Phase 11.3) and brittle if pricing ever changed.
+
+### Feature-value coercion
+
+`plan_feature.value` is JSONB, so `featureValue()` runs `json_decode` once per `(plan, feature_slug)` pair, then memoizes. `can()` returns the bool verbatim for bool features and "any declared value is truthy" for non-bool features. `limit()` returns the int when stored as int, casts numeric strings to int, and returns 0 when no plan is active. Sentinel `-1` flows through `limit()` unchanged so callers (e.g. listing creation) can branch on "less than zero ⇒ unlimited."
+
+### Why a singleton
+
+The container singleton + internal cache combination is the simplest way to make memoization survive across resolver calls without inventing a request-scoped repository or polluting `User` with denormalized cache attributes. Tests that mutate subscriptions mid-test still see fresh results because `RefreshDatabase` resets the application between tests and each test resolves a fresh singleton from the container.
+
+### Files NEW
+
+- `app/Services/Subscription/FeatureGateService.php`
+- `app/Services/Subscription/FeatureGate.php`
+- `tests/Feature/Subscription/FeatureGateServiceTest.php` — 16 tests / 19 assertions: null-plan baseline, single-plan resolution, audience scoping, tier ordering across multiple subscriptions, expired/cancelled exclusion, `can()` on bool features (positive, missing-feature, no-plan), `limit()` on the listings counter (free=5, premium=-1, no-plan=0), in-request memoization (mutated DB still returns cached plan), `for()` fluent wrapper, `User::activePlan` delegation, and `flush()` semantics.
+
+### Files MODIFIED
+
+- `app/Models/User.php` — imports `PlanAudience` + `FeatureGateService`, adds `activePlan(audience): ?Plan`.
+- `app/Providers/AppServiceProvider.php` — binds `FeatureGateService::class` as a singleton.
+
+### Test suite
+
+332 → 348 tests / 837 → 856 assertions, all green.
+
+---
+
 ## [2026-05-16] Phase 11 commit #1 — Subscription core schema (plans, features, plan_feature, user_subscriptions)
 
 **Scope:** Foundation layer for Phase 11. Adds plans/features/pivot/user-subscriptions tables, the four supporting PHP enums, models with relations, factories, two seeders, a 5-test schema sanity check, and auto-seed wiring in `tests/Pest.php` so subsequent Phase-11 tests can rely on the canonical six plans + sixteen features being present.

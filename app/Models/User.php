@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\PlanAudience;
 use App\Enums\SocialProvider;
 use App\Enums\VerificationStatus;
 use App\Models\Concerns\HasUuid;
+use App\Services\Subscription\FeatureGateService;
 use Database\Factories\UserFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
@@ -199,6 +201,16 @@ class User extends Authenticatable
     public function subscriptions(): HasMany
     {
         return $this->hasMany(UserSubscription::class);
+    }
+
+    /**
+     * Highest-tier active plan for the given audience, or null when the user
+     * has no active subscription or grant in that audience. Resolution lives
+     * in FeatureGateService so per-request caching applies.
+     */
+    public function activePlan(PlanAudience $audience): ?Plan
+    {
+        return app(FeatureGateService::class)->effectivePlan($this, $audience);
     }
 
     /**
