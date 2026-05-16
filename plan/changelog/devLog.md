@@ -4,6 +4,81 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-17] Phase 11.5 — CinetPay direct subscription charge flow
+
+**Scope:** Wires the launch revenue floor. Users can now pay for a plan: `POST /api/v1/subscriptions/{plan_uuid}/subscribe` returns a CinetPay redirect URL; the gateway calls back to `POST /api/v1/payments/webhook` with a signed payload; the slim `PaymentService` reconciles the charge and `SubscriptionService` activates the `user_subscriptions` row idempotently on `cinetpay_ref`. A daily scheduled command dispatches `SubscriptionExpiring` events 3 days before expiry — Phase 10 will turn those into user notifications.
+
+### Schema
+
+Greenfield `payment_transactions` table (the pre-pivot one was dropped in Phase 14):
+
+- `user_id`, `currency_id`, `plan_id` (FK, nullable so future purposes can leave it null)
+- `gateway` (default `cinetpay`), `gateway_transaction_id` (unique — idempotency anchor)
+- `purpose` (string-backed enum, currently `subscription_charge` only)
+- `amount` (decimal:2), `payment_method` (nullable, mapped to enum), `status` (enum), `gateway_response` (jsonb)
+- Indexes on `status` and `(user_id, created_at)`
+
+No `wallet_id`, no `visit_id`, no `idempotency_key`, no `idempotency_key`-shaped composite uniques. The lone uniqueness guarantee that matters is `gateway_transaction_id`, and the resulting `user_subscriptions.cinetpay_ref` is also unique-indexed — together they make webhook replays a no-op end-to-end.
+
+### Service shape
+
+- **`App\Services\Payment\PaymentService`** rebuilt slim. Public API: `initializeSubscriptionCharge(User, Plan, ['return_url'?])` returns `{payment_url, payment_transaction_id}`; `handleWebhook(payload)`; `verifyTransaction(id)`. No top-up, no wallet, no booking settlement. CinetPay gateway-specific code remains a private `dispatchCinetPayCharge` branch behind a `match($gateway->code)` so additional gateways slot in without touching callers.
+- **`App\Services\Subscription\SubscriptionService::activateFromPayment(PaymentTransaction)`** is the only activation path. Guards: payment must be `COMPLETED`, `purpose=SUBSCRIPTION_CHARGE`, and have a non-null `plan_id`. Idempotency: `user_subscriptions::query()->where('cinetpay_ref', $tx)->first()` short-circuits when a row already exists. Flushes the FeatureGateService cache on creation so the same request that processed the webhook sees the new sub on subsequent `effectivePlan` calls.
+- **Webhook idempotency** has two layers:
+  1. The handler's outer fast-path early-returns when the row is already `COMPLETED`.
+  2. Inside a `DB::transaction(attempts: 3)`, the row is `lockForUpdate`-reloaded and the check is re-applied — protects against concurrent webhooks during retries.
+- **Amount mismatch** between our recorded amount and the gateway's reported amount is treated as a fraud signal: payment marked `FAILED`, no subscription created, `Log::critical` written.
+
+### Endpoints
+
+- **`POST /api/v1/subscriptions/{plan:uuid}/subscribe`** — auth-required, route-model-binds the Plan by `uuid` column. Rejects free plans (`PLAN_NOT_PURCHASABLE`) and inactive plans (`PLAN_NOT_AVAILABLE`) before touching the gateway. Accepts optional `return_url`; foreign hosts fall back to `config('app.frontend_url').'/subscriptions'` (open-redirect defense).
+- **`POST /api/v1/payments/webhook`** — public, named `api.v1.payments.webhook`. HMAC-SHA256 signature in `X-CinetPay-Signature` verified against `services.cinetpay.secret_key` BEFORE the body is parsed. Invalid signatures get a flat `403` with no detail; unknown transaction IDs get a `200 OK` (so CinetPay stops retrying) and a server-side `Log::warning`.
+
+### Scheduled command
+
+`subscriptions:check-expiring` runs daily at 09:00 UTC. Selects `user_subscriptions` with `status=ACTIVE` and `ends_at BETWEEN now AND now+--days` (default 3), dispatches `App\Events\Subscriptions\SubscriptionExpiring` per row. No listener wired yet — Phase 10 (Notifications) will subscribe a mail/in-app dispatcher. Putting the boundary on an event (not a direct Log/Notification call) means the command code never changes when notification channels evolve.
+
+### Error surfaces
+
+Three new exception classes under `App\Exceptions\Payment`:
+
+- `MissingProfileCountryException` → `422 PROFILE_COUNTRY_REQUIRED`. Country drives gateway resolution; without it we cannot route the charge.
+- `PaymentInitializationException` → `502 PAYMENT_INITIALIZATION_FAILED`. Generic message to the user; the upstream payload is preserved in `payment_transactions.gateway_response` for debugging.
+- Existing `NoGatewayConfiguredException` from Phase 5.5 stays as-is; subscriptions inherit its behavior.
+
+### Files NEW
+
+- `app/Enums/PaymentStatus.php`, `app/Enums/PaymentMethod.php` — recreated from the historical shape.
+- `app/Enums/PaymentPurpose.php` — new; `SUBSCRIPTION_CHARGE` only.
+- `database/migrations/2026_05_16_225206_create_payment_transactions_table.php`
+- `app/Models/PaymentTransaction.php`, `database/factories/PaymentTransactionFactory.php`
+- `app/Services/Payment/PaymentService.php` (slim rebuild)
+- `app/Services/Subscription/SubscriptionService.php`
+- `app/Http/Controllers/Api/V1/Payment/PaymentWebhookController.php`
+- `app/Http/Requests/Subscription/SubscribeRequest.php`
+- `app/Exceptions/Payment/MissingProfileCountryException.php`, `app/Exceptions/Payment/PaymentInitializationException.php`
+- `app/Console/Commands/CheckExpiringSubscriptions.php`
+- `app/Events/Subscriptions/SubscriptionExpiring.php`
+- `tests/Feature/Subscription/SubscribeEndpointTest.php` (7 tests)
+- `tests/Feature/Subscription/SubscriptionWebhookTest.php` (7 tests)
+- `tests/Feature/Subscription/CheckExpiringSubscriptionsTest.php` (7 tests)
+
+### Files CHANGED
+
+- `app/Http/Controllers/Api/V1/Subscription/SubscriptionController.php` — `subscribe()` action added alongside `current()`.
+- `routes/api.php` — webhook route (public) + subscribe route (inside auth:sanctum).
+- `routes/console.php` — daily 09:00 UTC schedule for `subscriptions:check-expiring`.
+
+### Test suite
+
+406 → 427 tests / 985 → 1043 assertions, all green. Phase 11 net so far: +100 tests, +237 assertions across 9 new test files in `tests/Feature/Subscription/`.
+
+### What's still ahead in Phase 11
+
+- **11.6 — End-to-end verification tests** covering the full lifecycle: signup → signup-trial grant → grant expires → grace → grace expires → user pays → webhook → subscription active → renewal reminder fires.
+
+---
+
 ## [2026-05-16] Phase 11.4 — Soft paywall signals + `GET /subscriptions/current`
 
 **Scope:** Closes out the backend half of the launch-growth paywall. After a subscription or grant expires, `FeatureGateService` now keeps the previous plan effective for a configurable grace window (default 7 days); during grace `can()`/`limit()` still pass but the new `SubscriptionResource` flips `is_in_grace_period=true` so the frontend renders the upgrade banner.

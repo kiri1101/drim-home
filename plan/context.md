@@ -1877,3 +1877,58 @@ Phase 11.4 shipped in one focused commit. The backend half of the soft paywall i
 
 - 11.5 — Direct CinetPay subscription charge flow.
 - 11.6 — End-to-end verification tests (signup → grant → expiry → grace → lock with `Carbon::setTestNow`, CinetPay sandbox mock, admin grant flow via CLI).
+
+---
+
+## [2026-05-17] Phase 11.5 — CinetPay direct subscription charge flow
+
+Phase 11.5 shipped in a single coherent commit. The platform now has a working revenue path end-to-end: subscribe endpoint → CinetPay → webhook → activated paid subscription → renewal reminder. The grant layer (11.3) and the soft paywall (11.4) flow into this naturally — a user whose launch grant expires can pay to keep their plan without anything new in the resolver.
+
+### Load-bearing design decisions
+
+- **Greenfield `payment_transactions`, not a restore.** The pre-pivot table was dropped in Phase 14; rebuilding it from scratch was cheaper than chasing every reference. New shape drops `wallet_id`, `visit_id`, and the old per-user `idempotency_key` composite — `gateway_transaction_id` is unique, and that's all we need.
+- **`plan_id` lives on `payment_transactions`.** Nullable so future purposes (`featured_listing`, `report_purchase`) can leave it null without a schema change. Today it's required for `purpose=subscription_charge` and the SubscriptionService rejects payments missing it.
+- **Idempotency anchor is `gateway_transaction_id` (and the derived `user_subscriptions.cinetpay_ref`).** Both unique-indexed. The webhook handler's fast-path early-return on `status === COMPLETED` plus the `lockForUpdate`-reload inside the transaction means concurrent webhooks for the same tx end up as one create at most.
+- **Amount-mismatch is a fraud signal, not a retry.** If the gateway reports a different amount than we recorded, the payment flips to `FAILED` with a `Log::critical` and the subscription is never activated. Trying to "reconcile" would mask the fact that something's wrong.
+- **PaymentService is dependency-injected into SubscriptionController, SubscriptionService into PaymentService.** No circular dependency — the dispatch path is unidirectional: controller → PaymentService → (on webhook) SubscriptionService. Activation flushes the FeatureGateService cache so the same request that processed the webhook sees the new subscription.
+- **Signature verification happens BEFORE body parsing.** `verifySignature($request)` runs on raw `$request->getContent()`; if it fails we 403 with no detail. Empty `CINETPAY_SECRET_KEY` is treated as "fail closed" (also 403, but with a server-side error log) so a misconfigured production environment can't accept arbitrary webhooks.
+- **Open-redirect defense on `return_url`.** Caller-supplied `return_url` is dropped (silently — not 422'd) when its host doesn't match `FRONTEND_URL`. The fallback is `FRONTEND_URL + /subscriptions`. Dropping silently rather than failing means an attacker can't differentiate "valid auth + malicious URL" from "valid auth + normal URL" via error response shape.
+- **`SubscriptionExpiring` is a domain event, not a notification call.** The command dispatches the event; no listener yet. Phase 10 (Notifications) registers the listener. Keeps the command testable today and stops it from needing to change shape when notification channels evolve.
+- **Daily 09:00 UTC schedule.** Chosen so users in the CEMAC region (UTC+1) get the reminder in their morning. `withoutOverlapping` covers long-running runs (won't matter at launch volumes but easy to add upfront).
+- **Profile-country guard is defensive.** `profiles.country_id` is NOT NULL at the schema level since Phase 5.5, so this state is impossible via the registration flow. We still throw `MissingProfileCountryException` because (a) profiles can be soft-deleted, (b) we don't want a stack trace if the impossible happens.
+
+### Files touched
+
+**NEW**
+- Enums: `PaymentStatus`, `PaymentMethod`, `PaymentPurpose`.
+- Schema: `database/migrations/2026_05_16_225206_create_payment_transactions_table.php`.
+- Model + factory: `PaymentTransaction`, `PaymentTransactionFactory`.
+- Services: `App\Services\Payment\PaymentService` (slim rebuild), `App\Services\Subscription\SubscriptionService`.
+- Controller: `App\Http\Controllers\Api\V1\Payment\PaymentWebhookController`.
+- Form request: `App\Http\Requests\Subscription\SubscribeRequest`.
+- Exceptions: `App\Exceptions\Payment\MissingProfileCountryException`, `App\Exceptions\Payment\PaymentInitializationException`.
+- Command: `App\Console\Commands\CheckExpiringSubscriptions` (signature `subscriptions:check-expiring`).
+- Event: `App\Events\Subscriptions\SubscriptionExpiring`.
+- Tests: `SubscribeEndpointTest.php` (7), `SubscriptionWebhookTest.php` (7), `CheckExpiringSubscriptionsTest.php` (7).
+
+**CHANGED**
+- `SubscriptionController` — `subscribe()` action.
+- `routes/api.php` — webhook (public, named `api.v1.payments.webhook`) + subscribe route inside `auth:sanctum`.
+- `routes/console.php` — daily 09:00 schedule.
+
+### Test suite delta
+
+- Pre-Phase-11.5: 406 tests / 985 assertions.
+- Post-Phase-11.5: 427 tests / 1043 assertions.
+- **Net: +21 tests, +58 assertions.** Phase 11 cumulative: +100 tests, +237 assertions.
+
+### Pre-11.6 reminders (for next session)
+
+- 11.6 covers end-to-end verification tests, not new production code. The infra to time-travel through a full lifecycle is already in place: `Carbon::setTestNow`, `Http::fake`, the seeded plans+campaigns, factories for every model in the chain.
+- Critical scenarios to verify:
+  1. Signup → signup-trial grant → grant expires → grace window → grace expires → effective_plan goes null + can() returns false.
+  2. During grace, user subscribes → webhook arrives → user_subscriptions activates → effective_plan flips to paid → is_in_grace_period flips to false.
+  3. Subscription enters its last 3 days → `subscriptions:check-expiring` fires `SubscriptionExpiring` for it → command output reflects the count.
+  4. Webhook replays for the same `cinetpay_ref` produce no duplicate subscriptions and don't reset `started_at`/`ends_at`.
+  5. Referral signup gives both inviter and invitee referral grants (already covered in `ReferralSignupTest` but worth tying into the end-to-end picture).
+- No new env vars expected for 11.6. The CinetPay sandbox flow should be exercised via `Http::fake` matching `Http::is('*api-checkout.cinetpay.com*')` patterns rather than via real HTTP.

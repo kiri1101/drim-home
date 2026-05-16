@@ -4,6 +4,58 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-17] Phase 11.5 — CinetPay direct subscription charge flow
+
+### TL;DR
+
+Users can now pay for a plan. `POST /api/v1/subscriptions/{plan_uuid}/subscribe` initializes a CinetPay charge and returns a redirect URL. CinetPay calls back to `POST /api/v1/payments/webhook` with a signed payload; we verify, reconcile, and activate `user_subscriptions` idempotently on `cinetpay_ref`. A daily 09:00 UTC scheduled command dispatches a `SubscriptionExpiring` event 3 days before expiry (Phase 10 will turn that into a notification).
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+One new table: `payment_transactions` — greenfield, subscription-shaped. The old table was dropped in Phase 14; this is not a re-add of the old schema (no `wallet_id`, no `visit_id`, no `idempotency_key`).
+
+### Required env vars (existing, but worth re-confirming on deploy)
+
+- `CINETPAY_API_KEY`
+- `CINETPAY_SITE_ID`
+- `CINETPAY_SECRET_KEY` — **required for webhook signature verification**. The endpoint logs an error and returns 403 when this is empty or the signature doesn't match.
+- `CINETPAY_BASE_URL` — defaults to `https://api-checkout.cinetpay.com/v2`. Override to the sandbox URL on test/staging.
+- `FRONTEND_URL` — used as the default return URL after the charge completes. Caller-supplied `return_url` must share the same host or it is dropped (open-redirect defense).
+
+### New endpoints
+
+- **`POST /api/v1/subscriptions/{plan_uuid}/subscribe`** — auth:sanctum.
+  - Body: `{ "return_url"?: "https://app.example.test/subscriptions/success" }` — optional; foreign hosts are silently replaced with `FRONTEND_URL + /subscriptions`.
+  - `202 Accepted` on success: `{ "data": { "payment_url": "...", "payment_transaction_id": "uuid" } }` — frontend redirects the user to `payment_url`.
+  - `422 PLAN_NOT_AVAILABLE` — plan exists but is_active=false.
+  - `422 PLAN_NOT_PURCHASABLE` — plan price <= 0 (free plans).
+  - `422 PROFILE_COUNTRY_REQUIRED` — user has no profile or no country_id. Frontend should send the user back through onboarding.
+  - `422 NO_GATEWAY_CONFIGURED` — `(country, currency)` tuple has no active gateway. Operational alert worthy.
+  - `502 PAYMENT_INITIALIZATION_FAILED` — CinetPay rejected the request. The `payment_transactions` row is flipped to `FAILED` and the upstream payload is preserved in `gateway_response` for debugging.
+- **`POST /api/v1/payments/webhook`** — public, named `api.v1.payments.webhook`. CinetPay must be configured to POST notifications here.
+  - Requires `X-CinetPay-Signature` header — HMAC-SHA256 of the raw request body keyed by `CINETPAY_SECRET_KEY`.
+  - `403` on invalid signature, missing signature, or empty secret key configuration.
+  - `200 OK` for everything else, including unknown transaction IDs (so CinetPay's retry policy doesn't spam us).
+  - Idempotent: a webhook for an already-`COMPLETED` payment is a no-op; a successful webhook creates at most one `user_subscriptions` row (unique-constrained on `cinetpay_ref`).
+  - Amount mismatch (recorded amount ≠ gateway-reported amount) is treated as a fraud signal: payment flipped to `FAILED`, no subscription created, `Log::critical` written. Wire a critical-log alert if you have one.
+
+### New scheduled job
+
+`subscriptions:check-expiring` runs daily at 09:00 UTC. Scans `user_subscriptions` with `status=active` and `ends_at` in the next 3 days, dispatches a `SubscriptionExpiring` event per row. The event has no listener yet — Phase 10 will wire delivery — so for now this is a recorded event without an externalized side effect. The schedule line is in `routes/console.php`; cron just needs `php artisan schedule:run` every minute as usual.
+
+### Frontend integration notes
+
+- After `subscribe` returns `payment_url`, do a full-page redirect (not an in-iframe load). CinetPay's checkout page sets cookies and runs interactive flows.
+- Use the configured `FRONTEND_URL` host for `return_url`; passing a foreign host is silently dropped, not 422'd, so debugging mis-configured environments only shows up in the response payload.
+- After the user returns from CinetPay, the subscription may or may not be active yet depending on whether the webhook has landed. Poll `GET /subscriptions/current` for ~5–10 seconds before falling back to a "we'll email you when payment confirms" message.
+- The `payment_transaction_id` returned by `subscribe` is the UUID of our internal row; useful for support cases ("my payment didn't go through, here's the ID").
+
+---
+
 ## [2026-05-16] Phase 11.4 — Soft paywall signals + `/subscriptions/current`
 
 ### TL;DR

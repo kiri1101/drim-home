@@ -14,6 +14,7 @@ use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
+use App\Http\Controllers\Api\V1\Payment\PaymentWebhookController;
 use App\Http\Controllers\Api\V1\Review\ReviewController;
 use App\Http\Controllers\Api\V1\Review\TrustScoreController;
 use App\Http\Controllers\Api\V1\Subscription\SubscriptionController;
@@ -43,6 +44,9 @@ Route::prefix('v1')->group(function () {
         Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect']);
         Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback']);
     });
+
+    // CinetPay payment notification webhook (public — signature verified inside)
+    Route::post('/payments/webhook', [PaymentWebhookController::class, 'handle'])->name('api.v1.payments.webhook');
 
     // Public reference data
     Route::get('/property-types', [PropertyTypeController::class, 'index']);
@@ -134,9 +138,10 @@ Route::prefix('v1')->group(function () {
             Route::get('/{message}/download', [MessageController::class, 'download'])->name('api.v1.messages.download');
         });
 
-        // Subscription state (soft paywall — Phase 11.4)
+        // Subscription state + payment initiation (Phase 11.4 + 11.5)
         Route::prefix('subscriptions')->group(function () {
             Route::get('/current', [SubscriptionController::class, 'current']);
+            Route::post('/{plan:uuid}/subscribe', [SubscriptionController::class, 'subscribe']);
         });
 
         // Identity Verification (user)

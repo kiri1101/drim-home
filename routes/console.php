@@ -9,3 +9,7 @@ Artisan::command('inspire', function () {
 })->purpose('Display an inspiring quote');
 
 Schedule::command('geoip:update')->tuesdays()->at('03:00')->withoutOverlapping();
+
+// Daily 09:00 UTC — fire SubscriptionExpiring events for paid subscriptions
+// ending in the next 3 days. Phase 10 will subscribe a notification listener.
+Schedule::command('subscriptions:check-expiring')->dailyAt('09:00')->withoutOverlapping();
