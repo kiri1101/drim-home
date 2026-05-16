@@ -5,7 +5,9 @@ declare(strict_types=1);
 use Database\Seeders\CountryCurrencyGatewaySeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\CurrencySeeder;
+use Database\Seeders\FeatureSeeder;
 use Database\Seeders\PaymentGatewaySeeder;
+use Database\Seeders\PlanSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -35,5 +37,7 @@ pest()->beforeEach(function () {
         CountrySeeder::class,
         PaymentGatewaySeeder::class,
         CountryCurrencyGatewaySeeder::class,
+        FeatureSeeder::class,
+        PlanSeeder::class,
     ]);
 })->in('Feature');

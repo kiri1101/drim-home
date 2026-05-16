@@ -4,6 +4,59 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11 commit #1 — Subscription core schema (plans, features, plan_feature, user_subscriptions)
+
+**Scope:** Foundation layer for Phase 11. Adds plans/features/pivot/user-subscriptions tables, the four supporting PHP enums, models with relations, factories, two seeders, a 5-test schema sanity check, and auto-seed wiring in `tests/Pest.php` so subsequent Phase-11 tests can rely on the canonical six plans + sixteen features being present.
+
+### Schema (4 new tables)
+
+- `plans` — `audience` (agent/renter), `tier_rank` (0=Free, 1=Pro/Explorer, 2=Premium), `price`, `currency_id`, `billing_period`, `is_active`. Unique `(audience, tier_rank)` and index on `(audience, is_active)`. SoftDeletes.
+- `features` — registry of feature slugs with `value_type` (bool/int/string) describing how `plan_feature.value` should be coerced.
+- `plan_feature` — pivot with `jsonb` `value` column. Stores `true`, `false`, `5`, `-1` (sentinel for "unlimited"), or strings. Decision: JSON over per-type columns keeps the pivot narrow and the future-proofing free (a feature could store `{tier: "detailed"}` later without a migration). Pivot table name passed explicitly (`belongsToMany(..., 'plan_feature')`) because Laravel's alphabetical default would be `feature_plan`.
+- `user_subscriptions` — `user_id`, `plan_id`, `status` (pending/active/expired/cancelled), `started_at`, `ends_at`, `cancelled_at`, `cinetpay_ref` (nullable + unique for webhook idempotency). Indexes on `(user_id, status)` and `ends_at` for the renewal-reminder command in 11.5.
+
+### Enums (4 new)
+
+`PlanAudience`, `BillingPeriod` (with `days()` helper used by subscription creation), `FeatureValueType`, `SubscriptionStatus`. All TitleCase per project convention; stored as strings in DB.
+
+### Seeders
+
+- `FeatureSeeder` — 16 canonical features covering both agent-tier capabilities (listings cap, analytics, lead management, featured placement, search priority, performance reports, response-time badge, zone coverage) and renter-tier intelligence layer (heatmaps, neighborhood scores, exit-review summaries, AI alerts, rent-trend analysis, commute overlays, find-my-neighborhood, priority alerts).
+- `PlanSeeder` — six plans seeded with tentative launch prices from `plan/context.md`: Agent Free (0) / Pro (5,000) / Premium (10,000) and Renter Free (0) / Explorer (2,500) / Premium (6,000). All FCFA (XAF), monthly. Plan→feature mappings synced as JSON-encoded values.
+- Both registered in `DatabaseSeeder` after `CountryCurrencyGatewaySeeder` (PlanSeeder depends on XAF currency existing) and auto-seeded by `tests/Pest.php` so factory-driven tests have plans available without explicit `$this->seed(...)`.
+
+### Why `-1` for unlimited listings
+
+The `max_active_listings` feature uses sentinel `-1` rather than a `string "unlimited"` so `FeatureGateService::limit()` can return `int` directly without parsing magic strings. `FeatureGateService` (next commit) will treat negative as "no cap" and clamp positive values normally.
+
+### Why `user_subscriptions` is the paid-only table
+
+`user_subscriptions` tracks **paid** subscriptions only. Grants live in their own `user_grants` table (next commit) because they have different lifecycle, different audit columns (campaign_id, granted_by, reason), and grants can coexist with subscriptions — `User::activePlan(audience)` picks the highest tier from the union. Keeping them in separate tables keeps each schema narrow and audit trails clean.
+
+### Files NEW
+
+- `app/Enums/PlanAudience.php`, `app/Enums/BillingPeriod.php`, `app/Enums/FeatureValueType.php`, `app/Enums/SubscriptionStatus.php`
+- `app/Models/Plan.php`, `app/Models/Feature.php`, `app/Models/UserSubscription.php`
+- `database/factories/PlanFactory.php` (with `forAgents()` / `forRenters()` states), `FeatureFactory.php`, `UserSubscriptionFactory.php` (with `expired()` / `cancelled()` states)
+- `database/migrations/2026_05_16_163503_create_plans_table.php`
+- `database/migrations/2026_05_16_163508_create_features_table.php`
+- `database/migrations/2026_05_16_163509_create_plan_feature_table.php`
+- `database/migrations/2026_05_16_163509_create_user_subscriptions_table.php`
+- `database/seeders/FeatureSeeder.php`, `database/seeders/PlanSeeder.php`
+- `tests/Feature/Subscription/PlanSchemaTest.php` — 5 tests / 31 assertions: tier ordering, feature pivot values, monthly billing on all plans, unique `(audience, tier_rank)` constraint, canonical feature slugs.
+
+### Files MODIFIED
+
+- `app/Models/User.php` — adds `subscriptions(): HasMany` relation.
+- `database/seeders/DatabaseSeeder.php` — wires `FeatureSeeder` + `PlanSeeder` after `CountryCurrencyGatewaySeeder`.
+- `tests/Pest.php` — adds `FeatureSeeder` + `PlanSeeder` to the auto-seed list so every `RefreshDatabase` feature test has plans available.
+
+### Test suite
+
+327 → 332 tests / 806 → 837 assertions, all green.
+
+---
+
 ## [2026-05-15] Phase 14 wrap — context.md + memory sync
 
 **Scope:** No code changes. Documentation/memory sync to close out the Phase 14 session cleanly so next session can pick up Phase 11 without re-deriving state.

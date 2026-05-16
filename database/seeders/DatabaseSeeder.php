@@ -26,6 +26,8 @@ class DatabaseSeeder extends Seeder
             CountrySeeder::class,
             PaymentGatewaySeeder::class,
             CountryCurrencyGatewaySeeder::class,
+            FeatureSeeder::class,
+            PlanSeeder::class,
         ]);
     }
 }

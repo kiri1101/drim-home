@@ -194,6 +194,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Get the user's subscription history (paid plans only).
+     */
+    public function subscriptions(): HasMany
+    {
+        return $this->hasMany(UserSubscription::class);
+    }
+
+    /**
      * Get the user's latest identity verification.
      */
     public function latestVerification(): HasOne
