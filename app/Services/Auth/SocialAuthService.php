@@ -11,6 +11,7 @@ use App\Enums\UserRole;
 use App\Exceptions\Auth\EmailAlreadyExistsException;
 use App\Models\Country;
 use App\Models\User;
+use App\Services\Subscription\GrantService;
 use Illuminate\Support\Facades\DB;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
@@ -31,6 +32,7 @@ class SocialAuthService
 {
     public function __construct(
         private OAuthStateService $stateService,
+        private GrantService $grantService,
     ) {}
 
     /**
@@ -155,6 +157,8 @@ class SocialAuthService
             'status' => ProfileStatus::ACTIVE,
             'tz' => 'Africa/Douala',
         ]);
+
+        $this->grantService->applySignupGrants($user);
 
         return $user;
     }

@@ -9,6 +9,7 @@ use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
 use App\Models\User;
 use App\Services\Country\CountryInferenceService;
+use App\Services\Subscription\GrantService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\ValidationException;
@@ -21,6 +22,7 @@ class AuthService
 {
     public function __construct(
         private CountryInferenceService $countryInference,
+        private GrantService $grantService,
     ) {}
 
     /**
@@ -61,6 +63,8 @@ class AuthService
                 'status' => ProfileStatus::ACTIVE,
                 'tz' => 'Africa/Douala',
             ]);
+
+            $this->grantService->applySignupGrants($user);
 
             $user->load(['roles', 'profile.country']);
             $token = $this->issueToken($user, $data['device_name'] ?? null, $userAgent);

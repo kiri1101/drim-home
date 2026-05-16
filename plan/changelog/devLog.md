@@ -4,6 +4,62 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11 commit #4 — GrantService + signup grants wired into registration
+
+**Scope:** Service layer for the grant system, plus the launch-revenue knobs (8 campaigns across two audiences) seeded as the canonical reference data. Every user signing up via password or social OAuth now receives an automatic 30-day Premium signup-trial in BOTH audiences. Launch-promo, identity-verified bonus, and referral campaigns are seeded but only some are active at rest (see seeder doc-block).
+
+### What landed
+
+- `App\Services\Subscription\GrantService` — five entry points, each idempotent:
+  - `applySignupGrants($user)` — fired from AuthService + SocialAuthService after profile creation. Loops every live `launch_promo` and `signup_trial` campaign and calls `issueForCampaign`.
+  - `issueForAction($user, $trigger)` — used by 11.3.c listeners (identity_verified, profile_completed, reviews_count_5). Picks the campaign whose `config.trigger` matches; idempotent on (user, campaign).
+  - `issueReferralPair($inviter, $invitee)` — used by 11.3.d at registration when a referral code is presented. Creates the two-row pair atomically. Three idempotency rules baked in: self-referral rejected, invitee can only redeem once (any inviter), per-pair (inviter, invitee) reward limited to one.
+  - `issueManual($user, $plan, $days, $reason, $by)` — used by 11.3.e admin command. Reason is mandatory for audit.
+  - `issueForCampaign($user, $campaign)` — internal idempotency core. Other entry points compose it.
+- `Database\Seeders\PromotionalCampaignSeeder` — 8 campaigns total, four per audience (agent/renter):
+  - `launch-promo-{audience}` — INACTIVE at rest. Admin flips `is_active=true` and sets `ends_at` to start the launch window. `config.grant_until_campaign_end=true` ⇒ grants expire on `ends_at`, not `+N days`.
+  - `signup-trial-{audience}` — ACTIVE. 30 days from signup. The continuous knob outlasting the launch promo.
+  - `verified-identity-bonus-{audience}` — ACTIVE. Action-earned with `trigger=identity_verified`, 30 days. Powers the Phase 14 KYC synergy.
+  - `referral-{audience}` — ACTIVE. 30 days for both sides.
+
+### Why both audiences get signup grants at registration
+
+A user's role at signup (renter vs agent) is mutable — onboarding flows let users switch later. Granting both audiences' premium plans means a renter who later activates agent features finds them already unlocked; the `FeatureGateService` resolver scopes by audience, so the unused grant costs nothing. The alternative (gate grants on the user's current role) would force re-granting later and complicate the audit trail.
+
+### How the launch-promo is started
+
+Operator runs (until Phase 12 admin UI lands):
+
+```
+PromotionalCampaign::where('slug', 'launch-promo-renter')
+    ->update([
+        'is_active' => true,
+        'starts_at' => '2026-06-01 00:00:00',
+        'ends_at'   => '2026-09-01 00:00:00',
+    ]);
+```
+
+From that moment until `ends_at`, every new signup also gets a launch-promo grant on top of the signup-trial grant. `FeatureGateService` picks whichever grant's expiry is later — typically the launch-promo, since it usually outlives 30 days.
+
+### Files NEW
+
+- `app/Services/Subscription/GrantService.php`
+- `database/seeders/PromotionalCampaignSeeder.php` (8 campaigns)
+- `tests/Feature/Subscription/GrantServiceTest.php` — 14 tests / 29 assertions covering: signup-grant emission for both audiences, idempotency on re-application, inactive launch-promo respected, calendar-window `ends_at` honored when `grant_until_campaign_end=true`, action-earned trigger matching + idempotency + null-on-unknown-trigger, referral pair issuance, self-referral block, second-redemption block, multiple-invitees allowed for one inviter, pair-idempotency, manual grant audit columns, manual rejection on non-positive days, end-to-end through `FeatureGateService::effectivePlan`.
+
+### Files MODIFIED
+
+- `app/Services/Auth/AuthService.php` — constructor-injects `GrantService`, calls `applySignupGrants` inside the registration transaction after profile creation.
+- `app/Services/Auth/SocialAuthService.php` — same wiring for OAuth signup path in `createUserFromSocial`.
+- `database/seeders/DatabaseSeeder.php` — adds `PromotionalCampaignSeeder` after `PlanSeeder`.
+- `tests/Pest.php` — auto-seeds the campaign reference rows in every `RefreshDatabase` feature test.
+
+### Test suite
+
+352 → 366 tests / 860 → 889 assertions, all green.
+
+---
+
 ## [2026-05-16] Phase 11 commit #3 — Grants schema + grants folded into FeatureGateService
 
 **Scope:** Schema and models for the promotional grant system. Two tables (`promotional_campaigns`, `user_grants`) plus the two supporting enums. `FeatureGateService::resolveBestPaidPlan` is now `resolveBestEffectivePlan` in spirit — a UNION across active paid subscriptions and active grants, ordered by `tier_rank DESC`. Mechanism-level grant issuing (signup hooks, action listeners, referral wiring) lands in the next commits; this one is the foundation those will write to.
