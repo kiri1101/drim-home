@@ -4,6 +4,45 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11 commit #7 — `php artisan grants:issue` admin command
+
+**Scope:** Closes out Phase 11.3 (the grant mechanism work). Operators can now issue arbitrary manual grants from the CLI until Phase 12's admin dashboard lands. Reason is mandatory for the audit trail; user/plan accept both human-friendly identifiers (email, slug) and UUIDs.
+
+### Identifier resolution
+
+`Str::isUuid()` switches the lookup: UUID-looking input queries `uuid`, anything else queries `email` (for users) or `slug` (for plans). Postgres rejects non-UUID strings against UUID columns with a `22P02 invalid input syntax for type uuid` error, so the `orWhere` approach that would work on MySQL/SQLite needs this branching on Postgres.
+
+### Signature
+
+```
+php artisan grants:issue {user} {plan} {days} --reason="..." [--by=admin@email]
+```
+
+All four positional args required; `--reason` required option; `--by` optional (records the granter on the grant row for audit).
+
+### Files NEW
+
+- `app/Console/Commands/GrantsIssue.php` — signature/description via PHP 8 attributes, calls `GrantService::issueManual` after resolution.
+- `tests/Feature/Subscription/GrantsIssueCommandTest.php` — 7 tests / 12 assertions: happy path, granted_by recorded, missing reason fails, non-positive days fails, unknown user fails, unknown plan fails, UUID-as-user identifier works.
+
+### Phase 11.3 wrap
+
+Five sub-commits cover the entire grant mechanism layer:
+
+1. `dddb636` — schema (campaigns + grants tables) + grants folded into resolver
+2. `513aff9` — GrantService + signup grant wiring + 8 seeded campaigns
+3. `aca65ea` — domain events + action-earned listeners
+4. `d017c4d` — referral codes on profiles + signup acceptance
+5. `<this commit>` — manual `grants:issue` admin command
+
+The next sub-phase (11.4) surfaces the soft-paywall signals on `SubscriptionResource` so the frontend can render the upgrade banner during the 7-day grace period.
+
+### Test suite
+
+379 → 386 tests / 913 → 925 assertions, all green.
+
+---
+
 ## [2026-05-16] Phase 11 commit #6 — Referral codes on profiles + accept at registration
 
 **Scope:** Wires the referral mechanism end-to-end. Every profile auto-generates an 8-char alphanumeric `referral_code` on creation; the registration endpoint accepts an optional `referral_code` and (when valid) fires `GrantService::issueReferralPair` so both inviter and new user receive a referral grant.
