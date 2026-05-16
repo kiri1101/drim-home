@@ -2,10 +2,12 @@
 
 declare(strict_types=1);
 
+use App\Enums\GrantSource;
 use App\Enums\PlanAudience;
 use App\Enums\SubscriptionStatus;
 use App\Models\Plan;
 use App\Models\User;
+use App\Models\UserGrant;
 use App\Models\UserSubscription;
 use App\Services\Subscription\FeatureGateService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -27,6 +29,19 @@ function subscribeTo(User $user, string $planSlug): UserSubscription
         'status' => SubscriptionStatus::ACTIVE,
         'started_at' => now(),
         'ends_at' => now()->addDays(30),
+    ]);
+}
+
+function grantTo(User $user, string $planSlug, GrantSource $source = GrantSource::SIGNUP, int $days = 30): UserGrant
+{
+    $plan = Plan::query()->where('slug', $planSlug)->firstOrFail();
+
+    return UserGrant::factory()->create([
+        'user_id' => $user->id,
+        'plan_id' => $plan->id,
+        'source' => $source,
+        'granted_at' => now(),
+        'expires_at' => now()->addDays($days),
     ]);
 }
 
@@ -148,6 +163,39 @@ it('User::activePlan delegates to the gate service', function () {
     subscribeTo($user, 'agent-premium');
 
     expect($user->activePlan(PlanAudience::AGENT)?->slug)->toBe('agent-premium');
+});
+
+it('returns the granted plan when the user has only a grant (no subscription)', function () {
+    $user = User::factory()->create();
+    grantTo($user, 'renter-premium');
+
+    expect(gate()->effectivePlan($user, PlanAudience::RENTER)?->slug)->toBe('renter-premium');
+});
+
+it('picks the higher tier when a grant and a subscription both exist', function () {
+    $user = User::factory()->create();
+    subscribeTo($user, 'renter-explorer'); // tier 1
+    grantTo($user, 'renter-premium');      // tier 2 — wins
+
+    expect(gate()->effectivePlan($user, PlanAudience::RENTER)?->slug)->toBe('renter-premium');
+});
+
+it('keeps the higher-tier paid plan when the grant is for a lower tier', function () {
+    $user = User::factory()->create();
+    subscribeTo($user, 'renter-premium');  // tier 2 — wins
+    grantTo($user, 'renter-explorer');     // tier 1
+
+    expect(gate()->effectivePlan($user, PlanAudience::RENTER)?->slug)->toBe('renter-premium');
+});
+
+it('ignores expired grants', function () {
+    $user = User::factory()->create();
+    UserGrant::factory()->expired()->create([
+        'user_id' => $user->id,
+        'plan_id' => Plan::query()->where('slug', 'renter-premium')->value('id'),
+    ]);
+
+    expect(gate()->effectivePlan($user, PlanAudience::RENTER))->toBeNull();
 });
 
 it('flush() clears the memoization cache', function () {

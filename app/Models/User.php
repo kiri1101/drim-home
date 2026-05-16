@@ -204,6 +204,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Get all promotional grants issued to this user (any source).
+     */
+    public function grants(): HasMany
+    {
+        return $this->hasMany(UserGrant::class);
+    }
+
+    /**
      * Highest-tier active plan for the given audience, or null when the user
      * has no active subscription or grant in that audience. Resolution lives
      * in FeatureGateService so per-request caching applies.

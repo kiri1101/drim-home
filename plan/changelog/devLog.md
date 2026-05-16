@@ -4,6 +4,49 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11 commit #3 — Grants schema + grants folded into FeatureGateService
+
+**Scope:** Schema and models for the promotional grant system. Two tables (`promotional_campaigns`, `user_grants`) plus the two supporting enums. `FeatureGateService::resolveBestPaidPlan` is now `resolveBestEffectivePlan` in spirit — a UNION across active paid subscriptions and active grants, ordered by `tier_rank DESC`. Mechanism-level grant issuing (signup hooks, action listeners, referral wiring) lands in the next commits; this one is the foundation those will write to.
+
+### Schema (2 new tables)
+
+- `promotional_campaigns` — `slug`, `name`, `type` (one of `launch_promo` / `signup_trial` / `action_earned` / `referral` / `manual`), `plan_id` (the plan to grant), `config` (JSONB — type-specific knobs: `days_from_signup`, `trigger`, `days_inviter`/`days_invitee`, etc.), optional `starts_at` / `ends_at` for calendar windows, `is_active`, `created_by`. SoftDeletes. Index `(type, is_active)` for the lookup hot path.
+- `user_grants` — `user_id`, `plan_id`, optional `campaign_id`, `source` (`launch` / `signup` / `action` / `referral` / `manual`), `granted_at`, `expires_at`, optional `reason`, optional `granted_by`. Referral mechanism uses two columns: `inviter_id` (on the invitee's row, points to whose code was used) and `referred_user_id` (on the inviter's reward row, points to who they referred). Both null for non-referral grants. Indexed on `(user_id, expires_at)` for the resolver's hot path and `(campaign_id)` for admin filtering.
+
+### Why a two-column referral model
+
+Idempotency was the deciding factor. A naive single `inviter_id` column would create ambiguity: when A invites both B and C, A ends up with two grant rows that look identical except for which referral triggered them. Splitting into `inviter_id` (set on the invitee row only) and `referred_user_id` (set on the inviter row only) makes the per-referral pair explicit. Idempotency keys can then be expressed precisely at the service layer:
+- Invitee grant: `(user_id=B, inviter_id=A, source=referral)` — B can only redeem one code, ever.
+- Inviter grant: `(user_id=A, referred_user_id=B, source=referral)` — A gets exactly one reward per unique invitee.
+
+Uniqueness is enforced in `GrantService` (next commit) rather than as DB constraints because the keys are mechanism-specific and a partial-index approach would have bloated the migration with conditional indexes for each source type.
+
+### Resolver change
+
+`FeatureGateService::resolveBestPaidPlan` now performs a `UNION` between two `Plan` selects — one joined against `user_subscriptions` (status=active, ends_at>now), one joined against `user_grants` (expires_at>now) — then orders the union by `tier_rank DESC` and takes one. Paid subscriptions and grants are peers: whichever yields the higher tier wins. A user with `renter-explorer` paid + `renter-premium` granted ends up on `renter-premium`; a user with `renter-premium` paid + `renter-explorer` granted stays on `renter-premium`.
+
+### Files NEW
+
+- `app/Enums/CampaignType.php`, `app/Enums/GrantSource.php`
+- `app/Models/PromotionalCampaign.php` — `plan()`, `creator()`, `grants()` relations; `isLive($at)` helper that combines `is_active` with the optional calendar window.
+- `app/Models/UserGrant.php` — `user()`, `plan()`, `campaign()`, `inviter()`, `referredUser()` relations; `isActive($at)` helper.
+- `database/factories/PromotionalCampaignFactory.php` — base state is signup-trial 30d; `launchPromo()`, `signupTrial(days)`, `actionEarned(trigger, days)`, `referral(daysInviter, daysInvitee)`, `inactive()` states.
+- `database/factories/UserGrantFactory.php` — base state is signup grant 30d; `expired()` state.
+- `database/migrations/2026_05_16_165613_create_promotional_campaigns_table.php`
+- `database/migrations/2026_05_16_165614_create_user_grants_table.php`
+
+### Files MODIFIED
+
+- `app/Models/User.php` — adds `grants(): HasMany`.
+- `app/Services/Subscription/FeatureGateService.php` — `resolveBestPaidPlan` now UNIONs `user_subscriptions` and `user_grants` joins.
+- `tests/Feature/Subscription/FeatureGateServiceTest.php` — 4 new tests (grant-only baseline, grant beats lower-tier paid, paid beats lower-tier grant, expired grants ignored). Total in file: 16 → 20.
+
+### Test suite
+
+348 → 352 tests / 856 → 860 assertions, all green.
+
+---
+
 ## [2026-05-16] Phase 11 commit #2 — FeatureGateService + User::activePlan resolver
 
 **Scope:** The resolution layer over the schema landed in commit #1. `FeatureGateService` picks the highest-tier active plan for a user/audience pair, looks up feature pivot values, and answers two questions every call site needs: "can this user do X?" (`can()`) and "what's their numeric quota for X?" (`limit()`). Grants are not yet folded in — Phase 11.3 adds `user_grants` and updates `resolveBestPaidPlan` into a unified union. The contract is finalized here so 11.3 is purely additive.

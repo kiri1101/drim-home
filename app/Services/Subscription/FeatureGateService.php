@@ -133,9 +133,14 @@ class FeatureGateService
             : json_decode($pivot, true, flags: JSON_THROW_ON_ERROR);
     }
 
+    /**
+     * Pulls the highest-tier plan from the union of (active paid subscriptions,
+     * active grants) for the given audience. Grants and paid subs are equal
+     * peers — whichever yields the higher tier_rank wins.
+     */
     private function resolveBestPaidPlan(User $user, PlanAudience $audience, Carbon $at): ?Plan
     {
-        return Plan::query()
+        $fromSubscriptions = Plan::query()
             ->join('user_subscriptions', 'user_subscriptions.plan_id', '=', 'plans.id')
             ->where('user_subscriptions.user_id', $user->id)
             ->where('user_subscriptions.status', 'active')
@@ -143,8 +148,20 @@ class FeatureGateService
             ->where('plans.audience', $audience->value)
             ->whereNull('plans.deleted_at')
             ->whereNull('user_subscriptions.deleted_at')
-            ->orderByDesc('plans.tier_rank')
-            ->select('plans.*')
+            ->select('plans.*');
+
+        $fromGrants = Plan::query()
+            ->join('user_grants', 'user_grants.plan_id', '=', 'plans.id')
+            ->where('user_grants.user_id', $user->id)
+            ->where('user_grants.expires_at', '>', $at)
+            ->where('plans.audience', $audience->value)
+            ->whereNull('plans.deleted_at')
+            ->whereNull('user_grants.deleted_at')
+            ->select('plans.*');
+
+        return $fromSubscriptions
+            ->union($fromGrants)
+            ->orderByDesc('tier_rank')
             ->first();
     }
 }
