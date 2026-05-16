@@ -1932,3 +1932,42 @@ Phase 11.5 shipped in a single coherent commit. The platform now has a working r
   4. Webhook replays for the same `cinetpay_ref` produce no duplicate subscriptions and don't reset `started_at`/`ends_at`.
   5. Referral signup gives both inviter and invitee referral grants (already covered in `ReferralSignupTest` but worth tying into the end-to-end picture).
 - No new env vars expected for 11.6. The CinetPay sandbox flow should be exercised via `Http::fake` matching `Http::is('*api-checkout.cinetpay.com*')` patterns rather than via real HTTP.
+
+---
+
+## [2026-05-17] Phase 11.6 — End-to-end lifecycle verification. Phase 11 complete.
+
+Phase 11.6 ships as one commit. No production code changes — `tests/Feature/Subscription/EndToEndLifecycleTest.php` is the only new file. Six integration tests verify that all the Phase 11 pieces fit together when the time clock advances: signup-trial grant → grace → lock; in-grace user pays → webhook → reactivated; webhook replay idempotency; reminder command fires; referral pair flows; admin CLI feeds into the gate service. This closes Phase 11 — 10 commits over 2 days, 106 new tests.
+
+### Load-bearing decisions captured in this work
+
+- **`FeatureGateService` cache is flushed between assertions in time-travel tests.** The service is a container singleton with per-instance memoization keyed `{user_id}:{audience}`. A test that inserts a grant, time-travels, and then queries the gate gets a stale cache hit on the second query if you reuse the same service instance — symptomatically the lifecycle test passes its "after grant" assertion but fails the "after grace expiry" one with the grant still showing up. The fix is a `gateFor($user)` helper that calls `flush()` before returning the singleton. Memoization is fine in production where each request gets a fresh container instance; it's only test-time time travel that breaks the assumption.
+- **Tests that hit `/auth/register` must seed `RoleSeeder` explicitly.** Pest's auto-seeds (currencies, countries, gateways, features, plans, campaigns) intentionally do not include roles, because most subscription tests don't need them. Any test that exercises the registration flow does — `AuthService::register` looks up the default role by name. Test failure manifests as a 404 from the register endpoint (Laravel's default ModelNotFoundException → 404) which is misleading; the actual cause is a missing role row, not a missing route.
+- **`Http::fake` covers both `/payment` and `/payment/check`** in the e2e tests. CinetPay's checkout initialization (`POST /payment`) and verification (`POST /payment/check`) are both hit during a single subscription flow — `subscribe` calls `/payment`, the webhook handler calls `/payment/check`. A single `mockCinetPayAccepted()` helper that fakes both keeps the tests readable; faking only one and forgetting the other produces real HTTP attempts in CI which is exactly the failure mode we want to prevent.
+- **Webhook replay test uses `assertion.equalTo` on `ends_at`**, not `assertion.toBe` — Carbon instances aren't === comparable by reference even when they represent the same moment. `Carbon::equalTo($other)` is the right primitive for "same point in time."
+- **`Http::fake` and `Event::fake` cannot be mixed in the same test.** The reminder test uses real `Http::fake` for the subscribe + webhook flow that prepares state, then calls `Event::fake([SubscriptionExpiring::class])` *after* state setup, *before* the command runs. Faking the event earlier would silence the `IdentityVerified`/`ProfileCompleted`/etc. listeners that earlier subscriptions might trigger. Scope event-faking as narrowly as possible.
+- **One e2e file, not six.** Integration tests benefit from shared setup (`Http::fake`, `signWebhookBody`, `mockCinetPayAccepted`, `gateFor`). Splitting them across files duplicates the helpers or pulls them into Pest helper functions that get harder to discover. The file is ~250 lines and stays readable; Phase 12+ tests can colocate here or split off if the file grows past ~500.
+
+### Phase 11 — final tally
+
+10 commits over 2026-05-16 → 2026-05-17:
+
+| # | Commit | Sub-phase |
+|---|---|---|
+| 1 | `b3a159a` | 11.1 — Schema (plans, features, plan_feature, user_subscriptions) + 4 enums + seeders |
+| 2 | `ae86fd8` | 11.2 — FeatureGateService + FeatureGate fluent wrapper + User::activePlan |
+| 3 | `dddb636` | 11.3.a — Campaigns + grants schema + resolver UNION + referral two-column model |
+| 4 | `513aff9` | 11.3.b — GrantService + 8 seeded campaigns + signup grant wiring |
+| 5 | `aca65ea` | 11.3.c — 3 domain events + action-earned listeners + dual-audience array return |
+| 6 | `d017c4d` | 11.3.d — Referral codes on profiles + register acceptance |
+| 7 | `36d92fe` | 11.3.e — `php artisan grants:issue` admin CLI |
+| 8 | `41b60bd` | 11.3 wrap — context.md + memory sync |
+| 9 | `3aa49fe` | 11.4 — Soft paywall signals + `GET /subscriptions/current` |
+| 10 | `0efe296` | 11.5 — CinetPay direct subscription charge + webhook + reminder command |
+| 11 | (this commit) | 11.6 — End-to-end lifecycle verification tests |
+
+Test suite trajectory: 327 → 433 (+106 tests, +280 assertions). Phase 11 net result: a working launch growth lever (4 grant mechanisms + soft paywall) AND a working revenue path (CinetPay subscription charges with idempotent webhook activation).
+
+### What's next
+
+Phase 9 — Disputes + Reports, reframed as pure reputation events (no escrow disputes, since there's no escrow). The Phase 14 work already exposed `no_show_count: 0` on `VisitResource`; Phase 9 makes the underlying count real and adds the no-show penalty mechanic. After Phase 9 → Phase 10 (Notifications, which will wire the `SubscriptionExpiring` listener that Phase 11.5 is waiting on) → Phase 12 (Admin Dashboard).

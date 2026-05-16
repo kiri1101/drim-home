@@ -4,6 +4,53 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-17] Phase 11.6 — End-to-end lifecycle verification + Phase 11 close
+
+**Scope:** No production code changes. Adds `tests/Feature/Subscription/EndToEndLifecycleTest.php` — 6 integration tests that wire every Phase 11 subsystem together (signup → grants → gate-service → soft paywall → CinetPay charge → webhook → reminder command → admin CLI). Per-subsystem unit tests are intentionally left as-is; the new file only covers the seams between them.
+
+### What the tests verify
+
+1. **Full grant lifecycle.** Register a user (which fires signup-trial grants for both audiences), confirm `effective_plan=renter-premium` + `can('ai_alerts')=true`. Travel 31 days — confirm `is_in_grace_period=true`, `effective_plan` still resolves to premium, `can()` still returns true. Travel another 10 days (past `grace_days=7`) — confirm `effective_plan=null`, `can()=false`, `graceUntil=null`.
+2. **Pay during grace.** Register, travel 31 days into grace, POST `/subscribe`, mock `Http::fake` for `/payment` + `/payment/check` → ACCEPTED, fire webhook with valid HMAC signature. Confirm `payment.status=COMPLETED`, `UserSubscription` row exists keyed on `cinetpay_ref`, `/subscriptions/current` flips `is_in_grace_period=false` and populates `paid_plan`.
+3. **Webhook replay safety.** Subscribe + activate. Capture `ends_at`. Travel 5 days, replay the same webhook payload + signature. Confirm the row count stays at 1 and `ends_at` is unchanged (not reset by the replay).
+4. **Reminder command fires.** Subscribe + activate, travel 28 days (sub now 2 days from expiry), `Event::fake([SubscriptionExpiring::class])`, run `subscriptions:check-expiring`, assert one dispatch for this subscription.
+5. **Referral signup.** Existing user A's referral_code consumed during B's registration. Confirm both A and B have `REFERRAL`-source grants and both can hit `/subscriptions/current` with `is_in_grace_period=false`.
+6. **Admin CLI.** `php artisan grants:issue user@email plan-slug 14 --reason=...` → next `effectivePlan` call sees the granted plan.
+
+### Test-isolation gotchas
+
+- **`gateFor()` helper flushes the FeatureGateService cache** before returning the service. The service is a container singleton with per-instance memoization; a test that mutates DB state mid-flight (insert a grant, time-travel, query the gate) needs a fresh resolution or it gets stale cache. Calling `flush()` between assertions keeps every check authoritative against the current DB + clock state.
+- **`Http::fake()` covers both `/payment` and `/payment/check`** in a single setup helper (`mockCinetPayAccepted`). The historical instinct is to stub them separately, but the e2e tests always need both, so collapsing them into one helper keeps tests readable.
+- **`RoleSeeder` is seeded explicitly in `beforeEach`.** Pest auto-seeds plans/features/campaigns but not roles; `AuthService::register` looks up Role-by-name when assigning the default `renter` role, so any test that hits `/auth/register` must seed roles first.
+
+### Why all 6 in one file
+
+These are integration tests, not parameterized unit tests. Splitting them across files would obscure the shared mocking + setup, and a single Phase-11 wrap file is easier to maintain than 6 micro-files. If Phase 12+ adds more lifecycles (e.g. dispute resolution → reputation drop → grace), they can co-exist here or split off later.
+
+### Test suite
+
+427 → 433 tests / 1043 → 1086 assertions, all green. Phase 11 net total across the 10 commits: 327 → 433 (+106 tests), 806 → 1086 (+280 assertions).
+
+### Phase 11 closing tally
+
+Across 10 commits (`b3a159a` through this commit), Phase 11 shipped:
+
+- 5 new tables (`plans`, `features`, `plan_feature`, `user_subscriptions`, `promotional_campaigns`, `user_grants`, `payment_transactions` rebuild) + `profiles.referral_code` column
+- 11 new enums (`PlanAudience`, `BillingPeriod`, `FeatureValueType`, `SubscriptionStatus`, `CampaignType`, `GrantSource`, `PaymentStatus`, `PaymentMethod`, `PaymentPurpose`)
+- 7 new models (`Plan`, `Feature`, `UserSubscription`, `PromotionalCampaign`, `UserGrant`, `PaymentTransaction`)
+- 3 new services (`FeatureGateService`, `GrantService`, `SubscriptionService`) + slim `PaymentService` rebuild
+- 4 new domain events (`IdentityVerified`, `ProfileCompleted`, `ReviewSubmitted`, `SubscriptionExpiring`) with auto-discovered listeners for the first three
+- 2 admin/scheduled commands (`grants:issue`, `subscriptions:check-expiring`)
+- 2 new endpoints (`GET /subscriptions/current`, `POST /subscriptions/{plan_uuid}/subscribe`) + the public webhook (`POST /payments/webhook`)
+- 2 new resources (`PlanResource`, `SubscriptionResource`)
+- 1 new config file (`config/subscription.php` with `grace_days`)
+- 8 seeded promotional campaigns + 6 seeded plans + 16 seeded features
+- 10 new test files / 106 new tests / 280 new assertions
+
+The platform now has a working launch growth lever (4 grant mechanisms, soft paywall) AND a working revenue path (CinetPay subscription charges with idempotent webhook activation). Phase 9 (Disputes + Reports, reframed as reputation events) is next.
+
+---
+
 ## [2026-05-17] Phase 11.5 — CinetPay direct subscription charge flow
 
 **Scope:** Wires the launch revenue floor. Users can now pay for a plan: `POST /api/v1/subscriptions/{plan_uuid}/subscribe` returns a CinetPay redirect URL; the gateway calls back to `POST /api/v1/payments/webhook` with a signed payload; the slim `PaymentService` reconciles the charge and `SubscriptionService` activates the `user_subscriptions` row idempotently on `cinetpay_ref`. A daily scheduled command dispatches `SubscriptionExpiring` events 3 days before expiry — Phase 10 will turn those into user notifications.
