@@ -4,6 +4,31 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-16] Phase 11.3 wrap — context.md + memory sync
+
+**Scope:** No code changes. Documentation/memory sync to close out the Phase 11.3 work cleanly so next session can pick up Phase 11.4 (soft paywall signals) without re-deriving state.
+
+### Files touched
+
+**Memory (`C:\Users\jtuku\.claude\projects\D--laragon-www-drim-home\memory\`):**
+- `project_implementation_progress.md` — Phase 11 in-progress section expanded with all 7 commits, design contracts called out (tier_rank, JSONB pivot, pivot table name, UNION resolver, issueForAction return shape, referral two-column model, 8 seeded campaigns, Pest auto-seed list).
+- `project_next_implementation_sequence.md` — Phase 11 row updated from "NEXT" to "IN PROGRESS 7/10 commits, Phase 11.3 complete." `How to apply` now defaults to 11.4 (paywall signals) rather than 14.
+
+**Plan docs:**
+- `plan/context.md` — Phase 11.3 wrap entry appended. Captures the commit chain, test-suite delta, load-bearing design decisions, what's NOT done yet (11.4/11.5/11.6 in detail), pre-11.4 reminders, and why we stopped here.
+- `plan/changelog/devLog.md` — this entry.
+- `plan/changelog/prodLog.md` — no entry (no deployment-relevant changes; the wrap is descriptive only).
+
+### Why a separate commit
+
+The Phase 11.3 implementation commits each include their own devLog entries — that's per-commit changelog discipline. This entry is the session-level wrap that lives in `plan/context.md` plus the memory file refresh. Keeping it as its own commit lets the next session see "Phase 11.3 done" in one isolated commit rather than buried inside a code commit.
+
+### What's next
+
+Phase 11.4 — Soft paywall signals on `SubscriptionResource`. Detailed plan at `C:\Users\jtuku\.claude\plans\i-have-thought-it-snoopy-marshmallow.md`. Next session can run `git log --oneline -10` and reach for the Phase 11 plan immediately.
+
+---
+
 ## [2026-05-16] Phase 11 commit #7 — `php artisan grants:issue` admin command
 
 **Scope:** Closes out Phase 11.3 (the grant mechanism work). Operators can now issue arbitrary manual grants from the CLI until Phase 12's admin dashboard lands. Reason is mandatory for the audit trail; user/plan accept both human-friendly identifiers (email, slug) and UUIDs.

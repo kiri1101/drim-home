@@ -1758,3 +1758,68 @@ Net: -51 tests (wallet/escrow/fee-bounds removed), +12 tests (agent-protection s
 - New files expected: `Plan`, `Feature`, `UserSubscription`, `PromotionalCampaign`, `UserGrant` models; `FeatureGateService`, `GrantService`, `SubscriptionService`; `SubscriptionController`; grant-issuing listeners on `IdentityVerified`/`ProfileCompleted`/`ReviewSubmitted` events; `grants:issue` and `subscriptions:check-expiring` commands; seeders for plans + the launch promo campaign.
 - Schema additions: `plans`, `features`, `plan_feature`, `user_subscriptions`, `promotional_campaigns`, `user_grants` tables; `referral_code` on `profiles`.
 - Soft paywall: 7-day grace window after grant/subscription expiry; `FeatureGateService::can()` still returns true during grace but flags `is_in_grace_period=true` so frontend renders the upgrade banner.
+
+---
+
+## [2026-05-16] Phase 11.3 wrap — full grant mechanism layer shipped
+
+Phase 11 has been picked up and the entire **grant mechanism layer** is now in: schema, resolver integration, service, signup hooks, action-earned listeners, referral, and the manual admin CLI. Seven sub-commits over a single working session. The launch growth lever now exists in functional form — every new signup gets two 30-day Premium grants (one per audience) and the four canonical campaigns are seeded so an operator can flip the launch promo from inactive to active without writing a line of code.
+
+### Commit chain
+
+| # | Commit | What |
+|---|---|---|
+| 1 | `b3a159a` | **11.1** Subscription core schema (plans/features/plan_feature/user_subscriptions) + 4 enums + PlanSeeder (6 plans) + FeatureSeeder (16 features) |
+| 2 | `ae86fd8` | **11.2** FeatureGateService singleton + FeatureGate fluent wrapper + User::activePlan(audience). Tier resolution via `tier_rank DESC`, per-instance memoization |
+| 3 | `dddb636` | **11.3.a** `promotional_campaigns` + `user_grants` tables + CampaignType/GrantSource enums + 2 models. Resolver UNIONs subscriptions + grants. Referral two-column model (inviter_id + referred_user_id) |
+| 4 | `513aff9` | **11.3.b** GrantService + PromotionalCampaignSeeder (8 campaigns) + signup grant wiring in AuthService + SocialAuthService |
+| 5 | `aca65ea` | **11.3.c** 3 domain events (IdentityVerified, ProfileCompleted, ReviewSubmitted) auto-discovered to listeners. issueForAction signature change: `?UserGrant` → `array<UserGrant>` so dual-audience grants both fire. Exact-`5` gate on `reviews_count_5` |
+| 6 | `d017c4d` | **11.3.d** `profiles.referral_code` (8-char alphanumeric, unique, auto-generated). `RegisterRequest` accepts `referral_code` with `exists` validation; AuthService fires `issueReferralPair` inside the registration transaction |
+| 7 | `36d92fe` | **11.3.e** `php artisan grants:issue` admin CLI with `--reason` (required) and `--by` (optional). `Str::isUuid()` switches identifier lookup between email/slug and UUID columns |
+
+### Test suite delta
+
+- Pre-session (post-Phase-14): 327 tests / 806 assertions
+- Post-Phase-11.3: 386 tests / 925 assertions
+- **Net Phase 11 so far: +59 tests, +119 assertions** across 6 new test files in `tests/Feature/Subscription/`:
+  - `PlanSchemaTest.php` (5)
+  - `FeatureGateServiceTest.php` (20 — includes grant-resolution scenarios added in 11.3.a)
+  - `GrantServiceTest.php` (14)
+  - `ActionEarnedListenersTest.php` (6)
+  - `ReferralSignupTest.php` (7)
+  - `GrantsIssueCommandTest.php` (7)
+
+### Load-bearing design decisions
+
+- **Plan tier_rank** as ordering primitive (0/1/2 for Free/Pro-or-Explorer/Premium). Unique on `(audience, tier_rank)` makes adding a Pro+ tier later trivial.
+- **JSONB plan_feature.value** with sentinel `-1` for unlimited. Decoded with `JSON_THROW_ON_ERROR`.
+- **`plan_feature` pivot table name** passed explicitly to `belongsToMany` — Laravel's alphabetical default would be `feature_plan`.
+- **FeatureGateService as container singleton** with two memoization arrays. Tests don't flush because `RefreshDatabase` rebuilds the app.
+- **UNION resolver** — `Plan::query()->...->union(...)` over subscriptions + grants, then `ORDER BY tier_rank DESC LIMIT 1`. Paid and granted plans are peers.
+- **`issueForAction` returns `array<UserGrant>`** (was `?UserGrant`) because each trigger maps to two audience campaigns and the single-return signature was silently dropping one grant. **This is the one API shape change in the session — preserve it.**
+- **Referral two-column model**: `inviter_id` (set on invitee row) and `referred_user_id` (set on inviter row). Three idempotency rules in GrantService: self-referral rejected, invitee can only redeem one code lifetime, inviter gets one grant per unique invitee.
+- **8 seeded campaigns**: launch-promo inactive at rest; signup-trial/identity-verified-bonus/referral all active. Launch promo activated by `update is_active=true, starts_at=..., ends_at=...`.
+- **Pest auto-seeds** now include `FeatureSeeder`, `PlanSeeder`, `PromotionalCampaignSeeder`. Tests needing roles still call `$this->seed(RoleSeeder::class)` in `beforeEach`.
+
+### What's NOT done yet (next session)
+
+- **11.4 — Soft paywall signals on `SubscriptionResource`**: `effective_plan`, `effective_until`, `is_in_grace_period`, `grace_until`, `paid_plan`. Backend exposes the grace flag during the 7-day window so the frontend renders the upgrade banner without the feature being hard-locked.
+- **11.5 — Direct CinetPay subscription charge flow**:
+  - Rebuild a slim `App\Services\Payment\PaymentService` (the original was deleted in Phase 14)
+  - Fresh `payment_transactions` migration with subscription-shaped columns (`purpose: subscription_charge`, no `wallet_id`)
+  - `POST /api/v1/subscriptions/{plan_uuid}/subscribe` → returns CinetPay redirect URL
+  - Webhook that writes `user_subscriptions` row idempotently on `cinetpay_ref`
+  - `php artisan subscriptions:check-expiring` reminder command (3-day window)
+- **11.6 — End-to-end verification tests**: full signup → grant → expiry → grace → lock cycle with `Carbon::setTestNow`; CinetPay sandbox round-trip via mocked HTTP; admin grant flow via the CLI.
+
+### Pre-11.4 reminders (for next session)
+
+- `SubscriptionResource` does not exist yet — must be created from scratch.
+- `effective_plan` should be the `Plan` model returned by `FeatureGateService::effectivePlan`, serialized via a new `PlanResource`.
+- `grace_until` = `expires_at + 7 days` for the most recently expired grant/subscription. During grace, `can()`/`limit()` still return as if the plan were active, but the resource exposes `is_in_grace_period=true`.
+- The 7-day grace value should live in `config/subscription.php` (new file) so it's tunable per environment.
+- `User::activePlan(audience)` currently returns null when nothing is active — the resource needs to distinguish "no plan ever" from "in grace after expiry."
+
+### Why we stopped here
+
+The grant layer is a self-contained unit. 11.4 (paywall UX) and 11.5 (payment surface area) are substantive new code that benefit from a fresh session rather than being squeezed in at the end of a long working day. Phase 11.3 wrap is a natural commit boundary.
