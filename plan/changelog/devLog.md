@@ -4,6 +4,94 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-17] Phase 9.3 — User-submitted reports + admin review. Phase 9 closes.
+
+**Scope:** Final leg of Phase 9. Adds a polymorphic `reports` table backing user-submitted reports against either another user (scam agent, abusive renter) or a listing (fake / duplicate / misleading). Admins triage via two new endpoints; upheld reports increment `reports_against` on the target user (or listing owner) and trigger a trust-score recompute.
+
+### Polymorphic target choice
+
+One table backs both target types. Alternatives considered + rejected:
+
+- **Two tables (`user_reports`, `listing_reports`).** Duplicates the audit columns + idempotency unique + review flow. Admins would need a UNION view to triage both, and the listing case ultimately punishes the owner (a User) anyway — so we'd cross the boundary either way.
+- **Three columns (`reported_user_id`, `reported_listing_id`, nullable).** Forces a CHECK constraint to enforce "exactly one set", and the report -> punished-user resolution still has to branch. Polymorphic is a wash on storage and cleaner at the service layer.
+
+Idempotency is `UNIQUE(reporter_id, reportable_type, reportable_id)` — the same user submitting a second report against the same target returns the existing row instead of creating a duplicate. This keeps the frontend simple (safe retry, no client-side dedupe) and prevents a single user from spamming reports to inflate `reports_against`.
+
+### Submission rules
+
+- Reporter must be authenticated.
+- Reporter cannot report themselves (`User` target with own id) or their own listing (`MarketActivity` with `user_id === reporter.id`).
+- `reason` is a `ReportReason` enum: scam / fake_listing / misleading / inappropriate / harassment / other. Lightweight categorization for admin triage; free-text `details` carries the actual rationale.
+- 404 with code `REPORT_TARGET_NOT_FOUND` when the target UUID is unknown — uses the explicit code instead of route-model binding so a malicious uuid doesn't leak target existence via Laravel's default 404 timing.
+
+### Admin review
+
+- `GET /api/v1/admin/reports?status=pending&per_page=15` — paginated triage list. Status filter defaults to `pending` (the triage queue); admins can filter by `upheld`/`dismissed`/`withdrawn` for retroactive review.
+- `POST /api/v1/admin/reports/{report:uuid}/review` with `{ status: 'upheld'|'dismissed', notes?: '...' }`. Only `upheld` and `dismissed` are accepted as outcomes (the request validator constrains this; you can't review-to-pending or review-to-withdrawn).
+- Upheld → reputation penalty on the target user (for `User` targets, themselves; for `MarketActivity`, the listing's `user_id`) + trust recompute. Reuses the existing `reports_against` counter and `weights.reports_against = -3` from `config/trust.php`.
+- Dismissed → audit row stamped, no reputation effect. Chronic spam reporters are handled via the existing admin role-strip path; we don't add a "reporter accuracy" counter today.
+
+### Trust-score row firstOrCreate inside `penalize`
+
+Same defensive pattern from Phase 9.1 / 9.2: a report target may be a user whose `trust_scores` row hasn't been materialised yet. `firstOrCreate` before `increment()` so the UPDATE has a row to find. Without this, the `reports_against++` silently affects zero rows and the penalty never lands.
+
+### Resource layer
+
+`ReportResource` hides `reviewer` / `reviewed_at` / `resolution_notes` from non-admin viewers. Exposing the moderator's identity to the reporter would invite retaliation; the `whenAdmin` gates here are critical even though the user-facing route currently only returns *your own* reports (the polymorphic listing endpoint may surface third-party reports later — better to bake the policy in now).
+
+### Files NEW
+
+- `app/Enums/ReportStatus.php` — PENDING / UPHELD / DISMISSED / WITHDRAWN.
+- `app/Enums/ReportReason.php` — SCAM / FAKE_LISTING / MISLEADING / INAPPROPRIATE / HARASSMENT / OTHER.
+- `database/migrations/2026_05_17_003742_create_reports_table.php`
+- `app/Models/Report.php` + `database/factories/ReportFactory.php`
+- `app/Services/Report/ReportService.php`
+- `app/Events/Reports/ReportResolved.php`
+- `app/Http/Controllers/Api/V1/Report/ReportController.php`
+- `app/Http/Requests/Report/SubmitReportRequest.php`, `ReviewReportRequest.php`, `ListReportsRequest.php`
+- `app/Http/Resources/V1/ReportResource.php`
+- `tests/Feature/Report/SubmitReportTest.php` (10 tests)
+- `tests/Feature/Report/AdminReviewReportTest.php` (9 tests)
+
+### Files CHANGED
+
+- `routes/api.php` — `POST /reports` (auth) + admin `GET /admin/reports` + `POST /admin/reports/{report}/review`.
+
+### Test suite
+
+454 → 473 tests / 1136 → 1188 assertions, all green.
+
+### Phase 9 — final tally
+
+Three commits over 2026-05-17:
+
+| # | Commit | Sub-phase |
+|---|---|---|
+| 1 | `e64195e` | 9.1 — No-show penalty mechanic |
+| 2 | `c85173e` | 9.2 — Admin dispute resolution |
+| 3 | (this commit) | 9.3 — User-submitted reports + admin review |
+
+Test trajectory: 433 → 473 (+40 tests, +102 assertions). Phase 9 net result: the reputation system has teeth. Three feedback loops now feed `trust_scores`:
+
+1. **No-show mechanic** (scheduled): SCHEDULED visit ages past `scheduled_at + grace` → unconfirmed party gets `no_show_count++` + visit EXPIRED.
+2. **Dispute resolution** (admin): renter disputes a SCHEDULED visit → admin upholds (agent.disputes_lost++) or dismisses (renter.reports_against++).
+3. **Report system** (user → admin): any user reports a user/listing → admin upholds (target.reports_against++) or dismisses (no-op).
+
+All three integrate with the existing `TrustScoreService::recompute` pipeline that's been in place since Phase 8. Weights are tunable per environment via `config/trust.php`.
+
+### What's next
+
+Phase 10 — Notifications (DB-driven). The wiring targets are already in place:
+
+- `App\Events\Subscriptions\SubscriptionExpiring` (Phase 11.5)
+- `App\Events\Visit\DisputeResolved` (Phase 9.2)
+- `App\Events\Reports\ReportResolved` (Phase 9.3)
+- `App\Events\Grants\IdentityVerified` / `ProfileCompleted` / `ReviewSubmitted` (Phase 11.3 — these fire grant listeners now and can also fire notification listeners)
+
+Phase 10 will register notification listeners against these events and ship a `notifications` table + `GET /notifications` endpoint. After Phase 10 → Phase 12 (Admin Dashboard, which closes out the backend roadmap).
+
+---
+
 ## [2026-05-17] Phase 9.2 — Admin dispute resolution
 
 **Scope:** Wires `POST /api/v1/admin/visits/{visit}/resolve-dispute` so a moderator can close out a DISPUTED visit with a binding outcome. Symmetric reputation effects: upheld punishes the agent, dismissed punishes the renter for raising a false claim. Audit row in `visit_dispute_resolutions` is the single source of truth on who decided and when.

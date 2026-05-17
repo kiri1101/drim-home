@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use App\Http\Controllers\Api\V1\Payment\PaymentWebhookController;
+use App\Http\Controllers\Api\V1\Report\ReportController;
 use App\Http\Controllers\Api\V1\Review\ReviewController;
 use App\Http\Controllers\Api\V1\Review\TrustScoreController;
 use App\Http\Controllers\Api\V1\Subscription\SubscriptionController;
@@ -107,6 +108,9 @@ Route::prefix('v1')->group(function () {
         Route::post('/saved-listings/{listing}', [SavedListingController::class, 'store']);
         Route::delete('/saved-listings/{listing}', [SavedListingController::class, 'destroy']);
 
+        // Reports (Phase 9.3) — user-facing submission, admin endpoints below.
+        Route::post('/reports', [ReportController::class, 'store']);
+
         // Reviews
         Route::post('/reviews', [ReviewController::class, 'store'])->middleware('verified.id');
         Route::get('/reviews/{review}', [ReviewController::class, 'show']);
@@ -153,6 +157,12 @@ Route::prefix('v1')->group(function () {
         // Admin: Visit dispute resolution (Phase 9.2)
         Route::prefix('admin/visits')->middleware('role:admin')->group(function () {
             Route::post('/{visit}/resolve-dispute', [VisitController::class, 'resolveDispute']);
+        });
+
+        // Admin: Report triage (Phase 9.3)
+        Route::prefix('admin/reports')->middleware('role:admin')->group(function () {
+            Route::get('/', [ReportController::class, 'index']);
+            Route::post('/{report}/review', [ReportController::class, 'review']);
         });
 
         // Admin: Review management

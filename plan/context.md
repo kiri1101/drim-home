@@ -1971,3 +1971,59 @@ Test suite trajectory: 327 → 433 (+106 tests, +280 assertions). Phase 11 net r
 ### What's next
 
 Phase 9 — Disputes + Reports, reframed as pure reputation events (no escrow disputes, since there's no escrow). The Phase 14 work already exposed `no_show_count: 0` on `VisitResource`; Phase 9 makes the underlying count real and adds the no-show penalty mechanic. After Phase 9 → Phase 10 (Notifications, which will wire the `SubscriptionExpiring` listener that Phase 11.5 is waiting on) → Phase 12 (Admin Dashboard).
+
+---
+
+## [2026-05-17] Phase 9 — Reputation event system. Phase 9 complete.
+
+Three commits shipped Phase 9 in a single working day. The reputation system now has the three feedback loops that the strategy doc has been promising since pre-pivot:
+
+1. **No-show penalty mechanic (9.1, `e64195e`)** — scheduled command `visits:process-confirmations` runs daily at 02:00 UTC, scans SCHEDULED visits past `scheduled_at + VISIT_CONFIRMATION_GRACE_HOURS` (default 24h), increments `trust_scores.no_show_count` on whichever party didn't confirm, transitions visit to EXPIRED, fires trust recompute.
+2. **Admin dispute resolution (9.2, `c85173e`)** — `POST /admin/visits/{visit}/resolve-dispute` with outcome upheld|dismissed. Symmetric reputation effects: upheld → `agent.disputes_lost++` + CANCELLED; dismissed → `renter.reports_against++` + COMPLETED. Audit row in `visit_dispute_resolutions` (unique on visit_id — one resolution per visit ever).
+3. **User-submitted reports (9.3, this commit)** — polymorphic `reports` table targets either users or listings. `POST /reports` (auth, idempotent). `GET /admin/reports` + `POST /admin/reports/{report}/review` (admin). Upheld → target user (or listing owner) `reports_against++` + recompute.
+
+All three feed the same `TrustScoreService::recompute` pipeline that's been in place since Phase 8. Weights live in `config/trust.php` and are tunable per environment without code changes.
+
+### Load-bearing design decisions
+
+- **Penalty rules for no-show (9.1)** — the missing party absorbs the count. Both missing → renter (booked the slot, holds the bag). Both confirmed → never reaches the no-show path; handled by `confirm()` flow which marks COMPLETED before the scheduled scan touches it.
+- **Symmetric dispute outcomes (9.2)** — dismissed disputes punish the renter, not just dismissed-with-no-effect. Reuses the existing `reports_against` counter rather than a dedicated `false_disputes` column. Same reputational message, same `-3` weight. If launch data shows false disputes warrant a steeper penalty, we'll split them then.
+- **Polymorphic reports (9.3)** — one table backs both user and listing reports. Idempotency via `UNIQUE(reporter_id, reportable_type, reportable_id)`. Self-reports rejected at the service layer (own user, own listing).
+- **TrustScore.firstOrCreate before increment (all three legs)** — repeating defensive pattern. A user can be the target of a penalty before any other code path has materialised their `trust_scores` row. Without `firstOrCreate` the `increment()` silently affects zero rows and the penalty never lands. This is now a Phase-9-wide invariant.
+- **`reports_against` reused across multiple feedback loops** — dismissed dispute (9.2) and upheld user/listing report (9.3) both increment the same column. Same weight, same semantic ("this user is getting flagged"). Avoids fragmenting the trust math across four near-identical columns.
+- **Audit tables are append-only** — `visit_dispute_resolutions` and `reports.status` transitions have no edit flow. A single decision is final. Manual reversals require direct DB editing + a fresh `TrustScoreService::recompute`. Phase 12 admin dashboard will add a support-driven reversal UI if launch data shows we need it.
+- **`SubscriptionExpiring`, `DisputeResolved`, `ReportResolved` are dispatched without listeners** — Phase 10 (Notifications) will register the listeners. The events define the boundary; the command/service code never changes when notification channels evolve.
+- **Admin endpoints share the `role:admin` middleware pattern** established by Phase 8 review management. New endpoints slot into the existing admin route groups in `routes/api.php` without scaffolding new auth surface.
+
+### Phase 9 — final tally
+
+| # | Commit | Sub-phase |
+|---|---|---|
+| 1 | `e64195e` | 9.1 — No-show penalty mechanic |
+| 2 | `c85173e` | 9.2 — Admin dispute resolution |
+| 3 | (this commit) | 9.3 — User-submitted reports + admin review |
+
+- 3 new tables (`reports`, `visit_dispute_resolutions`) + 1 additive column (`trust_scores.no_show_count`)
+- 4 new enums (`DisputeOutcome`, `ReportStatus`, `ReportReason`, plus existing payment/subscription enums untouched)
+- 3 new models (`Report`, `VisitDisputeResolution`) + factories
+- 3 new services (`VisitConfirmationService`, `VisitDisputeService`, `ReportService`)
+- 3 new domain events (`DisputeResolved`, `ReportResolved`, plus 9.1's `SubscriptionExpiring` from Phase 11 still pending its listener)
+- 1 new scheduled command (`visits:process-confirmations`)
+- 4 new endpoints (`POST /reports`, `GET /admin/reports`, `POST /admin/reports/{r}/review`, `POST /admin/visits/{v}/resolve-dispute`)
+- 1 new resource (`ReportResource`)
+- 1 new env var (`VISIT_CONFIRMATION_GRACE_HOURS`)
+- 1 new config weight (`trust.weights.no_show = -4`)
+- 5 new test files / 40 new tests / 102 new assertions
+
+Test trajectory across Phase 9: 433 → 473 (+40 tests, +102 assertions).
+
+### What's next
+
+Phase 10 — Notifications (DB-driven). Cross-cutting; wires user-facing notifications against the events Phases 9 + 11 have already wired up:
+
+- `App\Events\Subscriptions\SubscriptionExpiring` (Phase 11.5) — "your subscription expires in N days, renew now"
+- `App\Events\Visit\DisputeResolved` (Phase 9.2) — "your dispute was upheld/dismissed"
+- `App\Events\Reports\ReportResolved` (Phase 9.3) — "your report was upheld/dismissed" + target-side "you were reported and the report was upheld"
+- `App\Events\Grants\IdentityVerified` / `ProfileCompleted` / `ReviewSubmitted` (Phase 11.3) — already fire grant listeners; can also fire notification listeners
+
+Phase 10 will add a `notifications` table + `GET /api/v1/notifications` endpoint (paginated, filter by read/unread, mark-as-read). After Phase 10 → Phase 12 (Admin Dashboard, the final backend mini-phase before frontend integration).

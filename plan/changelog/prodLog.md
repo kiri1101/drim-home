@@ -4,6 +4,57 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-17] Phase 9.3 — User-submitted reports + admin review
+
+### TL;DR
+
+Users can flag scam agents / abusive renters / fake listings via `POST /api/v1/reports`. Admins triage via `GET /admin/reports` and resolve via `POST /admin/reports/{uuid}/review`. Upheld reports increment `reports_against` on the target user (or listing owner) and trigger a trust-score recompute. Phase 9 closes here.
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+One new table: `reports` — polymorphic on `reportable_type/id`, unique on `(reporter_id, reportable_type, reportable_id)` for idempotency. No data backfill.
+
+### No new env vars
+
+### New endpoints
+
+**`POST /api/v1/reports`** — `auth:sanctum`.
+- Body: `{ "target_type": "user" | "listing", "target_id": "uuid", "reason": ReportReason, "details"?: "..." }`.
+- `reason` values: `scam` / `fake_listing` / `misleading` / `inappropriate` / `harassment` / `other`.
+- `details` is free-text, max 2000 chars.
+- `201 Created` with the report resource.
+- `422` on bad target_type / reason / missing field.
+- `404 REPORT_TARGET_NOT_FOUND` if the target UUID doesn't resolve.
+- `500` (via `RuntimeException`) if you try to report yourself or your own listing. Phase 12's UI will wrap this into a friendlier message.
+- **Idempotent**: re-submitting against the same target returns the existing row (the frontend can safely retry without dedupe logic).
+
+**`GET /api/v1/admin/reports?status=pending&per_page=15`** — `auth:sanctum` + `role:admin`.
+- Paginated list, default filter `status=pending`. Other values: `upheld` / `dismissed` / `withdrawn`.
+
+**`POST /api/v1/admin/reports/{report_uuid}/review`** — `auth:sanctum` + `role:admin`.
+- Body: `{ "status": "upheld" | "dismissed", "notes"?: "..." }`. `notes` max 2000 chars.
+- `200 OK` with the updated report resource.
+- `422` on invalid status (only `upheld` and `dismissed` are accepted — you cannot review-to-pending).
+- `500` if the report has already been reviewed.
+
+### Reputation effect
+
+- **Upheld** → target user (or listing owner)'s `trust_scores.reports_against++`. Trust score recomputes immediately. Existing weight: `-3` per upheld report.
+- **Dismissed** → audit row stamped (reviewer, notes, timestamp), no reputation effect. Chronic spam reporters are handled via the existing admin role-strip path — there's no separate "reporter accuracy" counter today.
+- Resolution is final (no edit flow). Manual reversal: edit `reports.status` directly in DB, then re-run the recompute.
+
+### Frontend integration notes
+
+- The submit endpoint is idempotent — a "Report this user / listing" CTA can be safely retried. Show a "Report submitted" confirmation regardless of whether the row was newly created.
+- `details` is the field where users explain the issue; `reason` is the dropdown for categorization. Surface both on admin triage; both fields are required-ish (reason mandatory, details optional but strongly encouraged).
+- `ReportResource` hides `reviewer` / `reviewed_at` / `resolution_notes` from non-admin viewers — admin identities stay private to prevent retaliation.
+
+---
+
 ## [2026-05-17] Phase 9.2 — Admin dispute resolution
 
 ### TL;DR
