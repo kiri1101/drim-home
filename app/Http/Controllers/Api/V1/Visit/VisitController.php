@@ -8,8 +8,10 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Visit\BookVisitRequest;
 use App\Http\Requests\Visit\ConfirmVisitRequest;
 use App\Http\Requests\Visit\ListVisitRequest;
+use App\Http\Requests\Visit\ResolveDisputeRequest;
 use App\Http\Resources\V1\VisitResource;
 use App\Models\Visit;
+use App\Services\Visit\VisitDisputeService;
 use App\Services\Visit\VisitService;
 use Illuminate\Http\JsonResponse;
 
@@ -17,6 +19,7 @@ class VisitController extends Controller
 {
     public function __construct(
         private VisitService $visitService,
+        private VisitDisputeService $disputeService,
     ) {}
 
     /**
@@ -102,6 +105,31 @@ class VisitController extends Controller
         return response()->json([
             'data' => new VisitResource($visit),
             'message' => 'Visit disputed.',
+        ]);
+    }
+
+    /**
+     * Admin: resolve a disputed visit. Symmetric reputation outcomes —
+     * upheld penalises the agent, dismissed penalises the renter.
+     */
+    public function resolveDispute(ResolveDisputeRequest $request, Visit $visit): JsonResponse
+    {
+        $visit = $this->disputeService->resolve(
+            $visit,
+            $request->user(),
+            $request->outcome(),
+            $request->validated('notes'),
+        );
+
+        $visit->load([
+            'marketActivity',
+            'renter' => $this->visitService->renterWithTrustSignalsEagerLoader(),
+            'agent',
+        ]);
+
+        return response()->json([
+            'data' => new VisitResource($visit),
+            'message' => 'Dispute resolved.',
         ]);
     }
 }

@@ -4,6 +4,72 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-17] Phase 9.2 — Admin dispute resolution
+
+**Scope:** Wires `POST /api/v1/admin/visits/{visit}/resolve-dispute` so a moderator can close out a DISPUTED visit with a binding outcome. Symmetric reputation effects: upheld punishes the agent, dismissed punishes the renter for raising a false claim. Audit row in `visit_dispute_resolutions` is the single source of truth on who decided and when.
+
+### Outcome semantics
+
+| Outcome | Visit final state | Reputation effect |
+|---------|-------------------|-------------------|
+| `upheld` | `CANCELLED` | `agent.trust_scores.disputes_lost++` (renter "won" — legitimate concern) |
+| `dismissed` | `COMPLETED` | `renter.trust_scores.reports_against++` (false dispute → same penalty as a third-party report) |
+
+The dismissed→reports_against mapping reuses the existing reports_against counter and weight (`-3` in `config/trust.php`) rather than introducing a `false_disputes` column. Same reputational message — "this user makes unfounded accusations" — so collapsing into the existing counter keeps the weighting tractable. If launch data shows false disputes warrant a steeper penalty than third-party reports, we'll split them then.
+
+### Schema
+
+One new table: `visit_dispute_resolutions`
+
+- `visit_id` (FK + **unique** — one resolution per visit, ever).
+- `admin_id` (FK to users).
+- `outcome` (string-backed `DisputeOutcome` enum: `upheld` / `dismissed`).
+- `notes` (text, nullable — moderator's free-text rationale).
+- `resolved_at`, timestamps.
+
+Append-only by design — no edit flow, no soft delete. A single decision is final. The unique constraint on `visit_id` is the structural enforcement; the service-layer `status === DISPUTED` guard is the convenience check that surfaces a clean error instead of a Postgres unique-violation.
+
+### Service shape
+
+- **`App\Services\Visit\VisitDisputeService::resolve(Visit, User $admin, DisputeOutcome, ?notes): Visit`** is the single entry point. Wraps the whole thing in `DB::transaction(attempts: 3)` with `lockForUpdate` on the Visit row. Re-checks `status === DISPUTED` inside the lock so two concurrent admin actions can't both write a resolution.
+- Inside the transaction: ensure trust_scores row exists via firstOrCreate (same defensive pattern as Phase 9.1 — admins may resolve disputes for users whose trust row hasn't been materialised yet) → increment the relevant counter → write audit row → flip visit status → recompute the affected user's trust score → dispatch `App\Events\Visit\DisputeResolved`.
+- `DisputeResolved` carries `(Visit, DisputeOutcome, admin User)`. No listener wired today; Phase 10 (Notifications) will register one that surfaces the outcome to both parties.
+
+### Endpoint shape
+
+`POST /api/v1/admin/visits/{visit:uuid}/resolve-dispute`
+
+- Auth: `auth:sanctum` + `role:admin` middleware.
+- Body: `{ "outcome": "upheld" | "dismissed", "notes"?: "string up to 2000 chars" }`.
+- Response: `200 OK` with the updated `VisitResource`.
+- `422` on bad outcome value or missing field.
+- `500` (via `RuntimeException`) when the visit is not DISPUTED (e.g. already resolved, or never disputed). Phase 12 admin dashboard will wrap this in a friendlier error class; for now the bare exception is sufficient since the admin UI doesn't exist yet.
+
+### Files NEW
+
+- `app/Enums/DisputeOutcome.php` — `UPHELD` / `DISMISSED` + label().
+- `database/migrations/2026_05_17_001951_create_visit_dispute_resolutions_table.php`
+- `app/Models/VisitDisputeResolution.php` + `database/factories/VisitDisputeResolutionFactory.php`
+- `app/Services/Visit/VisitDisputeService.php`
+- `app/Events/Visit/DisputeResolved.php`
+- `app/Http/Requests/Visit/ResolveDisputeRequest.php`
+- `tests/Feature/Visit/ResolveDisputeTest.php` (10 tests)
+
+### Files CHANGED
+
+- `app/Http/Controllers/Api/V1/Visit/VisitController.php` — `resolveDispute()` action + constructor wires VisitDisputeService.
+- `routes/api.php` — `admin/visits/{visit}/resolve-dispute` route inside the existing admin group structure.
+
+### Test suite
+
+444 → 454 tests / 1107 → 1136 assertions, all green.
+
+### What's still ahead in Phase 9
+
+- **9.3 — Report system.** New polymorphic `reports` table (target User or MarketActivity). User-facing `POST /reports` + admin `GET /admin/reports` + `POST /admin/reports/{report}/review`. Upheld reports increment `reports_against` on the target user (or owner of the listing) and trigger recompute. Phase 9 closes when this lands.
+
+---
+
 ## [2026-05-17] Phase 9.1 — No-show penalty mechanic
 
 **Scope:** Makes the `no_show_count` field on `VisitResource` (published as hard-zero in Phase 14) real. A daily scheduled command scans SCHEDULED visits past `scheduled_at + visits.confirmation_grace_hours` and applies a no-show penalty to whichever party failed to confirm, then transitions the visit to EXPIRED and triggers a trust-score recompute.

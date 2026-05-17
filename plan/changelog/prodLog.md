@@ -4,6 +4,47 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-17] Phase 9.2 — Admin dispute resolution
+
+### TL;DR
+
+Admins can now resolve DISPUTED visits via `POST /api/v1/admin/visits/{visit_uuid}/resolve-dispute`. Symmetric reputation outcomes — upheld punishes the agent, dismissed punishes the renter. Audit trail in new `visit_dispute_resolutions` table.
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+One new table: `visit_dispute_resolutions` (visit_id, admin_id, outcome, notes, resolved_at). Unique on `visit_id` enforces one resolution per visit ever. No data backfill.
+
+### No new env vars
+
+### New endpoint
+
+**`POST /api/v1/admin/visits/{visit_uuid}/resolve-dispute`** — requires `auth:sanctum` + `role:admin`.
+
+- Body: `{ "outcome": "upheld" | "dismissed", "notes"?: "..." }` (notes max 2000 chars).
+- `200 OK` with the updated VisitResource.
+- `422` on invalid outcome value.
+- `500` when visit isn't DISPUTED (already resolved / never disputed). Phase 12's admin UI will wrap this into a friendlier message — backend stays minimal for now.
+
+### Outcome rules (for support / fraud investigations)
+
+| Outcome | Visit final state | Reputation effect |
+|---------|-------------------|-------------------|
+| `upheld` | `CANCELLED` | `agent.disputes_lost++` (renter's claim was legitimate) |
+| `dismissed` | `COMPLETED` | `renter.reports_against++` (false dispute → same counter as a third-party report) |
+
+Resolution is final — no edit flow, no decision reversal. Manual reversal requires direct DB editing + trust recompute. Phase 12 admin dashboard will add a UI for support-driven reversals if launch data shows we need it.
+
+### Frontend integration notes
+
+- Surface `notes` on the moderator-facing list/detail views. Both parties' UIs do NOT see notes (private admin rationale). Phase 10 notifications will deliver the outcome + a short user-facing message; notes stay admin-only.
+- The visit moves to CANCELLED or COMPLETED on resolution — refresh the visit list/detail when an admin acts.
+
+---
+
 ## [2026-05-17] Phase 9.1 — No-show penalty mechanic
 
 ### TL;DR

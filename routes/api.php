@@ -150,6 +150,11 @@ Route::prefix('v1')->group(function () {
             Route::get('/status', [VerificationController::class, 'status']);
         });
 
+        // Admin: Visit dispute resolution (Phase 9.2)
+        Route::prefix('admin/visits')->middleware('role:admin')->group(function () {
+            Route::post('/{visit}/resolve-dispute', [VisitController::class, 'resolveDispute']);
+        });
+
         // Admin: Review management
         Route::prefix('admin/reviews')->middleware('role:admin')->group(function () {
             Route::get('/', [ReviewController::class, 'adminIndex']);
