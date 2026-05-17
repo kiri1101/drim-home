@@ -23,6 +23,7 @@ class TrustScoreService
                 'disputes_won' => 0,
                 'disputes_lost' => 0,
                 'reports_against' => 0,
+                'no_show_count' => 0,
             ],
         );
 
@@ -44,6 +45,7 @@ class TrustScoreService
         $score += $trustScore->disputes_won * $weights['disputes_won'];
         $score += $trustScore->disputes_lost * $weights['disputes_lost'];
         $score += $trustScore->reports_against * $weights['reports_against'];
+        $score += $trustScore->no_show_count * $weights['no_show'];
 
         $score = max((float) config('trust.min_score'), min((float) config('trust.max_score'), $score));
 
@@ -70,6 +72,7 @@ class TrustScoreService
                 'disputes_won' => 0,
                 'disputes_lost' => 0,
                 'reports_against' => 0,
+                'no_show_count' => 0,
             ],
         );
     }

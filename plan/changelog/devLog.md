@@ -4,6 +4,74 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-17] Phase 9.1 — No-show penalty mechanic
+
+**Scope:** Makes the `no_show_count` field on `VisitResource` (published as hard-zero in Phase 14) real. A daily scheduled command scans SCHEDULED visits past `scheduled_at + visits.confirmation_grace_hours` and applies a no-show penalty to whichever party failed to confirm, then transitions the visit to EXPIRED and triggers a trust-score recompute.
+
+### Penalty rules
+
+- Only renter confirmed → agent no-showed → `agent.trust_scores.no_show_count++`.
+- Only agent confirmed → renter no-showed → `renter.trust_scores.no_show_count++`.
+- Neither confirmed → renter holds the bag (renter booked the slot, absent any signal we hold them responsible).
+- Both confirmed → never reaches this service; handled by the existing `confirm()` flow which marks the visit COMPLETED.
+
+### Schema
+
+One additive migration on `trust_scores`:
+
+- `no_show_count` — `unsignedInteger` `default 0`, positioned after `reports_against` so it keeps the reputation-counters cluster contiguous. No backfill needed; existing rows default to zero.
+
+### Service + command shape
+
+- **`App\Services\Visit\VisitConfirmationService`** — owns the policy. `processOverdue(?Carbon $at = null): int` scans + applies the penalty for every overdue visit, returns the processed count. `penalize(Visit): void` is public so future flows (admin "force-expire" action, manual retry) can reuse the single-visit path.
+- **`App\Console\Commands\ProcessVisitConfirmations`** — signature `visits:process-confirmations`, no options. Calls the service, prints the count. Scheduled in `routes/console.php` to run daily at 02:00 UTC (deliberately the lowest-traffic window so trust recomputes don't compete with peak load).
+
+### Trust integration
+
+- `config/trust.php` gains a `weights.no_show = -4` entry. Lighter than `disputes_lost = -5` because a single no-show is forgivable (calendar mistakes happen); the negative weight compounds quickly across repeat offenders, which is what we want.
+- `TrustScoreService::recompute` adds `+= no_show_count * weights['no_show']` alongside the existing disputes/reports terms. No new code paths — fits cleanly in the existing pipeline.
+- `TrustScoreService::getScore` + `recompute` `firstOrCreate` defaults now include `no_show_count => 0` so new trust rows materialise complete.
+
+### Idempotency + concurrency
+
+The service does its work inside a `DB::transaction(attempts: 3)` block with `lockForUpdate` on the Visit row. If the row's status has already moved off SCHEDULED inside the lock (e.g. another command instance just processed it, or a confirm() call slipped in), the transaction is a no-op. Concurrent command runs are safe.
+
+### Trust-score row creation inside `penalize`
+
+A user can be the target of a no-show penalty before they've otherwise had reason to materialise their `trust_scores` row (specifically: nothing in the trust pipeline auto-creates rows for renters; only agents who receive reviews get auto-created). The penalize() path explicitly `firstOrCreate`s the row before the `increment()` so the `UPDATE` is guaranteed to find a target. Without this guard the increment silently affects zero rows and the count never lands.
+
+### Resource layer
+
+`VisitResource::renterWithTrustSignals` no longer hard-codes `no_show_count => 0`; it reads `$renter->trustScore?->no_show_count ?? 0`. The eager loader already pulls `trustScore` so this is zero-cost.
+
+### Files NEW
+
+- `database/migrations/2026_05_16_235742_add_no_show_count_to_trust_scores_table.php`
+- `app/Services/Visit/VisitConfirmationService.php`
+- `app/Console/Commands/ProcessVisitConfirmations.php`
+- `tests/Feature/Visit/NoShowMechanicTest.php` (11 tests)
+
+### Files CHANGED
+
+- `app/Models/TrustScore.php` — fillable + property doc.
+- `database/factories/TrustScoreFactory.php` — default `no_show_count => 0`.
+- `app/Services/Review/TrustScoreService.php` — `recompute()` folds no-show weight, both factory paths default the new column.
+- `config/trust.php` — `weights.no_show = -4`.
+- `config/visits.php` — new `confirmation_grace_hours` (env `VISIT_CONFIRMATION_GRACE_HOURS`, default 24).
+- `app/Http/Resources/V1/VisitResource.php` — real `no_show_count` from `trustScore`.
+- `routes/console.php` — daily 02:00 UTC schedule for `visits:process-confirmations`.
+
+### Test suite
+
+433 → 444 tests / 1086 → 1107 assertions, all green.
+
+### What's still ahead in Phase 9
+
+- **9.2 — Dispute resolution (admin endpoint).** Symmetric reputation effects: upheld → `agent.disputes_lost++`; dismissed → `renter.reports_against++` (false-dispute penalty). Recompute fires after either outcome. New audit row in `visit_dispute_resolutions` (TBD: separate table vs columns on `visits`).
+- **9.3 — Report system.** New polymorphic `reports` table (target User or MarketActivity). User-facing `POST /reports` + admin `GET /admin/reports` + `POST /admin/reports/{report}/review`. On upheld, increments `reports_against` on the target user (or owner of the listing) and triggers recompute.
+
+---
+
 ## [2026-05-17] Phase 11.6 — End-to-end lifecycle verification + Phase 11 close
 
 **Scope:** No production code changes. Adds `tests/Feature/Subscription/EndToEndLifecycleTest.php` — 6 integration tests that wire every Phase 11 subsystem together (signup → grants → gate-service → soft paywall → CinetPay charge → webhook → reminder command → admin CLI). Per-subsystem unit tests are intentionally left as-is; the new file only covers the seams between them.

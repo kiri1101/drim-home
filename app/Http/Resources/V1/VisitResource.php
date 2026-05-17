@@ -72,7 +72,7 @@ class VisitResource extends JsonResource
             [
                 'trust_score' => $renter->trustScore?->score,
                 'completed_visits_count' => (int) $completedVisits,
-                'no_show_count' => 0,
+                'no_show_count' => (int) ($renter->trustScore?->no_show_count ?? 0),
                 'identity_verified' => $renter->isIdentityVerified(),
             ],
         );

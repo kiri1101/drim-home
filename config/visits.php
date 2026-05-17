@@ -22,4 +22,17 @@ return [
     | TOO_MANY_PENDING_VISITS.
     */
     'max_concurrent_pending' => (int) env('VISIT_MAX_CONCURRENT_PENDING', 3),
+
+    /*
+    |--------------------------------------------------------------------------
+    | No-show grace window
+    |--------------------------------------------------------------------------
+    | Hours past `scheduled_at` that a SCHEDULED visit can sit unresolved
+    | before the platform treats it as a no-show. The scheduled command
+    | `visits:process-confirmations` scans for such visits and (a) increments
+    | `trust_scores.no_show_count` on whichever party did not confirm, then
+    | (b) transitions the visit to EXPIRED. Tunable per environment if
+    | launch metrics show users need more leeway.
+    */
+    'confirmation_grace_hours' => (int) env('VISIT_CONFIRMATION_GRACE_HOURS', 24),
 ];

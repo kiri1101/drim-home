@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property int $disputes_won
  * @property int $disputes_lost
  * @property int $reports_against
+ * @property int $no_show_count
  * @property Carbon|null $last_computed_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -35,6 +36,7 @@ use Illuminate\Support\Carbon;
     'disputes_won',
     'disputes_lost',
     'reports_against',
+    'no_show_count',
     'last_computed_at',
 ])]
 class TrustScore extends Model

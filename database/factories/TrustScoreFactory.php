@@ -26,6 +26,7 @@ class TrustScoreFactory extends Factory
             'disputes_won' => 0,
             'disputes_lost' => 0,
             'reports_against' => 0,
+            'no_show_count' => 0,
             'last_computed_at' => null,
         ];
     }

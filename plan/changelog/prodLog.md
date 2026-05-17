@@ -4,6 +4,58 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-17] Phase 9.1 — No-show penalty mechanic
+
+### TL;DR
+
+Daily 02:00 UTC scheduled command (`visits:process-confirmations`) scans SCHEDULED visits past `scheduled_at + VISIT_CONFIRMATION_GRACE_HOURS` (default 24h) and applies a trust-score penalty to whichever party didn't confirm. Visit transitions to EXPIRED. The `no_show_count` field on `VisitResource` (published as hard-zero since Phase 14) now reflects real data.
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+One additive migration: `add_no_show_count_to_trust_scores_table` — adds `no_show_count` unsigned integer default 0 to `trust_scores`. Reversible. No data backfill.
+
+### New env var
+
+- **`VISIT_CONFIRMATION_GRACE_HOURS`** — integer, default `24`. Hours past `scheduled_at` a SCHEDULED visit can sit unresolved before the platform treats it as a no-show. Tune per environment if launch metrics show users need more leeway (e.g. test/staging: shorten to a few hours for QA; production: leave at 24).
+
+### New scheduled job
+
+`visits:process-confirmations` runs daily at 02:00 UTC (lowest-traffic window). Cron just needs `php artisan schedule:run` every minute as usual. The command is idempotent — overlapping runs are no-ops thanks to `withoutOverlapping` + per-visit row locks.
+
+### Behavior change — VisitResource shape
+
+`renter.no_show_count` on `VisitResource` now reflects real data. Frontend shape is unchanged; the value is just no longer always `0`. If your frontend hard-coded "0 is fine" anywhere, audit it now.
+
+### Trust-score weight
+
+New entry in `config/trust.php`:
+
+```php
+'weights' => [
+    // ... existing ...
+    'no_show' => -4,
+],
+```
+
+Penalty is lighter than `disputes_lost` (`-5`) because a single no-show is forgivable; the weight compounds across repeat offenders. Tunable if launch data shows the calibration is off.
+
+### Penalty rules (for support / fraud investigations)
+
+| Renter confirmed | Agent confirmed | Penalty target |
+|------------------|-----------------|----------------|
+| ✅ | ❌ | Agent |
+| ❌ | ✅ | Renter |
+| ❌ | ❌ | Renter (booked the slot) |
+| ✅ | ✅ | n/a — visit marked COMPLETED before scan reaches it |
+
+A penalised visit is permanent (`status=EXPIRED`); the count is also permanent (no auto-decay yet). Manual reversal requires a support intervention: zero the relevant `trust_scores.no_show_count` and re-run recompute. Phase 12 admin dashboard will add a UI for this.
+
+---
+
 ## [2026-05-17] Phase 11.5 — CinetPay direct subscription charge flow
 
 ### TL;DR
