@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
@@ -162,6 +163,11 @@ Route::prefix('v1')->group(function () {
         Route::prefix('verification')->group(function () {
             Route::post('/', [VerificationController::class, 'submit']);
             Route::get('/status', [VerificationController::class, 'status']);
+        });
+
+        // Admin: dashboard metrics (Phase 12.3)
+        Route::prefix('admin/metrics')->middleware('role:admin')->group(function () {
+            Route::get('/overview', [AdminMetricsController::class, 'overview']);
         });
 
         // Admin: audit trail (Phase 12.1)

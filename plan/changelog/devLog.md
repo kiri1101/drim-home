@@ -4,6 +4,45 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-24] Phase 12.3 — Dashboard metrics overview
+
+**Scope:** One read-only aggregate endpoint for the admin dashboard. No new tables, no audit (nothing mutates). Computed live, per the scoping decision.
+
+### `GET /api/v1/admin/metrics/overview` (`role:admin`)
+
+Returns a single snapshot via `AdminMetricsService::overview()`:
+
+- **users** — `total`, `by_role` (renter/agent/admin counts), `suspended`, `new_last_7_days`, `new_last_30_days`.
+- **queues** — moderation backlogs that need attention: `pending_verifications`, `pending_reports`, `disputed_visits`.
+- **subscriptions** — `active`, `by_audience` (agent/renter via a join on `plans.audience`), `expiring_within_7_days`.
+- **grants** — `active` (UserGrant `expires_at > now`).
+- **revenue** — per-currency `all_time` + `last_30_days` from **completed** `payment_transactions` only (joined to `currencies` for the iso code; the 30-day window is a `SUM(CASE WHEN created_at >= ? …)` so it's one grouped query, not N).
+- `generated_at` timestamp so the client can show snapshot freshness.
+
+### Why live, no cache
+
+Plain aggregate count queries — exact and trivial at launch volume. A short-TTL cache can be layered behind the same response contract later if the endpoint ever gets hot; nothing here locks that out. (Confirmed at scoping.)
+
+### Files NEW
+
+- `app/Services/Admin/AdminMetricsService.php`.
+- `app/Http/Controllers/Api/V1/Admin/AdminMetricsController.php`.
+- `tests/Feature/Admin/AdminMetricsTest.php` — 4 tests: 401 / non-admin 403 / structure / a precise-count assertion over a seeded dataset (roles, suspended, all three queues, active+expiring subscriptions, active grant, completed-vs-pending revenue).
+
+### Files CHANGED
+
+- `routes/api.php` — `admin/metrics` route group.
+
+### Note
+
+The metrics test pins its subscription/grant plan to `Plan::factory()->forAgents(5)` — same `(audience, tier_rank)` unique-index hazard called out in 12.2; any test creating subscriptions/grants must pin the plan rather than let the factory roll a random tier.
+
+### Tests
+
+4 new (526 total / 1357 assertions, all green).
+
+---
+
 ## [2026-05-24] Phase 12.2 — User management & moderation
 
 **Scope:** Admin user directory + moderation actions (suspend/reactivate, role assign/strip), each writing an audit row via the 12.1 `AdminAuditService`. This is the surface that backs "the admin role-strip path" `ReportService` always referred to but never had.

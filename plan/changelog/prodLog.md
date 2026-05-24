@@ -4,6 +4,20 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-24] Phase 12.3 — Dashboard metrics overview
+
+### TL;DR
+
+One read-only admin endpoint returning an aggregate dashboard snapshot.
+
+### No migrations, no env vars, no breaking changes
+
+### New endpoint
+
+- **`GET /api/v1/admin/metrics/overview`** (`auth:sanctum` + `role:admin`) — `{ users, queues, subscriptions, grants, revenue, generated_at }`. Revenue counts only completed payments, grouped by currency (all-time + last 30 days). Computed live per request.
+
+---
+
 ## [2026-05-24] Phase 12.2 — User management & moderation
 
 ### TL;DR
