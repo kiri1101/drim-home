@@ -4,6 +4,58 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-24] Phase 10.1 — Notification infrastructure + event listeners
+
+**Scope:** First leg of Phase 10 (Notifications). Adds the `notifications` table, six `database`-channel `Notification` classes, and six auto-discovered listeners that turn the domain events Phases 9 & 11 left dangling into in-app notifications. Dispatch side only — no read/list API yet (that's 10.2).
+
+### Architecture: per-event classes now, DB-driven config deferred to Phase 12
+
+`strategy.md` originally specced a DB-driven notification system: a `notification_types` registry, a `user_notification_preferences` table, and a generic `DrimNotification` that reads config at dispatch ("adding a notification = insert a row"). We deliberately **superseded** that for launch (confirmed 2026-05-24) in favour of concrete per-event classes.
+
+**Why:** faster to ship, each notification's payload shape is explicit and directly testable, and nothing is locked in — Phase 12 can layer the registry + preferences on top, at which point these classes gain a config lookup rather than being discarded. The accepted trade-off: until Phase 12, a new notification type needs a code change (class + listener), not a DB insert. This mirrors how Phase 11 evolved away from its own original strategy.md spec. The deferred design is preserved in `strategy.md` under "Original design (deferred to Phase 12)".
+
+### Decisions (confirmed at kickoff)
+
+- **In-app only** at launch (`database` channel). Email/SMS deferred — no SES/Resend/SMTP setup until there's a clear ROI signal.
+- **One notification row per event.** Aggregation is a Phase 12 polish item.
+- **Laravel's built-in `notifications` table** (`php artisan notifications:table`) + the `Notifiable` trait already on `User`. Only users are notifiable and the payload is jsonb, so the framework defaults fit — no custom table.
+- **All listed events** notify, including the grant-reward events. Category muting lands in Phase 12.
+
+### Stable `databaseType()` slugs
+
+Each notification overrides `databaseType()` to return a stable slug (`subscription_expiring`, `dispute_resolved`, `report_resolved`, `identity_verified`, `profile_completed`, `review_milestone`) stored in the `type` column instead of the default class FQCN. This decouples the frontend's type discriminator from PHP class names so we can rename/move classes without breaking the client contract.
+
+### Recipient resolution
+
+- **DisputeResolved** → both `visit->renter` and `visit->agent`, each with an `audience` flag (`renter`/`agent`) so the frontend renders side-appropriate copy for the same outcome.
+- **ReportResolved** → the reporter always (`audience: reporter`); the reported party only when **upheld** (`audience: target`). A dismissed report carries no signal to the accused — surfacing it would just invite retaliation. Target user is resolved User→self / MarketActivity→owner, mirroring `ReportService::resolveTargetUserId`; resolves to `null` (skip) if the account/listing no longer exists (the reputation penalty still landed by id — we just don't notify a missing account).
+- **ReviewSubmitted** → the milestone listener gates on `reviewerReviewCount === 5`, mirroring the grant listener, so only the milestone review notifies.
+
+### Co-existence with grant listeners
+
+`IdentityVerified`, `ProfileCompleted`, and `ReviewSubmitted` now have **two** listeners each — the existing `Listeners/Grants/Issue…` plus the new `Listeners/Notifications/Send…`. Laravel's auto-discovery binds both; they're independent, so the notification listener cannot see the grant listener's result. The reward amount is therefore intentionally left out of the payload (the frontend renders reward copy) until the Phase 12 config registry can supply it.
+
+### Synchronous by design
+
+Notifications don't implement `ShouldQueue` — the `database` channel write is a cheap synchronous insert in the dispatching request/command. This avoids requiring a running queue worker for notifications to appear, which matters for the daily `subscriptions:check-expiring` command and admin actions.
+
+### Index
+
+`notifications` gets a composite index `(notifiable_id, notifiable_type, read_at, created_at)` to back the 10.2 list endpoint (a user's notifications, unread-first, newest-first, with an optional unread-only filter).
+
+### Files NEW
+
+- `database/migrations/..._create_notifications_table.php` — Laravel default + the listing index.
+- `app/Notifications/{SubscriptionExpiring,DisputeResolved,ReportResolved,IdentityVerified,ProfileCompleted,ReviewMilestone}Notification.php`.
+- `app/Listeners/Notifications/Send{…}Notification.php` (six, auto-discovered).
+- `tests/Feature/Notification/NotificationListenersTest.php` — 9 tests asserting each event produces the right DB notification (recipient, type slug, payload, and the dismissed/non-milestone negative cases).
+
+### Tests
+
+9 new (482 total / 1208 assertions, all green).
+
+---
+
 ## [2026-05-17] Phase 9.3 — User-submitted reports + admin review. Phase 9 closes.
 
 **Scope:** Final leg of Phase 9. Adds a polymorphic `reports` table backing user-submitted reports against either another user (scam agent, abusive renter) or a listing (fake / duplicate / misleading). Admins triage via two new endpoints; upheld reports increment `reports_against` on the target user (or listing owner) and trigger a trust-score recompute.

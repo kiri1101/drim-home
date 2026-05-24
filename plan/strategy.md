@@ -488,6 +488,12 @@ Typing indicators broadcast-only — not persisted.
 
 #### Notifications (DB-driven)
 
+> **Superseded for Phase 10 launch (confirmed 2026-05-24).** The original DB-driven config design below (a `notification_types` registry + `user_notification_preferences` + a generic `DrimNotification` class that reads config at dispatch) is **deferred to Phase 12**. Phase 10 ships the simpler, code-per-type approach: Laravel's built-in `notifications` table + one concrete `Notification` class per event + one auto-discovered listener per event (mirroring `app/Listeners/Grants/`), in-app (`database`) channel only, one notification row per event. Rationale: faster to launch, each notification's payload shape is explicit and directly testable, and nothing is locked in — Phase 12 layers the `notification_types` registry + preferences on top, at which point the per-event classes gain a config lookup rather than being thrown away. Trade-off accepted: until Phase 12, adding a new notification type needs a code change (new class + listener) rather than a DB insert. This mirrors how Phase 11 evolved away from its own original strategy.md spec.
+>
+> Phase 10 wires listeners against events already dispatched without listeners: `SubscriptionExpiring` (11.5), `DisputeResolved` (9.2), `ReportResolved` (9.3), and the grant events `IdentityVerified`/`ProfileCompleted`/`ReviewSubmitted` (11.3, co-existing with their grant listeners). Plus two new events introduced in Phase 10: `LoginFromNewDevice` (deferred D1 item) and `VisitNoShow`.
+
+##### Original design (deferred to Phase 12)
+
 **`notification_types`**
 | Column | Type | Notes |
 |--------|------|-------|

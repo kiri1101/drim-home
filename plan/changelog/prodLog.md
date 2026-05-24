@@ -4,6 +4,34 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-24] Phase 10.1 — Notification infrastructure + event listeners
+
+### TL;DR
+
+Domain events that previously had no side effect (subscription expiring, dispute resolved, report resolved, identity verified, profile completed, review milestone) now create in-app notifications stored in a new `notifications` table. Dispatch side only — the read/list API arrives in 10.2.
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+One new table: `notifications` (Laravel's standard schema — uuid PK, morph `notifiable`, `data` jsonb, `read_at`) plus a composite index `(notifiable_id, notifiable_type, read_at, created_at)`. No data backfill.
+
+### No new env vars
+
+In-app only at launch; no mail/SMS configuration required.
+
+### No new endpoints
+
+Listeners run on existing flows (admin dispute/report resolution, identity approval, review submission) and the daily `subscriptions:check-expiring` command. Notifications are written synchronously — **no queue worker required** for them to appear.
+
+### Behavioural note
+
+`IdentityVerified` / `ProfileCompleted` / `ReviewSubmitted` now fire a second listener each (alongside the existing grant-issuing listener). No change to grant behaviour; the new listener only writes a notification row.
+
+---
+
 ## [2026-05-17] Phase 9.3 — User-submitted reports + admin review
 
 ### TL;DR
