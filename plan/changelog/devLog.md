@@ -4,6 +4,51 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-24] Phase 12.1 — Admin foundations: audit log + suspension enforcement
+
+**Scope:** First leg of Phase 12 (Admin Dashboard — **admin REST API only**; the admin UI is a separate later Nuxt project). Builds the two cross-cutting foundations every later sub-phase leans on: an append-only admin audit trail, and actual enforcement of account suspension. No moderation endpoints yet (that's 12.2) — this is the scaffolding plus the read side of the audit log.
+
+### Why suspension enforcement comes first
+
+`ProfileStatus::SUSPENDED` has existed since Phase 1 and `ReportService` already refers to "the existing admin role-strip path" — but **nothing enforced it**: a suspended user's Sanctum token kept working, and since the login endpoint is public, they could even mint a fresh one. `EnsureActiveAccount` (alias `active`) now sits on the whole `auth:sanctum` group and returns `403 ACCOUNT_SUSPENDED` for any suspended account, regardless of token state. This had to land before 12.2 can meaningfully "suspend" anyone. `User::isSuspended()` added (mirrors `isIdentityVerified()`).
+
+Existing tests unaffected: `ProfileFactory` defaults to `ACTIVE`, so only explicitly-suspended users hit the gate.
+
+### Audit trail design
+
+`admin_audit_logs` is **append-only** (no edit/delete flow, matching the Phase 9 reputation-audit convention). One `AdminAuditService::record()` entry point so the row shape lives in one place; every mutating admin action in 12.2–12.6 will call it.
+
+- `action` is a **slug string** (`user.suspended`, `grant.issued`, …), not an enum — same convention as notification `databaseType()` slugs: the frontend maps copy, and we don't churn an enum every sub-phase. A typo-safety `AdminActionType` enum can back the writer calls when 12.2 introduces them, but the column and API contract stay string.
+- `target` is a **nullable morph** so one table covers actions against users, campaigns, notification types, settings — whatever 12.2+ act on. `metadata` jsonb carries the reason / before-after context; empty array normalises to `null`.
+- Indexes: `(admin_id, created_at)` and `(action, created_at)` for the two obvious filters; the morph index comes free from `nullableMorphs`.
+
+### Read endpoint
+
+`GET /api/v1/admin/audit-logs` (`role:admin`) — newest first, paginated, optional `action` and `admin_uuid` filters. `AdminAuditLogResource` serialises `target` as a `{type, id}` pair (short morph alias + the target's uuid when loaded, else raw key), mirroring `ReportResource`'s target shape.
+
+### Files NEW
+
+- `database/migrations/..._create_admin_audit_logs_table.php`.
+- `app/Models/AdminAuditLog.php` (+ `AdminAuditLogFactory` with a `forTarget()` state).
+- `app/Services/Admin/AdminAuditService.php` — `record(admin, action, ?target, metadata)`.
+- `app/Http/Middleware/EnsureActiveAccount.php` (+ `active` alias in `bootstrap/app.php`).
+- `app/Http/Controllers/Api/V1/Admin/AdminAuditLogController.php` + `app/Http/Requests/Admin/ListAuditLogsRequest.php` + `app/Http/Resources/V1/AdminAuditLogResource.php`.
+
+### Files CHANGED
+
+- `app/Models/User.php` — `isSuspended()` + `ProfileStatus` import.
+- `routes/api.php` — `active` middleware on the auth group; `admin/audit-logs` route.
+
+### Tests
+
+11 new (507 total / 1272 assertions, all green): suspension gate (active passes / suspended 403 on `/auth/me` and `/notifications` / `isSuspended()` model check) + audit service (records with target+metadata / null metadata) + endpoint (401 / non-admin 403 / list newest-first / filter by action / polymorphic target serialisation).
+
+### Settled at kickoff (the four open questions)
+
+Audit log: **build it** (this commit). Metrics: **compute live**. Trust config: **stays in `config/trust.php`** (not admin-tunable — changing reputation math live needs a backfill we won't build at launch). Campaigns (12.4): **edit-only** over the 8 seeded campaigns (no freeform create, which would risk silently-dead `type↔config` combos).
+
+---
+
 ## [2026-05-24] Phase 10.3 — New-device login + no-show triggers. Phase 10 closes.
 
 **Scope:** The two notification triggers that needed new events to exist (everything else in 10.1 reused events Phases 9/11 already dispatched). Adds `LoginFromNewDevice` and `VisitNoShow`, their notifications + listeners, and an e2e test driving both through real flows. Phase 10 closes here.

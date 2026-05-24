@@ -2027,3 +2027,69 @@ Phase 10 — Notifications (DB-driven). Cross-cutting; wires user-facing notific
 - `App\Events\Grants\IdentityVerified` / `ProfileCompleted` / `ReviewSubmitted` (Phase 11.3) — already fire grant listeners; can also fire notification listeners
 
 Phase 10 will add a `notifications` table + `GET /api/v1/notifications` endpoint (paginated, filter by read/unread, mark-as-read). After Phase 10 → Phase 12 (Admin Dashboard, the final backend mini-phase before frontend integration).
+
+---
+
+## [2026-05-24] Phase 12 — Admin Dashboard (SCOPE — confirmed direction, not yet implemented)
+
+Phase 10 closed (`5dc4498`). Phase 12 is the **last backend mini-phase before frontend**. This is the agreed scope from the 2026-05-24 scoping session.
+
+### Confirmed decisions
+
+- **Delivery: admin REST API only**, under `/api/v1/admin/...` guarded by `role:admin` (the established pattern). The admin *UI* is a separate later Nuxt frontend project — out of scope here. No Filament/Blade in the API backend.
+- **Modules in scope (all four):** user management & moderation · dashboard metrics · trial-grant config API · notification config + preferences.
+- **Platform config: slim `platform_settings`** — a small DB-backed override store for a handful of genuinely admin-tunable values, with config defaults as fallback. All obsolete post-pivot keys (escrow deadline, visit-fee commission) are dropped.
+
+### Reality check (what already exists vs gaps)
+
+- **Exists:** admin endpoints for reports (`/admin/reports`), reviews (`/admin/reviews`), verifications (`/admin/verifications`), dispute resolution (`/admin/visits/{v}/resolve-dispute`). These stay; Phase 12 does not rebuild them.
+- **Gap — user moderation:** `ProfileStatus::SUSPENDED` is defined and `ReportService` references "the existing admin role-strip path", but **no such path exists**. No suspend/reactivate, no role assignment, no `GET /admin/users`, and nothing enforces suspension (a suspended user's token would still work).
+- **Gap — grant config:** `grants:issue` is CLI-only; launch-promo activation is "via tinker". No API over `promotional_campaigns` / `user_grants`.
+- **Gap — notification config:** the Phase 10 deferral — no `notification_types` registry, no `user_notification_preferences`; the 8 listeners notify unconditionally.
+- **Gap — metrics:** none.
+- **Gap — platform_settings:** table never created.
+
+### Proposed sub-phase breakdown (one commit each)
+
+**12.1 — Foundations: audit log + suspension enforcement** *(recommended — confirm)*
+- `admin_actions` append-only audit table (`admin_id`, `action`, morph `target` nullable, `metadata` jsonb, `created_at`) + an `AdminAudit::record()` helper. Every mutating admin action in 12.2–12.6 writes one row → the whole phase is accountable.
+- `EnsureActiveAccount` middleware on the `auth:sanctum` group → `403 ACCOUNT_SUSPENDED` for suspended users. Without this, "suspend" is toothless.
+- `GET /api/v1/admin/audit-logs` (paginated, filterable).
+
+**12.2 — User management & moderation**
+- `GET /admin/users` (paginated; search name/email/phone; filter role/status/verified).
+- `GET /admin/users/{user}` — detail: profile, roles, trust_score, report/dispute/visit counts, subscription state.
+- `POST /admin/users/{user}/suspend` (reason) → set `SUSPENDED` + revoke tokens (immediate effect) + audit.
+- `POST /admin/users/{user}/reactivate` → `ACTIVE` + audit.
+- `POST /admin/users/{user}/roles` (assign) + `DELETE /admin/users/{user}/roles/{role}` (strip) + audit. Safety guards: can't strip the last admin, can't self-demote.
+- `AdminUserResource` (richer than `UserResource`). Reuses `User::assignRole`/`removeRole`.
+
+**12.3 — Dashboard metrics/overview**
+- `GET /admin/metrics/overview` — one aggregate snapshot: users (total, by role, new 7/30d, suspended), pending verification/report counts, disputed-visit count, active subscriptions by plan/audience + expiring-soon, completed-payment revenue (by currency, period + all-time), active grants. Read-only count queries; short-TTL cache optional. Timeseries endpoint deferred.
+
+**12.4 — Trial-grant config API** (over existing `promotional_campaigns` / `user_grants` + `GrantService`)
+- `GET /admin/campaigns`, `GET /admin/campaigns/{c}`, `PATCH /admin/campaigns/{c}` (flip `is_active`, set `starts_at`/`ends_at`, tune days — this replaces the tinker launch-promo flip), optional `POST /admin/campaigns`.
+- `POST /admin/grants` — manual issuance over the same logic as `grants:issue` (user, plan, days, reason) → feeds `FeatureGateService`.
+- `GET /admin/users/{user}/grants`. `CampaignResource` + `GrantResource`. Audited.
+
+**12.5 — Notification config + preferences** (the Phase 10 deferral — most invasive)
+- `notification_types` (key, name, description, category, `default_channels` jsonb, `is_active`) seeded for the 8 existing types; `user_notification_preferences` (user_id, type_id, `is_muted`, channel override; unique on the pair).
+- **Retrofit:** route the 8 Phase-10 listeners through a `NotificationPreferenceService::isAllowed($user, $typeKey)` gate (keyed on each notification's `databaseType()` slug) — muted-by-user or type-disabled-by-admin ⇒ no row written.
+- User endpoints: `GET /notification-preferences`, `PUT /notification-preferences/{type}`. Admin: `GET /admin/notification-types`, `PATCH /admin/notification-types/{type}`.
+
+**12.6 — Slim platform_settings**
+- `platform_settings` (unique `key`, `value` text, `value_type` enum, `description`) + `SettingValueType` enum + cached `platform_setting(key, default)` helper that reads DB override then falls back to config.
+- Wire only a small high-value set (candidates: `subscription.grace_days`, `visits.confirmation_grace_hours`, concurrent-pending cap; trust weights flagged as sensitive — decide at implementation). `GET /admin/settings`, `PATCH /admin/settings/{key}` (+ cache bust). Audited.
+
+**12.7 — e2e + wrap** — cross-module e2e (suspend blocks access end-to-end; launch-promo flip changes gate resolution; muted type suppresses a real notification), final changelog/memory, Phase 12 closes.
+
+### Open questions to settle at implementation kickoff
+
+1. **Audit log (12.1)** — include the `admin_actions` table + enforcement foundation, or skip auditing for launch? (Strong recommend: include.)
+2. **Campaign create** — full CRUD incl. `POST /admin/campaigns`, or edit-only over the 8 seeded campaigns?
+3. **platform_settings coverage** — exactly which tunables move behind the DB override (trust weights in or out?).
+4. **Metrics caching** — fine to compute live at launch volume, or add a short cache now?
+
+### Size note
+
+This is the largest remaining backend phase (~7 commits). 12.5 is the only piece that retrofits existing code (Phase 10 listeners); the rest is additive.

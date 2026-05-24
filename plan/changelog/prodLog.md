@@ -4,6 +4,34 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-24] Phase 12.1 — Admin foundations: audit log + suspension enforcement
+
+### TL;DR
+
+Account suspension is now **enforced** (it previously wasn't), and an append-only admin audit trail exists with a read endpoint. First leg of the admin-API phase; no moderation actions yet.
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+One new table: `admin_audit_logs` (append-only; uuid, admin_id, action slug, nullable morph target, jsonb metadata). No backfill.
+
+### No new env vars
+
+### Behavioural change (security) — note for ops
+
+- A new `EnsureActiveAccount` (`active`) middleware now guards **every** authenticated API route. Any account whose `profiles.status` is `suspended` receives `403 { code: "ACCOUNT_SUSPENDED" }` on all authenticated calls, even with a valid token. Setting a profile to `suspended` (currently only via direct DB edit; the admin endpoint lands in 12.2) immediately locks that user out.
+
+### New endpoint
+
+- **`GET /api/v1/admin/audit-logs`** (`auth:sanctum` + `role:admin`) — paginated, newest-first, optional `?action=` and `?admin_uuid=` filters.
+
+### No breaking changes for active users
+
+---
+
 ## [2026-05-24] Phase 10.3 — New-device login + no-show triggers. Phase 10 closes.
 
 ### TL;DR

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\PlanAudience;
+use App\Enums\ProfileStatus;
 use App\Enums\SocialProvider;
 use App\Enums\VerificationStatus;
 use App\Models\Concerns\HasUuid;
@@ -242,6 +243,16 @@ class User extends Authenticatable
         }
 
         return $this->identityVerifications()->where('status', VerificationStatus::APPROVED)->exists();
+    }
+
+    /**
+     * Whether the account has been administratively suspended. Drives the
+     * EnsureActiveAccount gate — a suspended user is locked out of every
+     * authenticated route regardless of token state.
+     */
+    public function isSuspended(): bool
+    {
+        return $this->profile?->status === ProfileStatus::SUSPENDED;
     }
 
     /**

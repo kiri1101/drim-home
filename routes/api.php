@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
@@ -67,7 +68,7 @@ Route::prefix('v1')->group(function () {
     Route::get('/trust-scores/{user}', [TrustScoreController::class, 'show']);
 
     // Auth routes (authenticated)
-    Route::middleware('auth:sanctum')->group(function () {
+    Route::middleware(['auth:sanctum', 'active'])->group(function () {
         Route::prefix('auth')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
             Route::get('/me', [AuthController::class, 'me']);
@@ -160,6 +161,11 @@ Route::prefix('v1')->group(function () {
         Route::prefix('verification')->group(function () {
             Route::post('/', [VerificationController::class, 'submit']);
             Route::get('/status', [VerificationController::class, 'status']);
+        });
+
+        // Admin: audit trail (Phase 12.1)
+        Route::prefix('admin/audit-logs')->middleware('role:admin')->group(function () {
+            Route::get('/', [AdminAuditLogController::class, 'index']);
         });
 
         // Admin: Visit dispute resolution (Phase 9.2)
