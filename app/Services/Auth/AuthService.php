@@ -7,6 +7,7 @@ namespace App\Services\Auth;
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
+use App\Events\Auth\LoginFromNewDevice;
 use App\Models\Profile;
 use App\Models\User;
 use App\Services\Country\CountryInferenceService;
@@ -107,7 +108,7 @@ class AuthService
             ]);
         }
 
-        $token = $this->issueToken($user, $deviceName, $userAgent);
+        $token = $this->issueToken($user, $deviceName, $userAgent, detectNewDevice: true);
 
         return [
             'user' => $user->load(['roles', 'profile.country']),
@@ -130,14 +131,30 @@ class AuthService
      * Issue a Sanctum token for $user, replacing any previous token with the
      * same device_name so the sessions list does not accumulate stale entries
      * for the same physical device.
+     *
+     * When $detectNewDevice is set (login only — never registration, where every
+     * device is trivially new), a {@see LoginFromNewDevice} event fires if the
+     * account has no live token under the resolved device name. Detection rides
+     * on active tokens rather than a persistent device registry, so a full
+     * logout then re-login on the same device re-notifies — an accepted launch
+     * trade-off that errs toward more security signals. A durable device history
+     * can land in Phase 12 if the noise warrants it.
      */
-    private function issueToken(User $user, ?string $deviceName, ?string $userAgent): string
+    private function issueToken(User $user, ?string $deviceName, ?string $userAgent, bool $detectNewDevice = false): string
     {
         $name = $this->resolveDeviceName($deviceName, $userAgent);
 
+        $isNewDevice = $detectNewDevice && ! $user->tokens()->where('name', $name)->exists();
+
         $user->tokens()->where('name', $name)->delete();
 
-        return $user->createToken($name)->plainTextToken;
+        $token = $user->createToken($name)->plainTextToken;
+
+        if ($isNewDevice) {
+            LoginFromNewDevice::dispatch($user, $name);
+        }
+
+        return $token;
     }
 
     /**

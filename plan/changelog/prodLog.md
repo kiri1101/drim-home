@@ -4,6 +4,23 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-24] Phase 10.3 — New-device login + no-show triggers. Phase 10 closes.
+
+### TL;DR
+
+Two more notification types now fire automatically: a **security notice on login from a new device**, and a **no-show notice** to the party penalised when a scheduled visit expires unconfirmed. No new endpoints — both hang off existing flows (`POST /auth/login` and the daily `visits:process-confirmations` command).
+
+### No migrations, no env vars
+
+### Behavioural notes
+
+- **New-device detection rides on active Sanctum tokens.** A user who fully logs out of a device and logs back in on it will get another "new device" notice (the device's token was deleted on logout). This is intentional for launch — it favours more security signals over fewer. Only `POST /auth/login` triggers it; registration never does.
+- **No-show** notifies only the penalised party. Fires synchronously inside the penalty transaction, so it only lands if the penalty itself commits.
+
+### No breaking changes
+
+---
+
 ## [2026-05-24] Phase 10.2 — Notification read/list API
 
 ### TL;DR

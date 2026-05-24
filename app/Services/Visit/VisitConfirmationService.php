@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace App\Services\Visit;
 
 use App\Enums\VisitStatus;
+use App\Events\Visit\VisitNoShow;
 use App\Models\TrustScore;
+use App\Models\User;
 use App\Models\Visit;
 use App\Services\Review\TrustScoreService;
 use Illuminate\Support\Carbon;
@@ -99,6 +101,12 @@ class VisitConfirmationService
             $locked->update(['status' => VisitStatus::EXPIRED]);
 
             $this->trustScoreService->recompute($offenderId);
+
+            $offender = User::query()->whereKey($offenderId)->first();
+
+            if ($offender !== null) {
+                VisitNoShow::dispatch($locked->refresh(), $offender);
+            }
         }, attempts: 3);
     }
 

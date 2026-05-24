@@ -4,6 +4,45 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-24] Phase 10.3 — New-device login + no-show triggers. Phase 10 closes.
+
+**Scope:** The two notification triggers that needed new events to exist (everything else in 10.1 reused events Phases 9/11 already dispatched). Adds `LoginFromNewDevice` and `VisitNoShow`, their notifications + listeners, and an e2e test driving both through real flows. Phase 10 closes here.
+
+### `LoginFromNewDevice` (the deferred D1 security signal)
+
+`AuthService::issueToken` gained a `bool $detectNewDevice` flag, passed `true` only from `login()` — never `register()`, where every device is trivially new and a security ping would be noise. When set, the event fires if the account has no live token under the resolved device name.
+
+**Detection rides on active Sanctum tokens, not a persistent device registry.** Consequence: a full logout (which deletes that device's token) followed by a re-login on the same device re-notifies. Accepted launch trade-off — it errs toward *more* security signals, which is the safe direction, and avoids new schema. A durable device-history table can land in Phase 12 if the noise warrants it. Documented inline on `issueToken`.
+
+Payload: `{ device_name }`. The notification fires inside the same flow as token issuance (synchronous), so it lands before the login response returns.
+
+### `VisitNoShow`
+
+Dispatched from `VisitConfirmationService::penalize` **inside the existing transaction**, after the EXPIRED transition + trust recompute, carrying the resolved offender as a `User`. Same transaction means a rolled-back penalty also rolls back the notification — no penalty, no notice. Only the **offender** (the penalised party) is notified, per the phase plan; the confirming party isn't pinged today (easy to extend to both with an audience flag, mirroring `DisputeResolved`, if product wants it). Offender resolution is unchanged — `renter`/`agent` per the existing rule table. Payload: `{ visit_id, scheduled_at }`.
+
+### Files NEW
+
+- `app/Events/Auth/LoginFromNewDevice.php` — `(User, deviceName)`.
+- `app/Events/Visit/VisitNoShow.php` — `(Visit, offender User)`.
+- `app/Notifications/{LoginFromNewDevice,VisitNoShow}Notification.php`.
+- `app/Listeners/Notifications/Send{LoginFromNewDevice,VisitNoShow}Notification.php` (auto-discovered).
+- `tests/Feature/Notification/NotificationTriggersE2ETest.php` — 6 e2e tests: login notifies on new device / not on same device / again on different device / not on registration; no-show notifies the offending agent (renter-only-confirmed) and the renter (neither confirmed).
+
+### Files CHANGED
+
+- `app/Services/Auth/AuthService.php` — new-device detection in `issueToken`, flagged from `login()`.
+- `app/Services/Visit/VisitConfirmationService.php` — dispatch `VisitNoShow` after the penalty lands.
+
+### Tests
+
+6 new (496 total / 1247 assertions, all green).
+
+### Phase 10 summary
+
+Three commits: 10.1 (infra + 6 listeners on existing events), 10.2 (read/list API), 10.3 (2 new triggers + e2e). Eight notification types total, all in-app (`database` channel), one-per-event, on Laravel's built-in `notifications` table. The DB-driven config registry + per-user preferences remain deferred to Phase 12 (see strategy.md). Next backend mini-phase: **Phase 12 — Admin Dashboard**.
+
+---
+
 ## [2026-05-24] Phase 10.2 — Notification read/list API
 
 **Scope:** Read side of Phase 10. Three `auth:sanctum` endpoints over the rows 10.1 writes: list (paginated, optional unread filter), mark-one-read, mark-all-read.
