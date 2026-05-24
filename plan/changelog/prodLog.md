@@ -4,6 +4,31 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-24] Phase 12.2 — User management & moderation
+
+### TL;DR
+
+Admins can now list/search users and moderate accounts: suspend (immediate lockout), reactivate, and assign/strip roles. Builds on the 12.1 audit log + suspension enforcement.
+
+### No migrations, no env vars
+
+### New endpoints (all `auth:sanctum` + `role:admin`)
+
+- `GET /api/v1/admin/users` — `?search=`, `?role=`, `?status=active|inactive|suspended`, `?verified=0|1`, `?per_page=`.
+- `GET /api/v1/admin/users/{uuid}` — detail (roles, trust, subscriptions).
+- `POST /api/v1/admin/users/{uuid}/suspend` — body `{reason?}`. Sets profile `suspended` + revokes the user's tokens immediately.
+- `POST /api/v1/admin/users/{uuid}/reactivate`.
+- `POST /api/v1/admin/users/{uuid}/roles` — body `{role: <role uuid>}`.
+- `DELETE /api/v1/admin/users/{uuid}/roles/{role uuid}`.
+
+### Guard responses (422)
+
+`CANNOT_SUSPEND_SELF`, `CANNOT_STRIP_LAST_ADMIN`, `CANNOT_SELF_DEMOTE` — the system can never be left without an administrator, and admins can't self-suspend or self-demote.
+
+### No breaking changes
+
+---
+
 ## [2026-05-24] Phase 12.1 — Admin foundations: audit log + suspension enforcement
 
 ### TL;DR

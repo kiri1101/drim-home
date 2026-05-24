@@ -4,6 +4,60 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-24] Phase 12.2 — User management & moderation
+
+**Scope:** Admin user directory + moderation actions (suspend/reactivate, role assign/strip), each writing an audit row via the 12.1 `AdminAuditService`. This is the surface that backs "the admin role-strip path" `ReportService` always referred to but never had.
+
+### Endpoints (all `role:admin`)
+
+- `GET /admin/users` — paginated directory. Search across name/email/phone (Postgres `ilike`), filter by `role`, profile `status`, and `verified` (identity-verification state, via `whereHas`/`whereDoesntHave` on approved verifications).
+- `GET /admin/users/{user}` — full detail: roles, profile, trust breakdown, subscriptions.
+- `POST /admin/users/{user}/suspend` — flag profile `SUSPENDED`, **revoke all tokens** (immediate lockout; the 12.1 `active` middleware then blocks any re-login), audit with optional reason.
+- `POST /admin/users/{user}/reactivate` — back to `ACTIVE` (tokens not restored — fresh login required), audit.
+- `POST /admin/users/{user}/roles` — assign a role (body `{role: <uuid>}`), audit.
+- `DELETE /admin/users/{user}/roles/{role}` — strip a role (uuid-bound), audit.
+
+### Role removal = hard detach
+
+The `role_user` pivot carries a `deleted_at` column, but it is **not** wired into the `roles()` relation (no `wherePivotNull`, no soft-deleting pivot model) — so soft-deleting a pivot row wouldn't actually remove the role. Removal therefore hard-`detach()`es the pivot. The `(user_id, role_id)` unique index has no soft-delete component, so re-assigning later just re-inserts cleanly.
+
+### Guard ordering (last-admin before self-demote)
+
+Both guards live in `UserModerationService::stripRole`. The **last-admin** check runs first, then **self-demote**:
+- Sole admin removing their own admin role → `CANNOT_STRIP_LAST_ADMIN` (the system would be left with zero admins — that's the real problem, takes precedence).
+- One of several admins removing their own → `CANNOT_SELF_DEMOTE`.
+- Admin removing another admin while others remain → allowed.
+
+This ordering makes both guards independently reachable through the endpoint (with the reverse order, the last-admin case would always be intercepted by self-demote and become untestable). Suspending oneself → `CANNOT_SUSPEND_SELF`. All three are `AdminGuardException` → **422** with a machine code (self-rendering exception, the project's convention — no global handler change).
+
+### New action vocabulary
+
+`AdminActionType` enum (`user.suspended`, `user.reactivated`, `user.role_assigned`, `user.role_stripped`) — typo-safety for writer call-sites; the audit column and API stay slug strings. Grows in later sub-phases.
+
+### Drive-by: fixed a latent flaky test
+
+`NotificationListenersTest` (Phase 10.1) created a subscription plan via bare `Plan::factory()->create()`, which rolls a random `tier_rank` 0–9. The `plans` table has `unique(audience, tier_rank)` and the seeder occupies ranks 0–2 for both audiences → a ~30% chance of `UniqueConstraintViolationException` every run. It had passed earlier full-suite runs by luck and surfaced here. Pinned to `->forAgents(7)`. Confirmed no other test uses an unpinned `Plan::factory()->create()` or argument-less `UserSubscription::factory()->create()`.
+
+### Files NEW
+
+- `app/Enums/AdminActionType.php`, `app/Exceptions/Admin/AdminGuardException.php`.
+- `app/Services/Admin/UserModerationService.php`.
+- `app/Http/Controllers/Api/V1/Admin/AdminUserController.php`.
+- `app/Http/Requests/Admin/{ListUsers,SuspendUser,AssignRole}Request.php`.
+- `app/Http/Resources/V1/AdminUserResource.php`.
+- `tests/Feature/Admin/AdminUserManagementTest.php` — 15 tests.
+
+### Files CHANGED
+
+- `routes/api.php` — `admin/users` route group.
+- `tests/Feature/Notification/NotificationListenersTest.php` — flaky-plan fix.
+
+### Tests
+
+15 new (522 total / 1321 assertions, all green).
+
+---
+
 ## [2026-05-24] Phase 12.1 — Admin foundations: audit log + suspension enforcement
 
 **Scope:** First leg of Phase 12 (Admin Dashboard — **admin REST API only**; the admin UI is a separate later Nuxt project). Builds the two cross-cutting foundations every later sub-phase leans on: an append-only admin audit trail, and actual enforcement of account suspension. No moderation endpoints yet (that's 12.2) — this is the scaffolding plus the read side of the audit log.

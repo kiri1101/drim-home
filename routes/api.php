@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
@@ -166,6 +167,16 @@ Route::prefix('v1')->group(function () {
         // Admin: audit trail (Phase 12.1)
         Route::prefix('admin/audit-logs')->middleware('role:admin')->group(function () {
             Route::get('/', [AdminAuditLogController::class, 'index']);
+        });
+
+        // Admin: user management & moderation (Phase 12.2)
+        Route::prefix('admin/users')->middleware('role:admin')->group(function () {
+            Route::get('/', [AdminUserController::class, 'index']);
+            Route::get('/{user}', [AdminUserController::class, 'show']);
+            Route::post('/{user}/suspend', [AdminUserController::class, 'suspend']);
+            Route::post('/{user}/reactivate', [AdminUserController::class, 'reactivate']);
+            Route::post('/{user}/roles', [AdminUserController::class, 'assignRole']);
+            Route::delete('/{user}/roles/{role}', [AdminUserController::class, 'stripRole']);
         });
 
         // Admin: Visit dispute resolution (Phase 9.2)

@@ -1,0 +1,99 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services\Admin;
+
+use App\Enums\AdminActionType;
+use App\Enums\ProfileStatus;
+use App\Enums\UserRole;
+use App\Exceptions\Admin\AdminGuardException;
+use App\Models\Role;
+use App\Models\User;
+
+/**
+ * Admin moderation actions on user accounts — suspension and role management.
+ * Every mutation writes an audit row via {@see AdminAuditService}. Safety
+ * guards throw {@see AdminGuardException} (rendered as 422).
+ */
+class UserModerationService
+{
+    public function __construct(private AdminAuditService $audit) {}
+
+    /**
+     * Suspend an account: flag the profile, revoke all tokens for immediate
+     * effect, and audit. EnsureActiveAccount blocks any re-login afterwards.
+     */
+    public function suspend(User $target, User $admin, ?string $reason = null): User
+    {
+        if ($target->id === $admin->id) {
+            throw new AdminGuardException('You cannot suspend your own account.', 'CANNOT_SUSPEND_SELF');
+        }
+
+        $target->profile?->update(['status' => ProfileStatus::SUSPENDED]);
+        $target->tokens()->delete();
+
+        $this->audit->record(
+            $admin,
+            AdminActionType::UserSuspended->value,
+            $target,
+            $reason !== null ? ['reason' => $reason] : [],
+        );
+
+        return $target->fresh();
+    }
+
+    /**
+     * Lift a suspension. Tokens are not restored — the user logs in afresh.
+     */
+    public function reactivate(User $target, User $admin): User
+    {
+        $target->profile?->update(['status' => ProfileStatus::ACTIVE]);
+
+        $this->audit->record($admin, AdminActionType::UserReactivated->value, $target);
+
+        return $target->fresh();
+    }
+
+    /**
+     * Grant a role. Idempotent — re-assigning a held role is a no-op.
+     */
+    public function assignRole(User $target, Role $role, User $admin): User
+    {
+        $target->roles()->syncWithoutDetaching([$role->id]);
+
+        $this->audit->record($admin, AdminActionType::RoleAssigned->value, $target, ['role' => $role->name]);
+
+        return $target->fresh();
+    }
+
+    /**
+     * Strip a role. Guards apply only to the admin role: an admin cannot
+     * demote themselves, and the final administrator cannot be removed.
+     */
+    public function stripRole(User $target, Role $role, User $admin): User
+    {
+        if ($role->name === UserRole::Admin->value && $target->hasRole(UserRole::Admin->value)) {
+            // Last-admin check first: a sole admin removing their own admin role
+            // would zero out administrators — that takes precedence over the
+            // self-demotion message, which then only fires when others remain.
+            $adminCount = User::query()
+                ->whereHas('roles', fn ($query) => $query->where('name', UserRole::Admin->value))
+                ->count();
+
+            if ($adminCount <= 1) {
+                throw new AdminGuardException('Cannot remove the last administrator.', 'CANNOT_STRIP_LAST_ADMIN');
+            }
+
+            if ($target->id === $admin->id) {
+                throw new AdminGuardException('You cannot remove your own admin role.', 'CANNOT_SELF_DEMOTE');
+            }
+        }
+
+        $target->roles()->detach($role->id);
+
+        $this->audit->record($admin, AdminActionType::RoleStripped->value, $target, ['role' => $role->name]);
+
+        return $target->fresh();
+    }
+}
