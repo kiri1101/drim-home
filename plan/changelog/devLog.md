@@ -4,6 +4,45 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-24] Phase 10.2 — Notification read/list API
+
+**Scope:** Read side of Phase 10. Three `auth:sanctum` endpoints over the rows 10.1 writes: list (paginated, optional unread filter), mark-one-read, mark-all-read.
+
+### Endpoints
+
+- `GET /api/v1/notifications?unread_only=&per_page=` — the caller's own notifications, newest first. `unread_only=1` swaps the base query to `unreadNotifications()`. `per_page` 1–100 (default 15). The response is the standard paginated resource envelope (`data`/`links`/`meta`) **plus a top-level `unread_count`** so the client can render a badge without a second round-trip.
+- `POST /api/v1/notifications/{notification}/read` — marks one read.
+- `POST /api/v1/notifications/read-all` — marks every unread read in a single `update`, returns `marked_read` count.
+
+### Ownership scoping (security)
+
+Mark-as-read resolves the target through `$request->user()->notifications()->findOrFail($id)` rather than route-model binding on `DatabaseNotification`. Binding would fetch any user's notification by id and force a separate authorization check; scoping through the relation means another user's id simply isn't in the set → `ModelNotFoundException` → 404. A 404 (not 403) also avoids confirming the notification exists at all. The list and read-all endpoints are inherently scoped — both read off the authenticated user's relation.
+
+### Route ordering
+
+`read-all` is declared before `{notification}/read`. They don't actually collide (one segment vs two), but keeping the literal route first is the defensive habit for any future single-segment action under the same prefix.
+
+### `databaseType()` slug surfaced as `type`
+
+`NotificationResource` returns the stored `type` column verbatim — which is the stable slug from each notification's `databaseType()` (10.1), not the PHP FQCN. This is the discriminator the frontend keys its copy off, so it stays decoupled from class names.
+
+### Files NEW
+
+- `app/Http/Controllers/Api/V1/Notification/NotificationController.php` — index / read / readAll.
+- `app/Http/Requests/Notification/ListNotificationsRequest.php` — `unread_only` (bool) + `per_page` (1–100).
+- `app/Http/Resources/V1/NotificationResource.php` — id / type / data / is_read / read_at / created_at.
+- `tests/Feature/Notification/NotificationApiTest.php` — 8 tests: auth, newest-first + unread_count, unread filter, pagination, cross-user isolation, mark-one, cross-user 404, mark-all.
+
+### Files CHANGED
+
+- `routes/api.php` — `notifications` prefix group inside `auth:sanctum`.
+
+### Tests
+
+8 new (490 total / 1233 assertions, all green).
+
+---
+
 ## [2026-05-24] Phase 10.1 — Notification infrastructure + event listeners
 
 **Scope:** First leg of Phase 10 (Notifications). Adds the `notifications` table, six `database`-channel `Notification` classes, and six auto-discovered listeners that turn the domain events Phases 9 & 11 left dangling into in-app notifications. Dispatch side only — no read/list API yet (that's 10.2).

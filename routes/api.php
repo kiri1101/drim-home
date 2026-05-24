@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\V1\Listing\MediaController;
 use App\Http\Controllers\Api\V1\Listing\PropertyController;
 use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
+use App\Http\Controllers\Api\V1\Notification\NotificationController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use App\Http\Controllers\Api\V1\Payment\PaymentWebhookController;
@@ -146,6 +147,13 @@ Route::prefix('v1')->group(function () {
         Route::prefix('subscriptions')->group(function () {
             Route::get('/current', [SubscriptionController::class, 'current']);
             Route::post('/{plan:uuid}/subscribe', [SubscriptionController::class, 'subscribe']);
+        });
+
+        // In-app notifications (Phase 10.2)
+        Route::prefix('notifications')->group(function () {
+            Route::get('/', [NotificationController::class, 'index']);
+            Route::post('/read-all', [NotificationController::class, 'readAll']);
+            Route::post('/{notification}/read', [NotificationController::class, 'read']);
         });
 
         // Identity Verification (user)

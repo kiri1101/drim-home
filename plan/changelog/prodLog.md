@@ -4,6 +4,24 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-24] Phase 10.2 — Notification read/list API
+
+### TL;DR
+
+Three new authenticated endpoints to read and clear the in-app notifications written in 10.1.
+
+### No migrations, no env vars
+
+### New endpoints (all `auth:sanctum`)
+
+- **`GET /api/v1/notifications`** — `?unread_only=0|1`, `?per_page=1..100` (default 15). Returns paginated `data`/`links`/`meta` + top-level `unread_count`. Each item: `{ id, type, data, is_read, read_at, created_at }` where `type` is a stable slug (`subscription_expiring`, `dispute_resolved`, `report_resolved`, `identity_verified`, `profile_completed`, `review_milestone`).
+- **`POST /api/v1/notifications/{notification}/read`** — marks one read. `404` if the id isn't the caller's own.
+- **`POST /api/v1/notifications/read-all`** — marks all unread read; returns `marked_read` count.
+
+### No breaking changes
+
+---
+
 ## [2026-05-24] Phase 10.1 — Notification infrastructure + event listeners
 
 ### TL;DR
