@@ -15,6 +15,8 @@ enum AdminActionType: string
     case UserReactivated = 'user.reactivated';
     case RoleAssigned = 'user.role_assigned';
     case RoleStripped = 'user.role_stripped';
+    case CampaignUpdated = 'campaign.updated';
+    case GrantIssued = 'grant.issued';
 
     public function label(): string
     {
@@ -23,6 +25,8 @@ enum AdminActionType: string
             self::UserReactivated => 'User reactivated',
             self::RoleAssigned => 'Role assigned',
             self::RoleStripped => 'Role stripped',
+            self::CampaignUpdated => 'Campaign updated',
+            self::GrantIssued => 'Grant issued',
         };
     }
 }

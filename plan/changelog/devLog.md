@@ -4,6 +4,53 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Phase 12.4 — Trial-grant config API
+
+**Scope:** Admin API over the existing grant machinery (`promotional_campaigns`, `user_grants`, `GrantService`). Edit-only campaign management + manual grant issuance + per-user grant view. All mutations audited.
+
+### Campaigns — edit-only
+
+`type`, `plan`, and `slug` are immutable (they define the grant contract; new structures still come via seeders). Admins get:
+
+- `GET /admin/campaigns` — all 8 seeded campaigns with `grants_count`.
+- `GET /admin/campaigns/{campaign}`.
+- `PATCH /admin/campaigns/{campaign}` — `is_active`, `starts_at`, `ends_at`, and a **`config` merge-patch**. This is what flips launch-promo live (previously a tinker job).
+
+The config merge is safe by construction: `GrantService::resolveExpiry` reads every config key with a `?? 30` (or `?? false`) fallback, so a partial/oddly-keyed config can never break a campaign — worst case a value reverts to its default. That removed the need for per-type config validation, keeping the edit endpoint simple. `CampaignService::update` only touches provided keys (`array_key_exists`, so clearing `ends_at` to null works) and audits the diff.
+
+### Manual grants
+
+- `POST /admin/grants` — `{user, plan, days, reason}` over `GrantService::issueManual` (records `granted_by` + the mandatory reason). 201 with the grant.
+- `GET /admin/users/{user}/grants` — a user's grants, newest first, paginated.
+
+New `AdminActionType` cases: `campaign.updated`, `grant.issued`. New `CampaignResource` + `GrantResource`.
+
+### Second flaky-test fix + the factory footgun
+
+`AdminMetricsTest` (12.3) failed intermittently with `plans_audience_tier_rank_unique` violations. Root cause: **`PaymentTransactionFactory`, `UserGrantFactory`, and `UserSubscriptionFactory` all default `plan_id => Plan::factory()`** — so any call that doesn't override `plan_id` rolls a random `(audience, tier_rank)` that can collide with the seeded plans (ranks 0–2). The metrics test's two `PaymentTransaction::factory()` calls were unpinned; now pinned to the test's existing plan. (Also note: several full-suite "failures" during this session were PostgreSQL **deadlocks** from accidentally running two `php artisan test` processes against the same `drim_home_test` DB concurrently — not real failures. Run the suite single-threaded.)
+
+**Rule going forward:** any test creating a `PaymentTransaction`/`UserGrant`/`UserSubscription` must pin `plan_id` to a seeded/known plan (or use `forAgents($n)`/`forRenters($n)` with `tier_rank ≥ 3`).
+
+### Files NEW
+
+- `app/Services/Admin/CampaignService.php`.
+- `app/Http/Controllers/Api/V1/Admin/AdminCampaignController.php`, `AdminGrantController.php`.
+- `app/Http/Requests/Admin/UpdateCampaignRequest.php`, `IssueGrantRequest.php`.
+- `app/Http/Resources/V1/CampaignResource.php`, `GrantResource.php`.
+- `tests/Feature/Admin/AdminGrantConfigTest.php` — 10 tests.
+
+### Files CHANGED
+
+- `app/Enums/AdminActionType.php` — `campaign.updated`, `grant.issued`.
+- `routes/api.php` — `admin/campaigns`, `admin/grants`, `admin/users/{user}/grants`.
+- `tests/Feature/Admin/AdminMetricsTest.php` — pinned the PaymentTransaction plan_id.
+
+### Tests
+
+10 new (536 total / 1396 assertions, all green).
+
+---
+
 ## [2026-05-24] Phase 12.3 — Dashboard metrics overview
 
 **Scope:** One read-only aggregate endpoint for the admin dashboard. No new tables, no audit (nothing mutates). Computed live, per the scoping decision.

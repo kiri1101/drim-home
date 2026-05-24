@@ -72,9 +72,11 @@ it('aggregates the dashboard metrics accurately', function () {
     // One active grant.
     UserGrant::factory()->create(['plan_id' => $agentPlan->id]);
 
-    // Revenue: one completed (counted) + one pending (ignored).
-    PaymentTransaction::factory()->completed()->create(['amount' => '5000.00']);
-    PaymentTransaction::factory()->create();
+    // Revenue: one completed (counted) + one pending (ignored). plan_id is
+    // pinned to the existing plan — PaymentTransactionFactory would otherwise
+    // roll a random Plan and risk the (audience, tier_rank) unique collision.
+    PaymentTransaction::factory()->completed()->create(['plan_id' => $agentPlan->id, 'amount' => '5000.00']);
+    PaymentTransaction::factory()->create(['plan_id' => $agentPlan->id]);
 
     $this->actingAs($admin)
         ->getJson('/api/v1/admin/metrics/overview')

@@ -4,6 +4,27 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Phase 12.4 — Trial-grant config API
+
+### TL;DR
+
+Admins can now manage promotional campaigns (edit-only) and issue manual grants via API — no more tinker for flipping the launch promo. Builds on existing Phase 11 grant machinery.
+
+### No migrations, no env vars, no breaking changes
+
+### New endpoints (all `auth:sanctum` + `role:admin`)
+
+- `GET /api/v1/admin/campaigns` · `GET /api/v1/admin/campaigns/{uuid}` — list/detail with grant counts.
+- `PATCH /api/v1/admin/campaigns/{uuid}` — body may include `is_active`, `starts_at`, `ends_at`, and a `config` merge-patch (`{config: {days_from_signup: 45}}` etc.). Type/plan/slug are not editable. **This replaces the tinker step for activating the launch promo.**
+- `POST /api/v1/admin/grants` — `{user: <uuid>, plan: <uuid>, days, reason}`. Issues a manual comp grant; reason is required (audited).
+- `GET /api/v1/admin/users/{uuid}/grants` — a user's grant history.
+
+### Ops note
+
+Launch-promo activation is now: `PATCH /admin/campaigns/{launch-promo-agent uuid}` with `{ "is_active": true, "ends_at": "<date>" }` (and the renter one) — instead of editing the DB by hand.
+
+---
+
 ## [2026-05-24] Phase 12.3 — Dashboard metrics overview
 
 ### TL;DR

@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
+use App\Http\Controllers\Api\V1\Admin\AdminCampaignController;
+use App\Http\Controllers\Api\V1\Admin\AdminGrantController;
 use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
@@ -183,6 +185,17 @@ Route::prefix('v1')->group(function () {
             Route::post('/{user}/reactivate', [AdminUserController::class, 'reactivate']);
             Route::post('/{user}/roles', [AdminUserController::class, 'assignRole']);
             Route::delete('/{user}/roles/{role}', [AdminUserController::class, 'stripRole']);
+            Route::get('/{user}/grants', [AdminGrantController::class, 'forUser']);
+        });
+
+        // Admin: trial-grant config — campaigns (edit-only) + manual grants (Phase 12.4)
+        Route::prefix('admin/campaigns')->middleware('role:admin')->group(function () {
+            Route::get('/', [AdminCampaignController::class, 'index']);
+            Route::get('/{campaign}', [AdminCampaignController::class, 'show']);
+            Route::patch('/{campaign}', [AdminCampaignController::class, 'update']);
+        });
+        Route::prefix('admin/grants')->middleware('role:admin')->group(function () {
+            Route::post('/', [AdminGrantController::class, 'store']);
         });
 
         // Admin: Visit dispute resolution (Phase 9.2)
