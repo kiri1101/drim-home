@@ -2154,3 +2154,34 @@ Picked up the loose thread from last session: PR #1 was open but its first CI ru
 ### ▶️ Now beginning: Nuxt frontend planning
 
 Per the planning workflow, frontend ideas go to strategy.md only after user confirmation; this context log captures the discussion. Carrying forward the two breaking API-contract notes (422/403 status codes; no contact PII in embedded users — contact is chat-only).
+
+---
+
+## [2026-05-25] Frontend architecture + workflow decisions (confirmed)
+
+Settled the foundational frontend shape before any design/build work. See memory `[[project-frontend-architecture]]`.
+
+### Two separate Nuxt apps (not one)
+
+The frontend is **two independent Nuxt projects**, created by the user under `www/` (outside the Laravel repo), following the per-backend naming convention:
+
+- **`drim-home-fo`** — client app (renters + agents).
+- **`drim-home-fo-admin`** — admin app.
+
+Rationale: distinct audiences, security boundaries, and release cadences; mirrors the established `*-fo` sibling-project pattern under `www/`. Reference for conventions: `ewa-epurement-fo` (Nuxt 4 + Pinia + Tailwind + i18n + `server/api/` BFF proxy layer).
+
+### Design-first workflow (confirmed)
+
+For **each** app, the strict sequence is:
+
+1. **Wireframes** — structure/flow first.
+2. **Mockups** — visual fidelity.
+3. **Design system** — tokens, components, patterns.
+4. **User validation** — explicit sign-off gate.
+5. **Integration** — API wiring, *only after* validation.
+
+Hard rule: **no API integration / data wiring until designs for that app are validated.** The two breaking API-contract notes (422/403; no embedded-user contact PII) apply at the *integration* stage, not design.
+
+### Status / next
+
+User is creating the two project folders now. On resume: inspect both skeletons (Nuxt version, starter deps, layout) to match scaffolding, then decide **which app to design first** (client vs admin) and start with **wireframes**. Nothing written to `strategy.md` yet — awaiting confirmed scope per the planning workflow. Backend branch `feature/profile-update` (HEAD `fe451a0`), PR #1 open + CI green.
