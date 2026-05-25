@@ -2122,4 +2122,11 @@ Kept as scaffolding (not removed): `ChatService::sendSystemMessage()` + `Message
 
 ### Resume point for next session
 
-**All five remediation items (#1 profile, #2 auth/error standardization, #3 PII chat-only, #4 rate limiting, #5 D3 encapsulation) are DONE — the post-completion backend audit queue is fully closed.** Backend is feature-complete and hardened (577 tests green). **Next: Nuxt frontend planning (admin UI + client app).** Note the breaking API changes from #2 (status codes) and #3 (response shape) for frontend contract work.
+**All five remediation items (#1 profile, #2 auth/error standardization, #3 PII chat-only, #4 rate limiting, #5 D3 encapsulation) are DONE — the post-completion backend audit queue is fully closed.** Backend is feature-complete and hardened (577 tests green).
+
+**Shipped to GitHub (2026-05-25):** remote `origin` = `https://github.com/kiri1101/drim-home.git` (private). `main` pushed (real project history + repo LICENSE, merged via `--allow-unrelated-histories` over the initial stub). The audit work sits on branch `feature/profile-update` → **open PR #1** (`https://github.com/kiri1101/drim-home/pull/1`), not yet merged. `gh` CLI is now installed locally (v2.92.0; new terminal needed for PATH).
+
+**NEXT SESSION = Nuxt frontend planning** (admin UI + client app). Per the planning workflow, draft into strategy.md and confirm with user before building. Carry forward for the frontend API contract:
+- Breaking change #2 — error **status codes**: domain-rule rejections now **422** (+ machine `code`), authorization now **403**, invalid OAuth state **403** (were 500).
+- Breaking change #3 — **response shape**: embedded users (listings, reviews, trust scores, visits, chat) no longer carry `email`/`phone`/verification timestamps/`social_provider`; contact PII is only on `/api/user`, `/auth/*`, and admin views. Contact is chat-only by design.
+- Reference frontend project: `www/ewa-epurement-fo/` (Nuxt 4 BFF) for stack conventions; this app's likely frontend is a Nuxt client + admin per CLAUDE.md.
