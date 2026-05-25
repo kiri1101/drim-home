@@ -4,6 +4,28 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Post-audit #4 — Rate limiting
+
+### TL;DR
+
+API throttling added beyond `/auth`. Authenticated requests are capped at **60/min per user**; identity-verification and report submissions at **5/min per user**; the public CinetPay webhook at **60/min per IP**. Over-limit requests get **429** with the standard `Retry-After` / `X-RateLimit-*` headers. No migrations, no env vars.
+
+### Client impact
+
+- Clients should honour `429` + `Retry-After` (back off and retry) on the throttled endpoints. Normal usage stays well under these caps.
+- `X-RateLimit-Limit` / `X-RateLimit-Remaining` headers are now present on responses from the authenticated group and the webhook.
+
+### Notes
+
+- Cache-backed limiter. Production already uses a shared cache store, so limits apply across app instances.
+- Public browse/reference GET endpoints remain unthrottled for now (deliberate — read-only).
+
+### Nothing to deploy beyond the code
+
+No migrations, no env vars.
+
+---
+
 ## [2026-05-25] Post-audit #3 — PII chat-only fix
 
 ### TL;DR

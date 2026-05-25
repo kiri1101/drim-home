@@ -57,7 +57,9 @@ Route::prefix('v1')->group(function () {
     });
 
     // CinetPay payment notification webhook (public — signature verified inside)
-    Route::post('/payments/webhook', [PaymentWebhookController::class, 'handle'])->name('api.v1.payments.webhook');
+    Route::post('/payments/webhook', [PaymentWebhookController::class, 'handle'])
+        ->middleware('throttle:webhook')
+        ->name('api.v1.payments.webhook');
 
     // Public reference data
     Route::get('/property-types', [PropertyTypeController::class, 'index']);
@@ -75,8 +77,9 @@ Route::prefix('v1')->group(function () {
     Route::get('/agents/{user}/reviews', [ReviewController::class, 'agentReviews']);
     Route::get('/trust-scores/{user}', [TrustScoreController::class, 'show']);
 
-    // Auth routes (authenticated)
-    Route::middleware(['auth:sanctum', 'active'])->group(function () {
+    // Auth routes (authenticated). `throttle:api` is the baseline per-user cap;
+    // sensitive writes layer a tighter `throttle:sensitive` on top.
+    Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function () {
         Route::prefix('auth')->group(function () {
             Route::post('/logout', [AuthController::class, 'logout']);
             Route::get('/me', [AuthController::class, 'me']);
@@ -123,7 +126,7 @@ Route::prefix('v1')->group(function () {
         Route::delete('/saved-listings/{listing}', [SavedListingController::class, 'destroy']);
 
         // Reports (Phase 9.3) — user-facing submission, admin endpoints below.
-        Route::post('/reports', [ReportController::class, 'store']);
+        Route::post('/reports', [ReportController::class, 'store'])->middleware('throttle:sensitive');
 
         // Reviews
         Route::post('/reviews', [ReviewController::class, 'store'])->middleware('verified.id');
@@ -177,7 +180,7 @@ Route::prefix('v1')->group(function () {
 
         // Identity Verification (user)
         Route::prefix('verification')->group(function () {
-            Route::post('/', [VerificationController::class, 'submit']);
+            Route::post('/', [VerificationController::class, 'submit'])->middleware('throttle:sensitive');
             Route::get('/status', [VerificationController::class, 'status']);
         });
 

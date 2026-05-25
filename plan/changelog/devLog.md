@@ -4,6 +4,40 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Post-audit #4 — Rate limiting (closes the backend audit)
+
+**Scope:** Fourth and final remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Adds throttling beyond the lone `/auth` limiter. **The post-completion audit queue is now fully closed.**
+
+### Why this existed as a problem
+
+Only the `/auth` group was throttled (`throttle:10,1`). Every authenticated route and the public CinetPay webhook were unthrottled — a single token (or IP) could hammer the API, spam identity-verification submissions, or flood the webhook.
+
+### What shipped
+
+Three named limiters in `AppServiceProvider::configureRateLimiting()`, applied in `routes/api.php` (limits chosen with the user):
+
+- **`api` — 60/min**, keyed per user (falls back to IP). Baseline on the whole `auth:sanctum` group.
+- **`sensitive` — 5/min** per user. Layered on top of the baseline for the two deliberate, low-frequency writes: `POST /verification` and `POST /reports`.
+- **`webhook` — 60/min** per IP. On the public `POST /payments/webhook` — high enough for legitimate gateway retries, low enough to blunt flooding. Signature verification still runs inside the handler.
+
+### Load-bearing decisions
+
+- **Baseline keyed per user, not per IP.** Authenticated traffic is attributable to a token/user; per-user keying avoids punishing many legitimate users behind one NAT. The `?? $request->ip()` fallback only guards the rare null-user edge so the key is never empty.
+- **`sensitive` stacks on `api`.** Both must pass; the tighter 5/min governs verification/report spam while the 60/min still bounds everything else.
+- **Public browse/reference GETs left unthrottled for now.** Read-only and idempotent; the audit prioritised the webhook (triggers writes) and the sensitive POSTs. Easy to add later with its own number if scraping shows up.
+- **Test isolation fix:** the global `beforeEach` in `tests/Pest.php` now `Cache::flush()`es instead of forgetting only the settings key. With the `array` cache store persisting across in-process tests and `RefreshDatabase` resetting user ids to 1,2,3… each test, limiter counters keyed by user id would otherwise accumulate across tests and trip spurious 429s. Flushing also subsumes the old platform-settings-cache reset.
+
+### Files
+
+- EDITED: `app/Providers/AppServiceProvider.php` (+`configureRateLimiting`), `routes/api.php` (4 middleware attachments), `tests/Pest.php` (cache flush).
+- NEW: `tests/Feature/Security/RateLimitTest.php`.
+
+### Tests
+
+3 new: `sensitive` returns 429 on the 6th report in a minute; the authed baseline and the webhook each stamp `X-RateLimit-Limit: 60`. **577 total, all green.**
+
+---
+
 ## [2026-05-25] Post-audit #3 — PII chat-only fix (slim PublicUserResource for all cross-user embeds)
 
 **Scope:** Third remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Stops contact PII (email, phone, verification timestamps, social provider) from leaking in any payload one user receives about another, or on any public route.
