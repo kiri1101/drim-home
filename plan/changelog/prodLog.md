@@ -4,6 +4,18 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Phase 12.7 — Cross-module e2e wrap (Phase 12 closes)
+
+### TL;DR
+
+Test-only sub-phase: three integration tests verifying that admin actions from Phase 12 modules take effect across subsystems (suspension blocks auth; launch-promo flip changes grant/gate resolution; a muted type suppresses a real notification). **No production code, no migrations, no env vars, no API changes.**
+
+### Nothing to deploy
+
+This sub-phase ships only `tests/Feature/Admin/AdminCrossModuleE2ETest.php`. It closes **Phase 12 (Admin Dashboard)** — the last backend mini-phase. The backend is now feature-complete; next is the separate Nuxt admin UI + frontend integration.
+
+---
+
 ## [2026-05-25] Phase 12.6 — Slim platform_settings
 
 ### TL;DR

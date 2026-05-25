@@ -4,6 +4,30 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Phase 12.7 — Cross-module e2e wrap (Phase 12 closes)
+
+**Scope:** No production code. Three integration tests that each drive a real admin action through the HTTP API and assert the effect lands in a *different* subsystem. This is the last sub-phase of Phase 12 — **the backend is now complete**.
+
+### The three seams
+
+1. **Suspension → auth (12.1/12.2 × Sanctum).** A user's live token works → admin `POST /admin/users/{uuid}/suspend` (audited) → the live token is revoked (401) → a fresh login mints a token but `EnsureActiveAccount` blocks every authed request (403 `ACCOUNT_SUSPENDED`).
+2. **Launch-promo flip → grant + gate (12.4 × Phase 11).** A signup before the flip gets no `LAUNCH`-sourced grant → admin `PATCH /admin/campaigns/{uuid}` activates `launch-promo-renter` (audited `campaign.updated`) → a signup after the flip receives a `LAUNCH` grant and the `FeatureGateService` resolves `renter-premium` + `can(ai_alerts)`.
+3. **Muted type → Phase 10 delivery gate (12.5 × verification).** A user mutes `identity_verified` via `PUT /notification-preferences/identity_verified` → admin approves both that user's and a control user's pending verification via `POST /admin/verifications/{uuid}/review` (real `IdentityVerified` event) → muted user gets 0 notifications, control gets 1.
+
+### The Sanctum multi-identity footgun
+
+Mixing two bearer identities in one feature test fails: the sanctum guard caches the **first-resolved** user for the rest of the test, so a later request with a different bearer reuses the stale (wrong) user → admin requests 403'd under `role:admin`. Fix: `app('auth')->forgetGuards()` before each identity switch forces re-resolution from the current bearer. (Tests with a single authed identity — e.g. the launch-promo test, where signups are public and only the admin authenticates — are unaffected.)
+
+### Files NEW
+
+- `tests/Feature/Admin/AdminCrossModuleE2ETest.php` — 3 e2e tests + local helpers (`e2eGateFor`, `e2eRegister`, `e2eLaunchGrantCount`; uniquely named to avoid clashing with the global Pest helpers in `EndToEndLifecycleTest.php`).
+
+### Tests
+
+3 new (556 total / 1479 assertions, all green, single-threaded). **Phase 12 (Admin Dashboard) complete — 12.1 through 12.7 shipped.**
+
+---
+
 ## [2026-05-25] Phase 12.6 — Slim platform_settings (DB override store)
 
 **Scope:** A thin DB-backed override layer on top of the static config files for six operational knobs. Closes the last additive sub-phase of Phase 12 before the e2e wrap.
