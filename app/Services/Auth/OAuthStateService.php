@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Exceptions\Auth\InvalidOAuthStateException;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
@@ -50,14 +51,14 @@ class OAuthStateService
      * Validate a signed state and return the embedded code_verifier. Marks the
      * nonce as consumed to prevent replay.
      *
-     * @throws RuntimeException
+     * @throws InvalidOAuthStateException
      */
     public function consume(string $state): string
     {
         $segments = explode('.', $state, 2);
 
         if (count($segments) !== 2) {
-            throw new RuntimeException('Malformed OAuth state.');
+            throw new InvalidOAuthStateException('Malformed OAuth state.');
         }
 
         [$body, $signature] = $segments;
@@ -65,7 +66,7 @@ class OAuthStateService
         $expected = $this->base64UrlEncode($this->sign($body));
 
         if (! hash_equals($expected, $signature)) {
-            throw new RuntimeException('OAuth state signature mismatch.');
+            throw new InvalidOAuthStateException('OAuth state signature mismatch.');
         }
 
         $payload = json_decode($this->base64UrlDecode($body), true);
@@ -76,16 +77,16 @@ class OAuthStateService
             || ! is_string($payload['n']) || ! is_string($payload['cv'])
             || ! is_int($payload['e'])
         ) {
-            throw new RuntimeException('Malformed OAuth state payload.');
+            throw new InvalidOAuthStateException('Malformed OAuth state payload.');
         }
 
         if ($payload['e'] < time()) {
-            throw new RuntimeException('OAuth state has expired.');
+            throw new InvalidOAuthStateException('OAuth state has expired.');
         }
 
         $cacheKey = 'oauth.state.consumed.'.$payload['n'];
         if (Cache::has($cacheKey)) {
-            throw new RuntimeException('OAuth state already used.');
+            throw new InvalidOAuthStateException('OAuth state already used.');
         }
         Cache::put($cacheKey, true, $payload['e'] - time());
 

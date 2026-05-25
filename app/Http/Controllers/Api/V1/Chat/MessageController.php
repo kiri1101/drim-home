@@ -52,7 +52,9 @@ class MessageController extends Controller
      */
     public function update(EditMessageRequest $request, Message $message): JsonResponse
     {
-        $message = $this->chatService->editMessage($message, $request->user(), $request->validated());
+        $this->authorize('update', $message);
+
+        $message = $this->chatService->editMessage($message, $request->validated());
 
         return response()->json([
             'data' => new MessageResource($message),
@@ -65,6 +67,8 @@ class MessageController extends Controller
      */
     public function destroy(Message $message): JsonResponse
     {
+        $this->authorize('delete', $message);
+
         $this->chatService->deleteMessage($message, request()->user());
 
         return response()->json([

@@ -166,9 +166,10 @@ class GrantService
 
     /**
      * Idempotently issue (or return) a grant for the given campaign. Returns
-     * the existing grant when one already exists for (user, campaign).
+     * the existing grant when one already exists for (user, campaign). Internal
+     * helper — callers go through the public issue* methods above.
      */
-    public function issueForCampaign(User $user, PromotionalCampaign $campaign): UserGrant
+    private function issueForCampaign(User $user, PromotionalCampaign $campaign): UserGrant
     {
         $existing = UserGrant::query()
             ->where('user_id', $user->id)

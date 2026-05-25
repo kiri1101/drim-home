@@ -52,11 +52,7 @@ class VisitController extends Controller
      */
     public function show(Visit $visit): JsonResponse
     {
-        $userId = request()->user()->id;
-
-        if ($visit->renter_id !== $userId && $visit->agent_id !== $userId) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('view', $visit);
 
         $visit->load([
             'marketActivity',
@@ -74,6 +70,8 @@ class VisitController extends Controller
      */
     public function confirm(ConfirmVisitRequest $request, Visit $visit): JsonResponse
     {
+        $this->authorize('confirm', $visit);
+
         $visit = $this->visitService->confirm($visit, $request->user(), $request->validated());
 
         return response()->json([
@@ -87,7 +85,9 @@ class VisitController extends Controller
      */
     public function cancel(Visit $visit): JsonResponse
     {
-        $visit = $this->visitService->cancel($visit, request()->user());
+        $this->authorize('cancel', $visit);
+
+        $visit = $this->visitService->cancel($visit);
 
         return response()->json([
             'data' => new VisitResource($visit),
@@ -100,7 +100,9 @@ class VisitController extends Controller
      */
     public function dispute(Visit $visit): JsonResponse
     {
-        $visit = $this->visitService->dispute($visit, request()->user());
+        $this->authorize('dispute', $visit);
+
+        $visit = $this->visitService->dispute($visit);
 
         return response()->json([
             'data' => new VisitResource($visit),

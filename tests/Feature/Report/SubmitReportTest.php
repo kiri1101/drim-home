@@ -94,7 +94,8 @@ it('rejects self-reports against own user account', function () {
             'target_id' => $reporter->uuid,
             'reason' => 'scam',
         ])
-        ->assertStatus(500);
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'CANNOT_REPORT_SELF');
 });
 
 it('rejects self-reports against own listing', function () {
@@ -107,7 +108,8 @@ it('rejects self-reports against own listing', function () {
             'target_id' => $listing->uuid,
             'reason' => 'fake_listing',
         ])
-        ->assertStatus(500);
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'CANNOT_REPORT_OWN_LISTING');
 });
 
 it('returns 404 when the target uuid is unknown', function () {

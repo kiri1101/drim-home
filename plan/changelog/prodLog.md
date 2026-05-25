@@ -4,6 +4,28 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Post-audit #2 — Auth & error standardization
+
+### TL;DR
+
+Error responses for client-side mistakes changed status codes. Domain-rule violations that used to return **500** now return **422** with a machine-readable `code`; authorization failures consistently return **403**; invalid/replayed OAuth callback state now returns **403** instead of 500. No migrations, no env vars.
+
+### ⚠️ Breaking API change (status codes)
+
+Frontend clients that branched on HTTP status for these flows must update:
+
+- **500 → 422** for business-rule rejections: visit booking (inactive listing, own listing, duplicate, cross-country), visit cancel/confirm/dispute on a bad state, verification resubmit (already verified / pending / cooldown / max attempts / duplicate document), admin verification & report review on non-pending, dispute resolution on non-DISPUTED, self/own-listing reports, conversation on own listing, editing a non-text message. Each 422 body now includes `{ "message", "code" }`.
+- **500 → 403** for authorization: cancelling/confirming a visit you're not party to, disputing as the agent, editing/deleting another user's message, acting on a conversation you're not a participant in, reviewing a visit you didn't rent.
+- **500 → 403** for OAuth: `POST /auth/social/{provider}/callback` with a malformed, tampered, expired, or replayed `state` now returns 403 (`code: INVALID_OAUTH_STATE`).
+
+Inline `Forbidden.` 403 bodies are now Laravel's standard `This action is unauthorized.` (status unchanged at 403).
+
+### Nothing to deploy beyond the code
+
+No migrations, no env vars. Genuine server errors (misconfiguration, unseeded reference data) still return 500 by design.
+
+---
+
 ## [2026-05-25] Post-audit #1 — Profile update feature
 
 ### TL;DR

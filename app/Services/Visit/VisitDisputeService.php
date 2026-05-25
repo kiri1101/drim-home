@@ -7,13 +7,13 @@ namespace App\Services\Visit;
 use App\Enums\DisputeOutcome;
 use App\Enums\VisitStatus;
 use App\Events\Visit\DisputeResolved;
+use App\Exceptions\BusinessRuleException;
 use App\Models\TrustScore;
 use App\Models\User;
 use App\Models\Visit;
 use App\Models\VisitDisputeResolution;
 use App\Services\Review\TrustScoreService;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 /**
  * Phase 9.2 — Admin dispute resolution.
@@ -33,7 +33,7 @@ class VisitDisputeService
     public function resolve(Visit $visit, User $admin, DisputeOutcome $outcome, ?string $notes = null): Visit
     {
         if ($visit->status !== VisitStatus::DISPUTED) {
-            throw new RuntimeException('Only DISPUTED visits can be resolved.');
+            throw new BusinessRuleException('Only DISPUTED visits can be resolved.', 'VISIT_NOT_DISPUTED');
         }
 
         return DB::transaction(function () use ($visit, $admin, $outcome, $notes): Visit {
@@ -41,7 +41,7 @@ class VisitDisputeService
             $locked = Visit::query()->whereKey($visit->id)->lockForUpdate()->first();
 
             if ($locked->status !== VisitStatus::DISPUTED) {
-                throw new RuntimeException('Only DISPUTED visits can be resolved.');
+                throw new BusinessRuleException('Only DISPUTED visits can be resolved.', 'VISIT_NOT_DISPUTED');
             }
 
             $affectedUserId = $this->applyReputationPenalty($locked, $outcome);

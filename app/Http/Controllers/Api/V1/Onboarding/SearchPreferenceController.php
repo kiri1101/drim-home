@@ -55,9 +55,7 @@ class SearchPreferenceController extends Controller
      */
     public function show(Request $request, SearchPreference $searchPreference): JsonResponse
     {
-        if ($searchPreference->user_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('view', $searchPreference);
 
         return response()->json([
             'data' => new SearchPreferenceResource($searchPreference->load(['propertyType', 'location'])),
@@ -69,9 +67,7 @@ class SearchPreferenceController extends Controller
      */
     public function update(UpdateSearchPreferenceRequest $request, SearchPreference $searchPreference): JsonResponse
     {
-        if ($searchPreference->user_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('update', $searchPreference);
 
         $preference = $this->onboardingService->updateSearchPreference(
             $searchPreference,
@@ -88,9 +84,7 @@ class SearchPreferenceController extends Controller
      */
     public function destroy(Request $request, SearchPreference $searchPreference): JsonResponse
     {
-        if ($searchPreference->user_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('delete', $searchPreference);
 
         $this->onboardingService->deleteSearchPreference($searchPreference);
 

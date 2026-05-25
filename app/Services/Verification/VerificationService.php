@@ -7,6 +7,7 @@ namespace App\Services\Verification;
 use App\Enums\VerificationAction;
 use App\Enums\VerificationStatus;
 use App\Events\Grants\IdentityVerified;
+use App\Exceptions\BusinessRuleException;
 use App\Models\IdentityVerification;
 use App\Models\User;
 use App\Models\VerificationAuditLog;
@@ -25,22 +26,22 @@ class VerificationService
         $existing = $user->identityVerifications()->latest()->first();
 
         if ($existing?->status === VerificationStatus::APPROVED) {
-            throw new RuntimeException('Your identity is already verified.');
+            throw new BusinessRuleException('Your identity is already verified.', 'ALREADY_VERIFIED');
         }
 
         if ($existing?->status === VerificationStatus::PENDING) {
-            throw new RuntimeException('You already have a verification under review.');
+            throw new BusinessRuleException('You already have a verification under review.', 'VERIFICATION_PENDING');
         }
 
         $attemptCount = $user->identityVerifications()->count();
         $maxAttempts = platform_setting('verification.max_attempts');
 
         if ($attemptCount >= $maxAttempts) {
-            throw new RuntimeException('Maximum verification attempts reached.');
+            throw new BusinessRuleException('Maximum verification attempts reached.', 'MAX_VERIFICATION_ATTEMPTS');
         }
 
         if ($existing?->cooldown_until?->isFuture()) {
-            throw new RuntimeException("Please wait until {$existing->cooldown_until->toDateTimeString()} before resubmitting.");
+            throw new BusinessRuleException("Please wait until {$existing->cooldown_until->toDateTimeString()} before resubmitting.", 'VERIFICATION_COOLDOWN');
         }
 
         $documentHash = $this->hashDocumentNumber($data['document_number']);
@@ -51,7 +52,7 @@ class VerificationService
             ->exists();
 
         if ($existingApproved) {
-            throw new RuntimeException('This document number is already associated with another account.');
+            throw new BusinessRuleException('This document number is already associated with another account.', 'DOCUMENT_ALREADY_USED');
         }
 
         $disk = config('verification.disk');
@@ -85,7 +86,7 @@ class VerificationService
     public function approve(IdentityVerification $verification, User $admin, ?string $ipAddress = null): IdentityVerification
     {
         if ($verification->status !== VerificationStatus::PENDING) {
-            throw new RuntimeException('Only pending verifications can be approved.');
+            throw new BusinessRuleException('Only pending verifications can be approved.', 'VERIFICATION_NOT_PENDING');
         }
 
         $verification->update([
@@ -107,7 +108,7 @@ class VerificationService
     public function reject(IdentityVerification $verification, User $admin, string $reason, ?string $ipAddress = null): IdentityVerification
     {
         if ($verification->status !== VerificationStatus::PENDING) {
-            throw new RuntimeException('Only pending verifications can be rejected.');
+            throw new BusinessRuleException('Only pending verifications can be rejected.', 'VERIFICATION_NOT_PENDING');
         }
 
         $maxAttempts = platform_setting('verification.max_attempts');

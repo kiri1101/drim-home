@@ -122,7 +122,7 @@ it('non-participant cannot list messages', function () {
         "/api/v1/conversations/{$this->conversation->uuid}/messages",
     );
 
-    $response->assertStatus(500);
+    $response->assertForbidden();
 });
 
 // ── Edit Messages ───────────────────────────────────────────────
@@ -157,7 +157,7 @@ it('cannot edit another users message', function () {
         ['body' => 'Hacked'],
     );
 
-    $response->assertStatus(500);
+    $response->assertForbidden();
 });
 
 it('cannot edit non-text message', function () {
@@ -171,7 +171,8 @@ it('cannot edit non-text message', function () {
         ['body' => 'Should fail'],
     );
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'MESSAGE_NOT_EDITABLE');
 });
 
 // ── Delete Messages ─────────────────────────────────────────────
@@ -201,7 +202,7 @@ it('cannot delete another users message', function () {
 
     $response = $this->actingAs($this->receiver)->deleteJson("/api/v1/messages/{$message->uuid}");
 
-    $response->assertStatus(500);
+    $response->assertForbidden();
 });
 
 it('deleted message not visible in list but exists in database', function () {
@@ -232,7 +233,7 @@ it('non-participant cannot send message', function () {
         ['type' => 'text', 'body' => 'Intruder!'],
     );
 
-    $response->assertStatus(500);
+    $response->assertForbidden();
 });
 
 // ── System messages ─────────────────────────────────────────────

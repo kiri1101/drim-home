@@ -6,13 +6,13 @@ namespace App\Services\Visit;
 
 use App\Enums\MarketActivityStatus;
 use App\Enums\VisitStatus;
+use App\Exceptions\BusinessRuleException;
 use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
-use RuntimeException;
 
 /**
  * Lifecycle service for visits. Post-Phase 14 the platform no longer touches
@@ -53,16 +53,13 @@ class VisitService
     }
 
     /**
-     * Agent or renter cancels a visit before completion.
+     * Cancel a visit before completion. Authorization (caller must be a party)
+     * is enforced by VisitPolicy at the controller boundary.
      */
-    public function cancel(Visit $visit, User $user): Visit
+    public function cancel(Visit $visit): Visit
     {
-        if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
-            throw new RuntimeException('You are not authorized to cancel this visit.');
-        }
-
         if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
-            throw new RuntimeException('Visit cannot be cancelled in its current state.');
+            throw new BusinessRuleException('Visit cannot be cancelled in its current state.', 'VISIT_NOT_CANCELLABLE');
         }
 
         return DB::transaction(function () use ($visit): Visit {
@@ -88,15 +85,11 @@ class VisitService
     public function confirm(Visit $visit, User $user, array $data = []): Visit
     {
         if (! in_array($visit->status, [VisitStatus::SCHEDULED, VisitStatus::PENDING])) {
-            throw new RuntimeException('Visit cannot be confirmed in its current state.');
+            throw new BusinessRuleException('Visit cannot be confirmed in its current state.', 'VISIT_NOT_CONFIRMABLE');
         }
 
         $isRenter = $user->id === $visit->renter_id;
         $isAgent = $user->id === $visit->agent_id;
-
-        if (! $isRenter && ! $isAgent) {
-            throw new RuntimeException('You are not a party to this visit.');
-        }
 
         return DB::transaction(function () use ($visit, $isRenter, $isAgent, $data): Visit {
             /** @var Visit $visit */
@@ -106,7 +99,7 @@ class VisitService
 
             if ($isRenter) {
                 if ($visit->renter_confirmed_at !== null) {
-                    throw new RuntimeException('You have already confirmed this visit.');
+                    throw new BusinessRuleException('You have already confirmed this visit.', 'VISIT_ALREADY_CONFIRMED');
                 }
                 $updates['renter_confirmed_at'] = now();
                 if (isset($data['latitude'])) {
@@ -119,7 +112,7 @@ class VisitService
 
             if ($isAgent) {
                 if ($visit->agent_confirmed_at !== null) {
-                    throw new RuntimeException('You have already confirmed this visit.');
+                    throw new BusinessRuleException('You have already confirmed this visit.', 'VISIT_ALREADY_CONFIRMED');
                 }
                 $updates['agent_confirmed_at'] = now();
                 if (isset($data['latitude'])) {
@@ -152,17 +145,14 @@ class VisitService
     }
 
     /**
-     * Renter disputes the visit. Reputation event side effects are wired in
-     * Phase 9; for now this only flips the status.
+     * Renter disputes the visit. Authorization (renter-only) is enforced by
+     * VisitPolicy at the controller boundary. Reputation event side effects
+     * are wired in Phase 9; for now this only flips the status.
      */
-    public function dispute(Visit $visit, User $renter): Visit
+    public function dispute(Visit $visit): Visit
     {
-        if ($renter->id !== $visit->renter_id) {
-            throw new RuntimeException('Only the renter can dispute a visit.');
-        }
-
         if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
-            throw new RuntimeException('Visit cannot be disputed in its current state.');
+            throw new BusinessRuleException('Visit cannot be disputed in its current state.', 'VISIT_NOT_DISPUTABLE');
         }
 
         return DB::transaction(function () use ($visit): Visit {
@@ -236,11 +226,11 @@ class VisitService
     private function assertBookable(User $renter, MarketActivity $listing): void
     {
         if ($listing->status !== MarketActivityStatus::ACTIVE) {
-            throw new RuntimeException('Listing is not active.');
+            throw new BusinessRuleException('Listing is not active.', 'LISTING_NOT_ACTIVE');
         }
 
         if ($listing->user_id === $renter->id) {
-            throw new RuntimeException('Cannot book a visit on your own listing.');
+            throw new BusinessRuleException('Cannot book a visit on your own listing.', 'CANNOT_BOOK_OWN_LISTING');
         }
 
         $existingVisit = Visit::where('renter_id', $renter->id)
@@ -253,14 +243,14 @@ class VisitService
             ->exists();
 
         if ($existingVisit) {
-            throw new RuntimeException('You already have an active visit for this listing.');
+            throw new BusinessRuleException('You already have an active visit for this listing.', 'DUPLICATE_ACTIVE_VISIT');
         }
 
         $renter->loadMissing('profile');
         if ($renter->profile !== null
             && $listing->country_id !== null
             && $renter->profile->country_id !== $listing->country_id) {
-            throw new RuntimeException('You cannot book a visit for a listing in a different country.');
+            throw new BusinessRuleException('You cannot book a visit for a listing in a different country.', 'CROSS_COUNTRY_BOOKING');
         }
 
         $this->assertPendingThreshold($renter);

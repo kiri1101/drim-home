@@ -152,7 +152,8 @@ it('callback rejects an invalid state', function () {
         'state' => 'totally-bogus',
     ]);
 
-    $response->assertStatus(500);
+    $response->assertForbidden()
+        ->assertJsonPath('code', 'INVALID_OAUTH_STATE');
 });
 
 it('callback rejects a replayed state', function () {
@@ -174,7 +175,8 @@ it('callback rejects a replayed state', function () {
         'state' => $state,
     ]);
 
-    $second->assertStatus(500);
+    $second->assertForbidden()
+        ->assertJsonPath('code', 'INVALID_OAUTH_STATE');
 });
 
 it('callback validates the request body shape', function () {

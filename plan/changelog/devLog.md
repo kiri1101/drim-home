@@ -4,6 +4,39 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Post-audit #2 — Auth & error standardization (403 via policies, 422 via BusinessRuleException)
+
+**Scope:** Second remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Replaces the ~45 bare `RuntimeException` throws that surfaced as HTTP 500 with two precise outcomes — **403** for "you can't touch this resource" and **422** for "valid resource, invalid action" — and moves authorization to Laravel policies. Folds in the D3 encapsulation fix.
+
+### Why this existed as a problem
+
+The audit found 30 tests asserting `500` for what are really client errors. Domain-rule violations (booking an inactive listing, double-confirming a visit, reviewing an incomplete visit) and authorization failures (cancelling someone else's visit, editing another user's message) all bubbled up as uncaught `RuntimeException` → 500. A 500 tells a client "server broke, retry later" when the correct signal is "fix your request" (422) or "you're not allowed" (403). Authorization was also duplicated: some controllers had inline `return 403` blocks **and** services re-checked the same ownership.
+
+### What shipped
+
+- **`App\Exceptions\BusinessRuleException`** (renderable 422 + machine code, follows the existing `Auth`/`Payment`/`Admin` exception pattern) — for state/domain-rule violations. Every throw carries a `code` (e.g. `VISIT_NOT_CANCELLABLE`, `DOCUMENT_ALREADY_USED`, `CANNOT_REPORT_SELF`) so the frontend can map a precise message.
+- **`App\Exceptions\Auth\InvalidOAuthStateException`** (renderable 403, code `INVALID_OAUTH_STATE`) — `OAuthStateService::consume()` now throws this for all five untrusted-input failures (malformed / signature mismatch / bad payload / expired / replayed) instead of a 500.
+- **6 policies** (`Property`, `MarketActivity`, `Media`, `Visit`, `SearchPreference`, `Review`) + a `Message` policy, all auto-discovered. The base `Controller` now uses `AuthorizesRequests`. The 15 inline `return 403` blocks across 6 controllers became `$this->authorize(...)` calls.
+- **Service-level 403 without a clean route-bound model** (participant checks resolved inside the service) throw Laravel's `AuthorizationException`: `ChatService::ensureParticipant`, createConversation "not a party to visit", `ReviewService` "not the renter" / "not verified".
+
+### Load-bearing decisions
+
+- **403 = authorization, 422 = business rule.** A resource you may touch but an action that's invalid *right now* (state machine, "already reviewed", "own listing") is 422; "this isn't yours" is 403. Applied per-throw, not per-service.
+- **No double-checking.** Where a policy now guards authorization, the duplicate service check was *removed* (not left as defense-in-depth) — per the audit decision. This let `VisitService::cancel()`/`dispute()` and `ChatService::editMessage()` drop their now-unused `User` params; callers updated.
+- **Genuine 500s stay 500.** Server/config/seed faults are not client errors and keep throwing `RuntimeException`: `VERIFICATION_HASH_PEPPER` empty, `ReportService` unsupported reportable type, `PaymentService` gateway-not-implemented, `SocialAuth`/`CountryInference` "CM not seeded", and the `SubscriptionService` webhook invariants. The `VERIFICATION_HASH_PEPPER`-empty test still asserts 500 on purpose.
+- **D3 encapsulation (rode along):** `PaymentService::verifyTransaction` and `GrantService::issueForCampaign` are now `private` — confirmed only internal callers, no tests touch them.
+
+### Files
+
+- NEW: `app/Exceptions/BusinessRuleException.php`, `app/Exceptions/Auth/InvalidOAuthStateException.php`, `app/Policies/{Property,MarketActivity,Media,Visit,SearchPreference,Review,Message}Policy.php`.
+- EDITED: base `Controller` (+`AuthorizesRequests`); 6 controllers (inline 403 → `authorize()`); services `Visit`, `VisitDispute`, `Verification`, `Review`, `Report`, `Chat`, `OAuthState`, `Payment`, `Grant`.
+
+### Tests
+
+The 30 `assertStatus(500)`/`assertInternalServerError()` across 9 files were rewritten to `assertForbidden()` (403) or `assertUnprocessable()` + `assertJsonPath('code', …)` (422); the `OAuthStateServiceTest` unit expectations switched to `InvalidOAuthStateException`. No new tests added; the contract assertions moved. **569 total, all green.**
+
+---
+
 ## [2026-05-25] Post-audit #1 — Profile update feature (closes the ProfileCompleted gap)
 
 **Scope:** First remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Adds self-service profile management and gives the never-fired `App\Events\Grants\ProfileCompleted` event its dispatch site.

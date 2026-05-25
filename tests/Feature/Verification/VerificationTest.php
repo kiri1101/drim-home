@@ -101,7 +101,8 @@ it('blocks submission when already pending', function () {
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'VERIFICATION_PENDING');
 });
 
 it('blocks submission when already approved', function () {
@@ -117,7 +118,8 @@ it('blocks submission when already approved', function () {
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'ALREADY_VERIFIED');
 });
 
 it('allows resubmission after rejection past cooldown', function () {
@@ -158,7 +160,8 @@ it('blocks resubmission during cooldown', function () {
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'VERIFICATION_COOLDOWN');
 });
 
 it('blocks submission after max attempts reached', function () {
@@ -182,7 +185,8 @@ it('blocks submission after max attempts reached', function () {
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'MAX_VERIFICATION_ATTEMPTS');
 });
 
 it('blocks duplicate document number verified by another user', function () {
@@ -203,7 +207,8 @@ it('blocks duplicate document number verified by another user', function () {
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'DOCUMENT_ALREADY_USED');
 });
 
 it('stores HMAC-SHA256 of document number, not plain SHA-256', function () {
@@ -362,7 +367,8 @@ it('cannot review a non-pending verification', function () {
         'decision' => 'approve',
     ]);
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'VERIFICATION_NOT_PENDING');
 });
 
 // ── Admin Listing + Files ───────────────────────────────────────
