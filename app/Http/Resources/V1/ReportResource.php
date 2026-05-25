@@ -25,7 +25,7 @@ class ReportResource extends JsonResource
 
         return [
             'id' => $this->uuid,
-            'reporter' => new UserResource($this->whenLoaded('reporter')),
+            'reporter' => new PublicUserResource($this->whenLoaded('reporter')),
             'target' => $this->serializeTarget(),
             'reason' => [
                 'value' => $this->reason->value,
@@ -38,7 +38,7 @@ class ReportResource extends JsonResource
             ],
             // Resolution metadata is admin-only — exposing reviewer identity
             // to the reporter would invite retaliation against moderators.
-            'reviewer' => $this->when($isAdmin, fn () => new UserResource($this->whenLoaded('reviewer'))),
+            'reviewer' => $this->when($isAdmin, fn () => new PublicUserResource($this->whenLoaded('reviewer'))),
             'reviewed_at' => $this->when($isAdmin, fn () => $this->reviewed_at),
             'resolution_notes' => $this->when($isAdmin, fn () => $this->resolution_notes),
             'created_at' => $this->created_at,

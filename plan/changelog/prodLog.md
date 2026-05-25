@@ -4,6 +4,31 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Post-audit #3 — PII chat-only fix
+
+### TL;DR
+
+Embedded user objects in API responses no longer include contact PII. Anywhere one user is shown to another — listings, agent reviews, trust scores, visits, chat messages — the embedded user now carries only `id`, `first_name`, `last_name`, `roles`, `profile`, `created_at`. Email/phone/verification timestamps/social provider remain **only** on the caller's own record (`/api/user`, `/auth/me`, login/register, social callback) and the admin user view. No migrations, no env vars.
+
+### ⚠️ Breaking API change (response shape)
+
+Frontend code that read `email`/`phone`/`phone_code`/`email_verified_at`/`phone_verified_at`/`social_provider` from an **embedded** user must stop:
+
+- `listing.user.*` and `listing.property.owner.*` (public)
+- `review.reviewer.*` / `review.agent.*` (public + cross-user)
+- `trustScore.user.*` (public)
+- `visit.renter.*` / `visit.agent.*` (cross-user)
+- `message.sender.*`, conversation `participants[].user.*` (cross-user)
+- `report.reporter.*`, `auditLog.admin.*`, `verification.user.*` (admin)
+
+Those fields are still present on the **self** payloads (`/api/user`, `/api/v1/auth/me`, `/api/v1/auth/login`, `/api/v1/auth/register`, social callback) and in the admin user-detail/list views (`AdminUserResource`). Contact between users is exchanged in-app via chat by design.
+
+### Nothing to deploy beyond the code
+
+No migrations, no env vars.
+
+---
+
 ## [2026-05-25] Post-audit #2 — Auth & error standardization
 
 ### TL;DR

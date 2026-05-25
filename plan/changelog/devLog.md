@@ -4,6 +4,38 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Post-audit #3 — PII chat-only fix (slim PublicUserResource for all cross-user embeds)
+
+**Scope:** Third remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Stops contact PII (email, phone, verification timestamps, social provider) from leaking in any payload one user receives about another, or on any public route.
+
+### Why this existed as a problem
+
+`UserResource` exposed `email`/`phone`/`phone_code`/`email_verified_at`/`phone_verified_at`/`social_provider`, and it was embedded in **10** other resources — including ones served on **public** routes (listing browse/show, agent reviews, trust scores) and **cross-user** routes (visits, chat messages, conversation participants). A public listing leaked the agent's contact **twice** (via `listing.user` *and* `listing.property.owner`). This directly undercuts the platform's model: contact is meant to be exchanged in-app via chat, never published.
+
+### What shipped
+
+- **`App\Http\Resources\V1\PublicUserResource`** — the slim cross-user/public shape: `id`, `first_name`, `last_name`, `roles`, embedded `profile` (which already excludes business contact), `created_at`. No email/phone/verification/social fields.
+- **`UserResource` now spreads `PublicUserResource` + appends** the six PII fields. The profile/roles block is defined once → the two shapes can't drift.
+- All **10** embedding resources switched from `UserResource` to `PublicUserResource`: `Visit` (renter/agent + the agent-facing trust-signal merge), `MarketActivity` (user), `Property` (owner), `Review` (reviewer/agent), `TrustScore` (user), `Message` (sender), `ConversationParticipant` (user), `Report` (reporter/reviewer), `IdentityVerification` (user/reviewer), `AdminAuditLog` (admin actor).
+
+### Load-bearing decisions
+
+- **Slim everywhere embedded; full only on the dedicated self/admin views.** Full `UserResource` (with PII) is kept *only* on the self endpoints — `AuthController` register/login/me, `SocialAuthController` callback, and the `/api/user` route. The admin detail view stays on `AdminUserResource` (already contact-bearing by design).
+- **Admin embeds slimmed too.** `AdminAuditLogResource.admin` and `ReportResource.reporter`/`reviewer` are admin-only, but they're *references* (who acted), not contact views — slimming them costs nothing and keeps "PII appears in exactly two places" true.
+- **The agent-facing renter trust shape is unchanged apart from the base.** `VisitResource::renterWithTrustSignals` merges `PublicUserResource` + `trust_score`/`completed_visits_count`/`no_show_count`/`identity_verified` — agents still get every signal they need to vet a visit request, minus the renter's phone/email.
+- **Embedded `profile` was already clean.** The profile sub-object in the user shape never included `business_phone`/`business_name` (those live only in the self `ProfileResource`), so no profile-level change was needed.
+
+### Files
+
+- NEW: `app/Http/Resources/V1/PublicUserResource.php`, `tests/Feature/Security/PiiExposureTest.php`.
+- EDITED: `UserResource` (reuse slim + PII) and the 10 embedding resources.
+
+### Tests
+
+5 new regression tests pinning the contract: public listing, visit (both directions, incl. the agent's trust-enriched renter view), public agent reviews, chat messages — all assert `email`/`phone` are absent; plus one asserting the self endpoint **still** returns own contact. No existing test asserted embedded-user contact (the leak was untested), so nothing else changed. **574 total, all green.**
+
+---
+
 ## [2026-05-25] Post-audit #2 — Auth & error standardization (403 via policies, 422 via BusinessRuleException)
 
 **Scope:** Second remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Replaces the ~45 bare `RuntimeException` throws that surfaced as HTTP 500 with two precise outcomes — **403** for "you can't touch this resource" and **422** for "valid resource, invalid action" — and moves authorization to Laravel policies. Folds in the D3 encapsulation fix.

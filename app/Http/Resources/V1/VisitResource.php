@@ -28,8 +28,8 @@ class VisitResource extends JsonResource
             'listing' => new MarketActivityResource($this->whenLoaded('marketActivity')),
             'renter' => $isAgentView
                 ? $this->renterWithTrustSignals($request)
-                : new UserResource($this->whenLoaded('renter')),
-            'agent' => new UserResource($this->whenLoaded('agent')),
+                : new PublicUserResource($this->whenLoaded('renter')),
+            'agent' => new PublicUserResource($this->whenLoaded('agent')),
             'scheduled_at' => $this->scheduled_at,
             'visit_fee' => $this->visit_fee,
             'status' => $this->status,
@@ -42,7 +42,7 @@ class VisitResource extends JsonResource
 
     /**
      * Agent-facing renter payload — adds trust signals on top of the base
-     * UserResource shape so agents can evaluate incoming visit requests now
+     * PublicUserResource shape so agents can evaluate incoming visit requests now
      * that escrow no longer pre-screens. Renter never sees this enriched
      * shape for themselves.
      *
@@ -68,7 +68,7 @@ class VisitResource extends JsonResource
             ?? $renter->visitsAsRenter()->where('status', VisitStatus::COMPLETED->value)->count();
 
         return array_merge(
-            (new UserResource($renter))->toArray($request),
+            (new PublicUserResource($renter))->toArray($request),
             [
                 'trust_score' => $renter->trustScore?->score,
                 'completed_visits_count' => (int) $completedVisits,

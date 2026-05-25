@@ -35,7 +35,7 @@ class MarketActivityResource extends JsonResource
             'status_label' => $this->status->label(),
             'available_from' => $this->available_from,
             'property' => new PropertyResource($this->whenLoaded('property')),
-            'user' => new UserResource($this->whenLoaded('user')),
+            'user' => new PublicUserResource($this->whenLoaded('user')),
             'media' => MediaResource::collection($this->whenLoaded('media')),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,

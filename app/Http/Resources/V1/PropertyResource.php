@@ -20,7 +20,7 @@ class PropertyResource extends JsonResource
     {
         return [
             'id' => $this->uuid,
-            'owner' => new UserResource($this->whenLoaded('owner')),
+            'owner' => new PublicUserResource($this->whenLoaded('owner')),
             'title' => $this->title,
             'description' => $this->description,
             'bedrooms' => $this->bedrooms,

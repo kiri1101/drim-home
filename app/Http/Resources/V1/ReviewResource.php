@@ -21,8 +21,8 @@ class ReviewResource extends JsonResource
         return [
             'id' => $this->uuid,
             'visit' => new VisitResource($this->whenLoaded('visit')),
-            'reviewer' => new UserResource($this->whenLoaded('reviewer')),
-            'agent' => new UserResource($this->whenLoaded('agent')),
+            'reviewer' => new PublicUserResource($this->whenLoaded('reviewer')),
+            'agent' => new PublicUserResource($this->whenLoaded('agent')),
             'listing_accuracy' => $this->listing_accuracy,
             'professionalism' => $this->professionalism,
             'hidden_fees' => $this->hidden_fees,

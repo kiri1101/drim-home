@@ -9,7 +9,11 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
- * API resource for User model.
+ * Full self view of a User — the slim public shape plus contact PII (email,
+ * phone, verification timestamps, social provider). Only used on the self
+ * endpoints (`/auth/me`, `/auth/login`, `/auth/register`, social callback,
+ * `/user`). For any cross-user or public embed use PublicUserResource; for the
+ * admin detail view use AdminUserResource.
  *
  * @mixin User
  */
@@ -23,35 +27,13 @@ class UserResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'id' => $this->uuid,
-            'first_name' => $this->first_name,
-            'last_name' => $this->last_name,
+            ...(new PublicUserResource($this->resource))->toArray($request),
             'email' => $this->email,
             'phone' => $this->phone,
             'phone_code' => $this->phone_code,
             'email_verified_at' => $this->email_verified_at,
             'phone_verified_at' => $this->phone_verified_at,
             'social_provider' => $this->social_provider?->value,
-            'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('name')),
-            'profile' => $this->whenLoaded('profile', fn () => [
-                'id' => $this->profile->uuid,
-                'username' => $this->profile->username,
-                'country' => $this->profile->relationLoaded('country') && $this->profile->country
-                    ? [
-                        'iso_code' => $this->profile->country->iso_code,
-                        'name' => $this->profile->country->name,
-                    ]
-                    : null,
-                'active_name' => $this->profile->active_name?->value,
-                'status' => $this->profile->status?->value,
-                'agency_name' => $this->profile->agency_name,
-                'zone_coverage' => $this->profile->zone_coverage,
-                'years_experience' => $this->profile->years_experience,
-                'bio' => $this->profile->bio,
-                'avatar_url' => $this->profile->avatar_url,
-                'tz' => $this->profile->tz,
-            ]),
-            'created_at' => $this->created_at,
         ];
     }
 }

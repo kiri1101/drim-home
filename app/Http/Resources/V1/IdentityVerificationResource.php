@@ -21,7 +21,7 @@ class IdentityVerificationResource extends JsonResource
     {
         return [
             'id' => $this->uuid,
-            'user' => new UserResource($this->whenLoaded('user')),
+            'user' => new PublicUserResource($this->whenLoaded('user')),
             'document_type' => [
                 'value' => $this->document_type->value,
                 'label' => $this->document_type->label(),
@@ -31,7 +31,7 @@ class IdentityVerificationResource extends JsonResource
                 'label' => $this->status->label(),
             ],
             'rejection_reason' => $this->when($this->status === VerificationStatus::REJECTED, $this->rejection_reason),
-            'reviewer' => new UserResource($this->whenLoaded('reviewer')),
+            'reviewer' => new PublicUserResource($this->whenLoaded('reviewer')),
             'reviewed_at' => $this->reviewed_at,
             'attempt_number' => $this->attempt_number,
             'cooldown_until' => $this->when($this->cooldown_until?->isFuture(), $this->cooldown_until),
