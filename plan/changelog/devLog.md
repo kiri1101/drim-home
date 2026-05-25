@@ -4,6 +4,31 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] CI green — fix first PR #1 run (env boot + repo-wide Pint)
+
+**Commits:** `4c47c1c` (env), `0fae21b` (Pint). **Scope:** make the new CI workflow actually pass on PR #1; no application logic changed.
+
+### Why this existed as a problem
+
+The first two CI runs on PR #1 failed *both* jobs at `composer install`. The `post-autoload-dump` hook runs `php artisan package:discover`, which boots the full app. CI copies `.env` and runs `key:generate` in a *later* step, so at install time `APP_ENV` defaulted to `production` and the fail-fast guards in `AppServiceProvider` (`VERIFICATION_HASH_PEPPER`, then `MAXMIND_LICENSE_KEY`) threw `RuntimeException`. Local never saw this — the dev `.env` has `APP_ENV=local` + the pepper.
+
+A second, independent issue surfaced once install succeeded: CI runs `vendor/bin/pint --test` over the **whole repo**, but the project workflow only ever ran `pint --dirty` on changed files. Six older files had never been formatted to current rules.
+
+### What shipped
+
+- **`4c47c1c`** — workflow-level `env: APP_ENV: testing` in `.github/workflows/tests.yml`. Both pepper and GeoIP guards early-return for `local`/`testing`, so `package:discover` boots cleanly during install. Semantically correct (CI *is* a test env) and the minimal diff; doesn't collide with the tests job's existing `env:` block or phpunit.xml.
+- **`0fae21b`** — full `vendor/bin/pint` pass over the 6 non-conforming files: `app/Http/Traits/UtcDateFormatter.php`, two `2026_04_04_*` migrations, `routes/web.php`, `tests/Feature/Models/RoleTest.php`, `tests/Feature/Models/UserRoleRelationshipTest.php`. Mechanical only — arrow-fn spacing, phpdoc trims, quote/brace style, import ordering, one dropped unused import.
+
+### Result
+
+Both checks green on PR #1: **lint 24s, tests 2m49s** (run `26411508680`). Full suite still 577 green in CI.
+
+### Follow-up noted (not actioned)
+
+GitHub annotation: `actions/checkout@v4` + `actions/cache` run on Node 20, force-migrating to Node 24 on 2026-06-02. Bump action majors before then.
+
+---
+
 ## [2026-05-25] Post-audit #4 — Rate limiting (closes the backend audit)
 
 **Scope:** Fourth and final remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Adds throttling beyond the lone `/auth` limiter. **The post-completion audit queue is now fully closed.**
