@@ -6,6 +6,7 @@ use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -41,7 +42,7 @@ describe('User-Role relationship', function () {
 
         expect($user->roles)->toHaveCount(1);
 
-        $pivotCount = \Illuminate\Support\Facades\DB::table('role_user')
+        $pivotCount = DB::table('role_user')
             ->where('user_id', $user->id)
             ->count();
 
