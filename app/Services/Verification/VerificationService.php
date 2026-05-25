@@ -33,7 +33,7 @@ class VerificationService
         }
 
         $attemptCount = $user->identityVerifications()->count();
-        $maxAttempts = config('verification.max_attempts');
+        $maxAttempts = platform_setting('verification.max_attempts');
 
         if ($attemptCount >= $maxAttempts) {
             throw new RuntimeException('Maximum verification attempts reached.');
@@ -110,9 +110,9 @@ class VerificationService
             throw new RuntimeException('Only pending verifications can be rejected.');
         }
 
-        $maxAttempts = config('verification.max_attempts');
+        $maxAttempts = platform_setting('verification.max_attempts');
         $cooldownUntil = $verification->attempt_number < $maxAttempts
-            ? now()->addHours(config('verification.cooldown_hours'))
+            ? now()->addHours(platform_setting('verification.cooldown_hours'))
             : null;
 
         $verification->update([

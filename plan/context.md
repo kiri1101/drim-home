@@ -2077,9 +2077,14 @@ Phase 10 closed (`5dc4498`). Phase 12 is the **last backend mini-phase before fr
 - **Retrofit:** route the 8 Phase-10 listeners through a `NotificationPreferenceService::isAllowed($user, $typeKey)` gate (keyed on each notification's `databaseType()` slug) — muted-by-user or type-disabled-by-admin ⇒ no row written.
 - User endpoints: `GET /notification-preferences`, `PUT /notification-preferences/{type}`. Admin: `GET /admin/notification-types`, `PATCH /admin/notification-types/{type}`.
 
-**12.6 — Slim platform_settings**
-- `platform_settings` (unique `key`, `value` text, `value_type` enum, `description`) + `SettingValueType` enum + cached `platform_setting(key, default)` helper that reads DB override then falls back to config.
-- Wire only a small high-value set (candidates: `subscription.grace_days`, `visits.confirmation_grace_hours`, concurrent-pending cap; trust weights flagged as sensitive — decide at implementation). `GET /admin/settings`, `PATCH /admin/settings/{key}` (+ cache bust). Audited.
+**12.6 — Slim platform_settings** — ✅ SHIPPED 2026-05-25 (7 tests; 553 total). See devLog/prodLog `[2026-05-25] Phase 12.6`.
+- `platform_settings` (unique `key`, `value` text **nullable**, `value_type` enum, `description`) + `SettingValueType` enum + cached `platform_setting(key, default)` helper that reads DB override then falls back to config.
+- **COVERAGE RESOLVED (2026-05-25):** exactly **6 operational knobs** wired, keyed identically to their config dot-paths so the helper's fallback is a plain `config($key, $default)`:
+  - `subscription.grace_days` (7), `visits.confirmation_grace_hours` (24), `visits.max_concurrent_pending` (3), `visits.max_schedule_days` (90), `verification.max_attempts` (3), `verification.cooldown_hours` (24).
+  - **Trust weights deliberately OUT** — interdependent set (must tune together to keep 0–100 band), security-adjacent (gates badge/ranking), and a change needs a full `TrustScoreService::recompute` to apply, which a settings PATCH doesn't model. Trust tuning stays a reviewed deploy via `config/trust.php`. Revisit only if launch data shows frequent tuning.
+  - **Never exposed:** `verification.hash_pepper` (secret), `verification.disk`/`path_prefix` (infra).
+- **Registry model:** seed all 6 keys as rows (`value` = null ⇒ use config default; PATCH sets an override; null again reverts). GET lists the registry with type + description + effective value; admins see every tunable.
+- `GET /admin/settings`, `PATCH /admin/settings/{key}` (validate by `value_type`, cache bust, audit `setting.updated`).
 
 **12.7 — e2e + wrap** — cross-module e2e (suspend blocks access end-to-end; launch-promo flip changes gate resolution; muted type suppresses a real notification), final changelog/memory, Phase 12 closes.
 
@@ -2087,7 +2092,7 @@ Phase 10 closed (`5dc4498`). Phase 12 is the **last backend mini-phase before fr
 
 1. **Audit log (12.1)** — include the `admin_actions` table + enforcement foundation, or skip auditing for launch? (Strong recommend: include.)
 2. **Campaign create** — full CRUD incl. `POST /admin/campaigns`, or edit-only over the 8 seeded campaigns?
-3. **platform_settings coverage** — exactly which tunables move behind the DB override (trust weights in or out?).
+3. **platform_settings coverage** — ✅ RESOLVED (2026-05-25): 6 operational knobs in, trust weights OUT, secrets/infra OUT. See the 12.6 spec above.
 4. **Metrics caching** — fine to compute live at launch volume, or add a short cache now?
 
 ### Size note

@@ -30,6 +30,7 @@ class DatabaseSeeder extends Seeder
             PlanSeeder::class,
             PromotionalCampaignSeeder::class,
             NotificationTypeSeeder::class,
+            PlatformSettingSeeder::class,
         ]);
     }
 }

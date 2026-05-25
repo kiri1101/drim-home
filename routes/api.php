@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminCampaignController;
 use App\Http\Controllers\Api\V1\Admin\AdminGrantController;
 use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
 use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
+use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
@@ -210,6 +211,12 @@ Route::prefix('v1')->group(function () {
         Route::prefix('admin/notification-types')->middleware('role:admin')->group(function () {
             Route::get('/', [AdminNotificationTypeController::class, 'index']);
             Route::patch('/{notificationType}', [AdminNotificationTypeController::class, 'update']);
+        });
+
+        // Admin: platform settings — slim DB override store (Phase 12.6)
+        Route::prefix('admin/settings')->middleware('role:admin')->group(function () {
+            Route::get('/', [AdminPlatformSettingController::class, 'index']);
+            Route::patch('/{platformSetting}', [AdminPlatformSettingController::class, 'update']);
         });
 
         // Admin: Visit dispute resolution (Phase 9.2)

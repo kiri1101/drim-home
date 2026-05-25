@@ -19,7 +19,7 @@ class BookVisitRequest extends FormRequest
      */
     public function rules(): array
     {
-        $maxDays = config('visits.max_schedule_days');
+        $maxDays = platform_setting('visits.max_schedule_days');
 
         return [
             'market_activity_id' => ['required', 'string', 'uuid'],

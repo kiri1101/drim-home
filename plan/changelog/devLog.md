@@ -4,6 +4,57 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Phase 12.6 — Slim platform_settings (DB override store)
+
+**Scope:** A thin DB-backed override layer on top of the static config files for six operational knobs. Closes the last additive sub-phase of Phase 12 before the e2e wrap.
+
+### Coverage decision (the open question)
+
+Six **operational** knobs go behind the override, keyed identically to their config dot-paths so the helper's fallback is a plain `config($key, $default)`:
+`subscription.grace_days`, `visits.confirmation_grace_hours`, `visits.max_concurrent_pending`, `visits.max_schedule_days`, `verification.max_attempts`, `verification.cooldown_hours`.
+
+**Trust weights deliberately stay in `config/trust.php`** — they're an interdependent set (must tune together to keep the 0–100 band), security-adjacent (gates badge/ranking), and a change only takes effect after a full `TrustScoreService::recompute`, which a settings PATCH doesn't model. **Secrets/infra stay in config too:** `verification.hash_pepper` (rotating it breaks duplicate-detection), `verification.disk`/`path_prefix`.
+
+### The override mechanism
+
+- `platform_settings` (`key` unique, `value` text **nullable**, `value_type`, `description`) — `value = null` means "no override, use config". No SoftDeletes (config table, append-only convention).
+- `SettingValueType` enum (`integer`/`boolean`/`float`/`string` — only integer used at launch) owns `validationRule()`, `serialize()` (→ text), and `cast()` (→ native type). Headroom for non-int tunables later.
+- `PlatformSettingService` caches the whole table as one collection keyed by `key` (`rememberForever`), busted on write via `flush()`. `get($key, $default)` returns the cast override when `value !== null`, else `config($key, $default)`.
+- Global `platform_setting($key, $default)` helper (new `app/helpers.php`, wired into composer `autoload.files`). Symmetric with `config()`.
+
+### The retrofit (6 call sites)
+
+Swapped `config(...)` → `platform_setting(...)` in: `FeatureGateService` (grace_days), `VisitService` (max_concurrent_pending), `VisitConfirmationService` (confirmation_grace_hours), `BookVisitRequest` (max_schedule_days), `VerificationService` (max_attempts ×2, cooldown_hours). Existing tests that do `config()->set('visits.max_concurrent_pending', N)` stay green — the seeded override is null, so the helper falls through to the (test-mutated) config value.
+
+### Admin API (audited)
+
+- `GET /admin/settings` — registry with `value`, `effective_value`, `is_overridden`, `value_type`, `description`.
+- `PATCH /admin/settings/{platformSetting}` — implicit binding by `key` (`getRouteKeyName() = 'key'`; dotted keys match fine). `value` is `present|nullable|<type-rule>`; null clears the override. Cache-bust + audit `setting.updated` with `{key, from, to}`.
+
+### The test-cache footgun
+
+`CACHE_STORE=array` persists across tests in a process, so a cached settings collection (or an override a prior test wrote) could leak. Fixed by `Cache::forget(PlatformSettingService::CACHE_KEY)` in the global Pest `beforeEach` (after seeding), so every test reads from its freshly-seeded state.
+
+### Files NEW
+
+- `database/migrations/..._create_platform_settings_table.php`, `app/Enums/SettingValueType.php`, `app/Models/PlatformSetting.php`.
+- `app/Services/Setting/PlatformSettingService.php`, `app/helpers.php`.
+- `database/seeders/PlatformSettingSeeder.php`.
+- `app/Http/Controllers/Api/V1/Admin/AdminPlatformSettingController.php`, `app/Http/Requests/Admin/UpdatePlatformSettingRequest.php`, `app/Http/Resources/V1/PlatformSettingResource.php`.
+- `tests/Feature/Admin/AdminSettingsConfigTest.php` — 7 tests (fallback/override/revert, registry, authz, type validation, audit, real enforcement via the booking 429).
+
+### Files CHANGED
+
+- 6 enforcement call sites (above) + `FeatureGateService` docblock.
+- `app/Enums/AdminActionType.php` — `setting.updated`.
+- `composer.json` (`autoload.files`), `routes/api.php`, `database/seeders/DatabaseSeeder.php`, `tests/Pest.php`.
+
+### Tests
+
+7 new (553 total / 1456 assertions, all green, single-threaded).
+
+---
+
 ## [2026-05-25] Phase 12.5 — Notification config + preferences (the Phase 10 deferral)
 
 **Scope:** The notification registry + per-user mute preferences that Phase 10 deliberately punted. The one sub-phase that retrofits existing code — the 8 Phase-10 listeners now pass through a delivery gate.

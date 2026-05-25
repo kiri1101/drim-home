@@ -18,6 +18,7 @@ enum AdminActionType: string
     case CampaignUpdated = 'campaign.updated';
     case GrantIssued = 'grant.issued';
     case NotificationTypeUpdated = 'notification_type.updated';
+    case SettingUpdated = 'setting.updated';
 
     public function label(): string
     {
@@ -29,6 +30,7 @@ enum AdminActionType: string
             self::CampaignUpdated => 'Campaign updated',
             self::GrantIssued => 'Grant issued',
             self::NotificationTypeUpdated => 'Notification type updated',
+            self::SettingUpdated => 'Platform setting updated',
         };
     }
 }

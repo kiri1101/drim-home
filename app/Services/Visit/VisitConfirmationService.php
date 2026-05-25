@@ -44,7 +44,7 @@ class VisitConfirmationService
     public function processOverdue(?Carbon $at = null): int
     {
         $at ??= Carbon::now();
-        $graceHours = (int) config('visits.confirmation_grace_hours', 24);
+        $graceHours = (int) platform_setting('visits.confirmation_grace_hours', 24);
         $cutoff = $at->copy()->subHours($graceHours);
 
         $visits = Visit::query()

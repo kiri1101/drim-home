@@ -21,7 +21,7 @@ use Illuminate\Support\Carbon;
  *
  * Phase 11.4 extends resolution to cover the soft-paywall grace window: once a
  * grant or paid subscription expires, the previous plan stays effective for
- * `config('subscription.grace_days')` more days. During grace, `can()`/`limit()`
+ * `platform_setting('subscription.grace_days')` more days. During grace, `can()`/`limit()`
  * answer as if the plan were still live, but `isInGracePeriod()` flips so callers
  * (notably SubscriptionResource) can surface an upgrade banner.
  */
@@ -230,7 +230,7 @@ class FeatureGateService
             ];
         }
 
-        $graceDays = (int) config('subscription.grace_days', 7);
+        $graceDays = (int) platform_setting('subscription.grace_days', 7);
         $cutoff = $at->copy()->subDays($graceDays);
         $grace = $this->resolveMostRecentlyExpired($user, $audience, $cutoff, $at);
 

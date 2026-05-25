@@ -280,7 +280,7 @@ class VisitService
      */
     private function assertPendingThreshold(User $renter): void
     {
-        $threshold = (int) config('visits.max_concurrent_pending');
+        $threshold = (int) platform_setting('visits.max_concurrent_pending');
 
         $pendingCount = Visit::where('renter_id', $renter->id)
             ->whereIn('status', [

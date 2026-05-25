@@ -4,6 +4,41 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Phase 12.6 — Slim platform_settings
+
+### TL;DR
+
+Six operational limits (subscription grace, visit no-show grace, concurrent-pending cap, max booking horizon, KYC attempts + cooldown) can now be tuned at runtime via an admin API instead of a deploy. A value sits as a DB override on top of the existing config default; clear it to revert. Trust weights and security/infra config are intentionally NOT exposed.
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+One new table: `platform_settings`.
+
+### Seeder to run
+
+```
+php artisan db:seed --class=PlatformSettingSeeder
+```
+
+Registers the 6 tunable keys (idempotent — `updateOrCreate` on `key`; never clobbers an existing override). **Required** so `GET /admin/settings` lists them. Each is seeded with `value = null` ⇒ the app uses the config default until an admin sets an override, so behaviour is unchanged on deploy.
+
+### No new env vars
+
+### New endpoints (all `auth:sanctum` + `role:admin`)
+
+- `GET /api/v1/admin/settings` — the registry: each key with its current override `value`, `effective_value`, `is_overridden`, `value_type`, `description`.
+- `PATCH /api/v1/admin/settings/{key}` — body `{value}`. Validated against the key's type; `value: null` clears the override and reverts to config. Audited (`setting.updated`).
+
+### Behavioural change
+
+None on deploy (all overrides start null → config defaults in force). Once an admin sets an override, the corresponding limit changes immediately (read cache is busted on write). The keys mirror config dot-paths, e.g. `PATCH /api/v1/admin/settings/visits.max_concurrent_pending {"value": 5}`.
+
+---
+
 ## [2026-05-25] Phase 12.5 — Notification config + preferences
 
 ### TL;DR

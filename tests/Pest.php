@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Setting\PlatformSettingService;
 use Database\Seeders\CountryCurrencyGatewaySeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\CurrencySeeder;
@@ -9,8 +10,10 @@ use Database\Seeders\FeatureSeeder;
 use Database\Seeders\NotificationTypeSeeder;
 use Database\Seeders\PaymentGatewaySeeder;
 use Database\Seeders\PlanSeeder;
+use Database\Seeders\PlatformSettingSeeder;
 use Database\Seeders\PromotionalCampaignSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)->in('Feature');
@@ -43,5 +46,11 @@ pest()->beforeEach(function () {
         PlanSeeder::class,
         PromotionalCampaignSeeder::class,
         NotificationTypeSeeder::class,
+        PlatformSettingSeeder::class,
     ]);
+
+    // The array cache store persists across tests in a process; drop the
+    // platform-settings cache so each test reads from its freshly seeded state
+    // rather than an override a prior test may have written.
+    Cache::forget(PlatformSettingService::CACHE_KEY);
 })->in('Feature');
