@@ -2100,3 +2100,35 @@ Phase 10 closed (`5dc4498`). Phase 12 is the **last backend mini-phase before fr
 ### Size note
 
 This is the largest remaining backend phase (~7 commits). 12.5 is the only piece that retrofits existing code (Phase 10 listeners); the rest is additive.
+
+---
+
+## [2026-05-25] Backend audit + remediation (post-completion hardening)
+
+With the backend feature-complete, we ran a full audit (dead code, unused enums/classes/methods, security, spaghetti/perf) before starting the Nuxt frontend. Full findings + decisions saved to memory `[[project-backend-audit-2026-05]]`.
+
+### Audit verdict
+
+The codebase is very clean: **zero** unused imports, zero uncalled private methods, zero commented-out code/TODOs, all SQL parameter-bound (no injection surface), no `$request->all()` mass assignment, file uploads validated, verification disk private, suspension + role gating enforced, all 30 enums + their cases genuinely used. Findings were a short list of real issues, not noise.
+
+### Findings → agreed remediation (one commit each)
+
+1. **Profile update feature** — ✅ DONE this session (commit pending at write time). The audit's `ProfileCompleted`-never-dispatched "dead code" was really a **missing feature**: profiles were only created at register, never editable. Built `GET`/`PATCH /api/v1/profile` + `ProfileService` + `profiles.profile_completed_at`; the event now fires once on completion. 13 tests. See devLog/prodLog `[2026-05-25] Post-audit #1`.
+2. **Auth & error standardization** — ✅ DONE this session (commit pending at write time). Added `BusinessRuleException` (422 + machine `code`) and `InvalidOAuthStateException` (403); 7 auto-discovered policies (`Property`, `MarketActivity`, `Media`, `Visit`, `SearchPreference`, `Review`, `Message`) + `AuthorizesRequests` on the base `Controller`; the 15 inline `return 403` blocks became `$this->authorize()`. Service throws split: 403 (`AuthorizationException`) for participant/party checks resolved in-service, 422 (`BusinessRuleException`) for state/domain rules, with the duplicate service auth checks removed (no double-check) — `VisitService::cancel`/`dispute` and `ChatService::editMessage` shed their unused `User` params. Genuine server/config/seed faults stay `RuntimeException`/500 (pepper, unsupported reportable type, gateway-not-impl, CM-not-seeded, webhook invariants). **D3** folded in: `verifyTransaction` + `issueForCampaign` now `private`. Rewrote 30 `assertStatus(500)`/`assertInternalServerError()` across 9 files (+ `OAuthStateServiceTest` exception type). 569 tests green. See devLog/prodLog `[2026-05-25] Post-audit #2`.
+3. **S1 — PII fix (chat-only)** — ✅ DONE this session (commit pending at write time). Added `PublicUserResource` (slim: id, names, roles, profile, created_at — no contact PII) and swapped it into all 10 embedding resources (Visit/MarketActivity/Property/Review/TrustScore/Message/ConversationParticipant/Report/IdentityVerification/AdminAuditLog). `UserResource` now spreads the slim shape + appends the 6 PII fields and is kept only on the self endpoints (auth register/login/me, social callback, `/api/user`); admin stays on `AdminUserResource`. 5 regression tests pin the contract (public listing, visit both directions, agent reviews, chat — no email/phone; self endpoint still has contact). 574 green. **Breaking response-shape change** — see devLog/prodLog `[2026-05-25] Post-audit #3`.
+4. **S3 — rate limiting** — ✅ DONE this session (commit pending at write time). Three named limiters in `AppServiceProvider::configureRateLimiting()`: `api` 60/min/user (baseline on the `auth:sanctum` group), `sensitive` 5/min/user (layered on `POST /verification` + `POST /reports`), `webhook` 60/min/IP (public CinetPay callback). Numbers confirmed with user. Public browse/reference GETs left unthrottled (read-only, revisit if scraping appears). Test isolation: `tests/Pest.php` beforeEach now `Cache::flush()`es so limiter counters don't accumulate across in-process tests. 3 regression tests. 577 green. See devLog/prodLog `[2026-05-25] Post-audit #4`.
+
+Kept as scaffolding (not removed): `ChatService::sendSystemMessage()` + `MessageType::SYSTEM`.
+
+### Resume point for next session
+
+**All five remediation items (#1 profile, #2 auth/error standardization, #3 PII chat-only, #4 rate limiting, #5 D3 encapsulation) are DONE — the post-completion backend audit queue is fully closed.** Backend is feature-complete and hardened (577 tests green).
+
+**Shipped to GitHub (2026-05-25):** remote `origin` = `https://github.com/kiri1101/drim-home.git` (private). `main` pushed (real project history + repo LICENSE, merged via `--allow-unrelated-histories` over the initial stub). The audit work sits on branch `feature/profile-update` → **open PR #1** (`https://github.com/kiri1101/drim-home/pull/1`), not yet merged. `gh` CLI is now installed locally (v2.92.0; new terminal needed for PATH).
+
+**CI + branch protection (2026-05-25):** Added `.github/workflows/tests.yml` (workflow name **CI**) on `feature/profile-update` — two jobs/checks: **`tests`** (PHP 8.4 + Postgres 16 service, `php artisan test --compact`) and **`lint`** (`vendor/bin/pint --test`); triggers on PRs to `main` + pushes to `main`. First run is on PR #1. User is configuring a **`main` branch ruleset**: restrict deletions, block force pushes, require a PR (0 approvals — GitHub blocks self-approval; require conversation resolution), and (once CI has run) require the `tests` + `lint` status checks. The workflow reaches `main` when PR #1 merges, gating all future PRs. Note: tests need no real `.mmdb` (GeoIP `Reader` is stubbed in tests / `inferFromIp` catches a missing reader); phpunit.xml already supplies test env incl. `VERIFICATION_HASH_PEPPER`; CI sets `APP_KEY` via `key:generate`.
+
+**NEXT SESSION = Nuxt frontend planning** (admin UI + client app). Per the planning workflow, draft into strategy.md and confirm with user before building. Carry forward for the frontend API contract:
+- Breaking change #2 — error **status codes**: domain-rule rejections now **422** (+ machine `code`), authorization now **403**, invalid OAuth state **403** (were 500).
+- Breaking change #3 — **response shape**: embedded users (listings, reviews, trust scores, visits, chat) no longer carry `email`/`phone`/verification timestamps/`social_provider`; contact PII is only on `/api/user`, `/auth/*`, and admin views. Contact is chat-only by design.
+- Reference frontend project: `www/ewa-epurement-fo/` (Nuxt 4 BFF) for stack conventions; this app's likely frontend is a Nuxt client + admin per CLAUDE.md.

@@ -95,7 +95,8 @@ it('rejects review of an already-resolved report', function () {
 
     $this->actingAs($admin)
         ->postJson("/api/v1/admin/reports/{$report->uuid}/review", ['status' => 'dismissed'])
-        ->assertStatus(500);
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'REPORT_NOT_PENDING');
 });
 
 it('rejects invalid status values on review', function () {

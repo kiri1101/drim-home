@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Services\Setting\PlatformSettingService;
 use Database\Seeders\CountryCurrencyGatewaySeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\CurrencySeeder;
@@ -49,8 +48,10 @@ pest()->beforeEach(function () {
         PlatformSettingSeeder::class,
     ]);
 
-    // The array cache store persists across tests in a process; drop the
-    // platform-settings cache so each test reads from its freshly seeded state
-    // rather than an override a prior test may have written.
-    Cache::forget(PlatformSettingService::CACHE_KEY);
+    // The array cache store persists across tests in a process. Flush it so each
+    // test starts clean: platform settings are re-read from their freshly seeded
+    // state (not an override a prior test wrote), and rate-limiter counters reset
+    // — otherwise `throttle:` hits keyed by the auto-incremented (and per-test
+    // reset) user id would accumulate across tests and trip spurious 429s.
+    Cache::flush();
 })->in('Feature');

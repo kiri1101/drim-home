@@ -78,13 +78,14 @@ class PaymentService
     }
 
     /**
-     * Verify a transaction status with CinetPay.
+     * Verify a transaction status with CinetPay. Internal to webhook
+     * reconciliation — not part of the public service surface.
      *
      * @return array{payment_status: PaymentStatus, payment_method: ?PaymentMethod, raw_response: array<string, mixed>}
      *
      * @throws ConnectionException
      */
-    public function verifyTransaction(string $transactionId): array
+    private function verifyTransaction(string $transactionId): array
     {
         $response = Http::post("{$this->baseUrl}/payment/check", [
             'apikey' => $this->apiKey,

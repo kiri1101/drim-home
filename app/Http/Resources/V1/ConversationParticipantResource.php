@@ -19,7 +19,7 @@ class ConversationParticipantResource extends JsonResource
     public function toArray(Request $request): array
     {
         return [
-            'user' => new UserResource($this->whenLoaded('user')),
+            'user' => new PublicUserResource($this->whenLoaded('user')),
             'last_read_at' => $this->last_read_at,
             'joined_at' => $this->created_at,
         ];

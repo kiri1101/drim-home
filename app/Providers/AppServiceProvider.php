@@ -9,7 +9,10 @@ use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use GeoIp2\Database\Reader;
+use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -40,8 +43,29 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         $this->configureApiDocs();
+        $this->configureRateLimiting();
         $this->assertVerificationPepperConfigured();
         $this->assertGeoIpConfigured();
+    }
+
+    /**
+     * Named rate limiters applied in routes/api.php.
+     *
+     * - `api`: baseline for the authenticated group, keyed per user (falls back
+     *   to IP for the rare unauthenticated edge so the key is never null).
+     * - `sensitive`: tight cap on deliberate, low-frequency writes (identity
+     *   verification + report submission) to blunt spam/abuse.
+     * - `webhook`: per-IP cap on the public CinetPay callback — high enough for
+     *   legitimate gateway retries, low enough to blunt flooding. Signature
+     *   verification still happens inside the handler.
+     */
+    private function configureRateLimiting(): void
+    {
+        RateLimiter::for('api', fn (Request $request) => Limit::perMinute(60)->by((string) ($request->user()?->id ?? $request->ip())));
+
+        RateLimiter::for('sensitive', fn (Request $request) => Limit::perMinute(5)->by((string) ($request->user()?->id ?? $request->ip())));
+
+        RateLimiter::for('webhook', fn (Request $request) => Limit::perMinute(60)->by((string) $request->ip()));
     }
 
     /**

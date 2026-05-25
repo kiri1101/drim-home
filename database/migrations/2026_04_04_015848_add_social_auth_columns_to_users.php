@@ -31,7 +31,7 @@ return new class extends Migration
      */
     public function down(): void
     {
-        DB::statement("ALTER TABLE users ALTER COLUMN password SET NOT NULL");
+        DB::statement('ALTER TABLE users ALTER COLUMN password SET NOT NULL');
 
         Schema::table('users', function (Blueprint $table) {
             $table->dropUnique(['social_provider', 'social_provider_id']);

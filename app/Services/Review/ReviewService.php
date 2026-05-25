@@ -6,11 +6,12 @@ namespace App\Services\Review;
 
 use App\Enums\VisitStatus;
 use App\Events\Grants\ReviewSubmitted;
+use App\Exceptions\BusinessRuleException;
 use App\Models\Review;
 use App\Models\User;
 use App\Models\Visit;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
-use RuntimeException;
 
 class ReviewService
 {
@@ -28,19 +29,19 @@ class ReviewService
         $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
 
         if ($visit->status !== VisitStatus::COMPLETED) {
-            throw new RuntimeException('You can only review completed visits.');
+            throw new BusinessRuleException('You can only review completed visits.', 'VISIT_NOT_COMPLETED');
         }
 
         if ($visit->renter_id !== $renter->id) {
-            throw new RuntimeException('You can only review visits you participated in as a renter.');
+            throw new AuthorizationException('You can only review visits you participated in as a renter.');
         }
 
         if (! $renter->isIdentityVerified()) {
-            throw new RuntimeException('Identity verification is required to leave reviews.');
+            throw new AuthorizationException('Identity verification is required to leave reviews.');
         }
 
         if (Review::where('visit_id', $visit->id)->exists()) {
-            throw new RuntimeException('A review has already been submitted for this visit.');
+            throw new BusinessRuleException('A review has already been submitted for this visit.', 'REVIEW_ALREADY_SUBMITTED');
         }
 
         $overallRating = round(

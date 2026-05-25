@@ -33,6 +33,7 @@ use Illuminate\Support\Str;
  * @property int|null $years_experience
  * @property string|null $bio
  * @property string|null $avatar_url
+ * @property Carbon|null $profile_completed_at
  * @property string $tz
  * @property string $referral_code
  * @property Carbon|null $created_at
@@ -96,6 +97,7 @@ class Profile extends Model
             'status' => ProfileStatus::class,
             'active_name' => ProfileActiveName::class,
             'zone_coverage' => 'array',
+            'profile_completed_at' => 'datetime',
         ];
     }
 

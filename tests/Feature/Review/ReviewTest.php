@@ -212,7 +212,8 @@ it('rejects review for non-completed visit', function () {
         'hidden_fees' => 4,
     ]);
 
-    $response->assertInternalServerError();
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_COMPLETED');
 });
 
 it('rejects review from non-renter of the visit', function () {
@@ -228,7 +229,7 @@ it('rejects review from non-renter of the visit', function () {
         'hidden_fees' => 4,
     ]);
 
-    $response->assertInternalServerError();
+    $response->assertForbidden();
 });
 
 it('rejects duplicate review for same visit', function () {
@@ -252,7 +253,8 @@ it('rejects duplicate review for same visit', function () {
         'hidden_fees' => 5,
     ]);
 
-    $response->assertInternalServerError();
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'REVIEW_ALREADY_SUBMITTED');
 });
 
 // ── Agent Reviews (Public) ───────────────────────────────���──────

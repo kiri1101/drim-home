@@ -55,9 +55,7 @@ class PropertyController extends Controller
      */
     public function show(Request $request, Property $property): JsonResponse
     {
-        if ($property->owner_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('view', $property);
 
         return response()->json([
             'data' => new PropertyResource($property->load(['propertyType', 'location', 'amenities', 'media'])),
@@ -69,9 +67,7 @@ class PropertyController extends Controller
      */
     public function update(UpdatePropertyRequest $request, Property $property): JsonResponse
     {
-        if ($property->owner_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('update', $property);
 
         $property = $this->propertyService->update($property, $request->validated());
 
@@ -85,9 +81,7 @@ class PropertyController extends Controller
      */
     public function destroy(Request $request, Property $property): JsonResponse
     {
-        if ($property->owner_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('delete', $property);
 
         $this->propertyService->delete($property);
 

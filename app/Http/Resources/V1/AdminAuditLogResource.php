@@ -22,7 +22,7 @@ class AdminAuditLogResource extends JsonResource
             'id' => $this->uuid,
             // Stable slug (e.g. user.suspended); the frontend maps copy.
             'action' => $this->action,
-            'admin' => new UserResource($this->whenLoaded('admin')),
+            'admin' => new PublicUserResource($this->whenLoaded('admin')),
             'target' => $this->serializeTarget(),
             'metadata' => $this->metadata,
             'created_at' => $this->created_at,

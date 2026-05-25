@@ -4,6 +4,101 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Post-audit #4 — Rate limiting
+
+### TL;DR
+
+API throttling added beyond `/auth`. Authenticated requests are capped at **60/min per user**; identity-verification and report submissions at **5/min per user**; the public CinetPay webhook at **60/min per IP**. Over-limit requests get **429** with the standard `Retry-After` / `X-RateLimit-*` headers. No migrations, no env vars.
+
+### Client impact
+
+- Clients should honour `429` + `Retry-After` (back off and retry) on the throttled endpoints. Normal usage stays well under these caps.
+- `X-RateLimit-Limit` / `X-RateLimit-Remaining` headers are now present on responses from the authenticated group and the webhook.
+
+### Notes
+
+- Cache-backed limiter. Production already uses a shared cache store, so limits apply across app instances.
+- Public browse/reference GET endpoints remain unthrottled for now (deliberate — read-only).
+
+### Nothing to deploy beyond the code
+
+No migrations, no env vars.
+
+---
+
+## [2026-05-25] Post-audit #3 — PII chat-only fix
+
+### TL;DR
+
+Embedded user objects in API responses no longer include contact PII. Anywhere one user is shown to another — listings, agent reviews, trust scores, visits, chat messages — the embedded user now carries only `id`, `first_name`, `last_name`, `roles`, `profile`, `created_at`. Email/phone/verification timestamps/social provider remain **only** on the caller's own record (`/api/user`, `/auth/me`, login/register, social callback) and the admin user view. No migrations, no env vars.
+
+### ⚠️ Breaking API change (response shape)
+
+Frontend code that read `email`/`phone`/`phone_code`/`email_verified_at`/`phone_verified_at`/`social_provider` from an **embedded** user must stop:
+
+- `listing.user.*` and `listing.property.owner.*` (public)
+- `review.reviewer.*` / `review.agent.*` (public + cross-user)
+- `trustScore.user.*` (public)
+- `visit.renter.*` / `visit.agent.*` (cross-user)
+- `message.sender.*`, conversation `participants[].user.*` (cross-user)
+- `report.reporter.*`, `auditLog.admin.*`, `verification.user.*` (admin)
+
+Those fields are still present on the **self** payloads (`/api/user`, `/api/v1/auth/me`, `/api/v1/auth/login`, `/api/v1/auth/register`, social callback) and in the admin user-detail/list views (`AdminUserResource`). Contact between users is exchanged in-app via chat by design.
+
+### Nothing to deploy beyond the code
+
+No migrations, no env vars.
+
+---
+
+## [2026-05-25] Post-audit #2 — Auth & error standardization
+
+### TL;DR
+
+Error responses for client-side mistakes changed status codes. Domain-rule violations that used to return **500** now return **422** with a machine-readable `code`; authorization failures consistently return **403**; invalid/replayed OAuth callback state now returns **403** instead of 500. No migrations, no env vars.
+
+### ⚠️ Breaking API change (status codes)
+
+Frontend clients that branched on HTTP status for these flows must update:
+
+- **500 → 422** for business-rule rejections: visit booking (inactive listing, own listing, duplicate, cross-country), visit cancel/confirm/dispute on a bad state, verification resubmit (already verified / pending / cooldown / max attempts / duplicate document), admin verification & report review on non-pending, dispute resolution on non-DISPUTED, self/own-listing reports, conversation on own listing, editing a non-text message. Each 422 body now includes `{ "message", "code" }`.
+- **500 → 403** for authorization: cancelling/confirming a visit you're not party to, disputing as the agent, editing/deleting another user's message, acting on a conversation you're not a participant in, reviewing a visit you didn't rent.
+- **500 → 403** for OAuth: `POST /auth/social/{provider}/callback` with a malformed, tampered, expired, or replayed `state` now returns 403 (`code: INVALID_OAUTH_STATE`).
+
+Inline `Forbidden.` 403 bodies are now Laravel's standard `This action is unauthorized.` (status unchanged at 403).
+
+### Nothing to deploy beyond the code
+
+No migrations, no env vars. Genuine server errors (misconfiguration, unseeded reference data) still return 500 by design.
+
+---
+
+## [2026-05-25] Post-audit #1 — Profile update feature
+
+### TL;DR
+
+Users can now view and edit their own profile (`GET`/`PATCH /api/v1/profile`). Completing a profile (bio + avatar + business phone) now fires the previously-dormant `ProfileCompleted` event, which sends a notification and checks for a `profile_completed` grant campaign (none seeded yet → no grant issued).
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+Adds a nullable `profiles.profile_completed_at` timestamp (additive, no backfill, safe on existing rows).
+
+### New endpoints (auth:sanctum + active)
+
+- `GET /api/v1/profile` — own profile.
+- `PATCH /api/v1/profile` — partial update of editable fields (`username`, `active_name`, `business_*`, `agency_name`, `zone_coverage`, `years_experience`, `bio`, `avatar_url`, `tz`).
+
+### Notes
+
+- No env vars. No breaking changes. `status`, `country_id`, and `referral_code` are intentionally not editable through this endpoint.
+- Avatar **upload** (binary) is not included — `avatar_url` accepts a URL string for now.
+
+---
+
 ## [2026-05-25] Phase 12.7 — Cross-module e2e wrap (Phase 12 closes)
 
 ### TL;DR

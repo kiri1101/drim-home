@@ -9,10 +9,6 @@ trait UtcDateFormatter
 {
     /**
      * Format a date to UTC timezone.
-     *
-     * @param User  $user
-     * @param  string  $datetime
-     * @return string
      */
     public function formatToUtc(User $user, string $datetime): string
     {
@@ -22,10 +18,6 @@ trait UtcDateFormatter
 
     /**
      * Format a date from UTC to user's timezone.
-     *
-     * @param User  $user
-     * @param  string  $datetime
-     * @return string
      */
     public function formatFromUtc(User $user, string $datetime): string
     {

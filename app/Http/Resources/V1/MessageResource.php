@@ -25,7 +25,7 @@ class MessageResource extends JsonResource
                 'label' => $this->type->label(),
             ],
             'body' => $this->body,
-            'sender' => new UserResource($this->whenLoaded('sender')),
+            'sender' => new PublicUserResource($this->whenLoaded('sender')),
             'file_name' => $this->file_name,
             'file_size' => $this->file_size,
             'mime_type' => $this->mime_type,

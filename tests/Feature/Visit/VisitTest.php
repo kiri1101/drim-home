@@ -42,7 +42,8 @@ it('rejects booking on inactive listing', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
-    ])->assertStatus(500);
+    ])->assertUnprocessable()
+        ->assertJsonPath('code', 'LISTING_NOT_ACTIVE');
 });
 
 it('rejects booking on own listing', function () {
@@ -51,7 +52,8 @@ it('rejects booking on own listing', function () {
 
     $this->actingAs($agent)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
-    ])->assertStatus(500);
+    ])->assertUnprocessable()
+        ->assertJsonPath('code', 'CANNOT_BOOK_OWN_LISTING');
 });
 
 it('rejects duplicate active visit for same listing', function () {
@@ -65,7 +67,8 @@ it('rejects duplicate active visit for same listing', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
-    ])->assertStatus(500);
+    ])->assertUnprocessable()
+        ->assertJsonPath('code', 'DUPLICATE_ACTIVE_VISIT');
 });
 
 it('requires authentication to book a visit', function () {
@@ -88,7 +91,8 @@ it('rejects booking when renter and listing are in different countries', functio
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
-    ])->assertStatus(500);
+    ])->assertUnprocessable()
+        ->assertJsonPath('code', 'CROSS_COUNTRY_BOOKING');
 });
 
 // ── KYC gate (Phase 14) ─────────────────────────────────────────
@@ -143,7 +147,7 @@ it('rejects cancellation from unauthorized user', function () {
     $stranger = User::factory()->create();
 
     $this->actingAs($stranger)->postJson("/api/v1/visits/{$visit->uuid}/cancel")
-        ->assertStatus(500);
+        ->assertForbidden();
 });
 
 it('rejects cancellation of completed visit', function () {
@@ -151,7 +155,8 @@ it('rejects cancellation of completed visit', function () {
     $visit = Visit::factory()->bothConfirmed()->create(['renter_id' => $renter->id]);
 
     $this->actingAs($renter)->postJson("/api/v1/visits/{$visit->uuid}/cancel")
-        ->assertStatus(500);
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_CANCELLABLE');
 });
 
 // ── Confirmation ─────────────────────────────────────────────────
@@ -198,7 +203,8 @@ it('rejects double confirmation by same party', function () {
     $visit = Visit::factory()->renterConfirmed()->create(['renter_id' => $renter->id]);
 
     $this->actingAs($renter)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
-        ->assertStatus(500);
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_ALREADY_CONFIRMED');
 });
 
 it('rejects confirmation from unauthorized user', function () {
@@ -206,7 +212,7 @@ it('rejects confirmation from unauthorized user', function () {
     $stranger = User::factory()->create();
 
     $this->actingAs($stranger)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
-        ->assertStatus(500);
+        ->assertForbidden();
 });
 
 // ── Dispute ──────────────────────────────────────────────────────
@@ -225,7 +231,7 @@ it('rejects dispute from agent', function () {
     $visit = Visit::factory()->scheduled()->create(['agent_id' => $agent->id]);
 
     $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/dispute")
-        ->assertStatus(500);
+        ->assertForbidden();
 });
 
 // ── Listing visits ───────────────────────────────────────────────

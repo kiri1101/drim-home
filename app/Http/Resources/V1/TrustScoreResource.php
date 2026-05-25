@@ -20,7 +20,7 @@ class TrustScoreResource extends JsonResource
     {
         return [
             'id' => $this->uuid,
-            'user' => new UserResource($this->whenLoaded('user')),
+            'user' => new PublicUserResource($this->whenLoaded('user')),
             'score' => $this->score,
             'total_reviews' => $this->total_reviews,
             'avg_rating' => $this->avg_rating,

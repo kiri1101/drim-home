@@ -4,6 +4,139 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Post-audit #4 — Rate limiting (closes the backend audit)
+
+**Scope:** Fourth and final remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Adds throttling beyond the lone `/auth` limiter. **The post-completion audit queue is now fully closed.**
+
+### Why this existed as a problem
+
+Only the `/auth` group was throttled (`throttle:10,1`). Every authenticated route and the public CinetPay webhook were unthrottled — a single token (or IP) could hammer the API, spam identity-verification submissions, or flood the webhook.
+
+### What shipped
+
+Three named limiters in `AppServiceProvider::configureRateLimiting()`, applied in `routes/api.php` (limits chosen with the user):
+
+- **`api` — 60/min**, keyed per user (falls back to IP). Baseline on the whole `auth:sanctum` group.
+- **`sensitive` — 5/min** per user. Layered on top of the baseline for the two deliberate, low-frequency writes: `POST /verification` and `POST /reports`.
+- **`webhook` — 60/min** per IP. On the public `POST /payments/webhook` — high enough for legitimate gateway retries, low enough to blunt flooding. Signature verification still runs inside the handler.
+
+### Load-bearing decisions
+
+- **Baseline keyed per user, not per IP.** Authenticated traffic is attributable to a token/user; per-user keying avoids punishing many legitimate users behind one NAT. The `?? $request->ip()` fallback only guards the rare null-user edge so the key is never empty.
+- **`sensitive` stacks on `api`.** Both must pass; the tighter 5/min governs verification/report spam while the 60/min still bounds everything else.
+- **Public browse/reference GETs left unthrottled for now.** Read-only and idempotent; the audit prioritised the webhook (triggers writes) and the sensitive POSTs. Easy to add later with its own number if scraping shows up.
+- **Test isolation fix:** the global `beforeEach` in `tests/Pest.php` now `Cache::flush()`es instead of forgetting only the settings key. With the `array` cache store persisting across in-process tests and `RefreshDatabase` resetting user ids to 1,2,3… each test, limiter counters keyed by user id would otherwise accumulate across tests and trip spurious 429s. Flushing also subsumes the old platform-settings-cache reset.
+
+### Files
+
+- EDITED: `app/Providers/AppServiceProvider.php` (+`configureRateLimiting`), `routes/api.php` (4 middleware attachments), `tests/Pest.php` (cache flush).
+- NEW: `tests/Feature/Security/RateLimitTest.php`.
+
+### Tests
+
+3 new: `sensitive` returns 429 on the 6th report in a minute; the authed baseline and the webhook each stamp `X-RateLimit-Limit: 60`. **577 total, all green.**
+
+---
+
+## [2026-05-25] Post-audit #3 — PII chat-only fix (slim PublicUserResource for all cross-user embeds)
+
+**Scope:** Third remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Stops contact PII (email, phone, verification timestamps, social provider) from leaking in any payload one user receives about another, or on any public route.
+
+### Why this existed as a problem
+
+`UserResource` exposed `email`/`phone`/`phone_code`/`email_verified_at`/`phone_verified_at`/`social_provider`, and it was embedded in **10** other resources — including ones served on **public** routes (listing browse/show, agent reviews, trust scores) and **cross-user** routes (visits, chat messages, conversation participants). A public listing leaked the agent's contact **twice** (via `listing.user` *and* `listing.property.owner`). This directly undercuts the platform's model: contact is meant to be exchanged in-app via chat, never published.
+
+### What shipped
+
+- **`App\Http\Resources\V1\PublicUserResource`** — the slim cross-user/public shape: `id`, `first_name`, `last_name`, `roles`, embedded `profile` (which already excludes business contact), `created_at`. No email/phone/verification/social fields.
+- **`UserResource` now spreads `PublicUserResource` + appends** the six PII fields. The profile/roles block is defined once → the two shapes can't drift.
+- All **10** embedding resources switched from `UserResource` to `PublicUserResource`: `Visit` (renter/agent + the agent-facing trust-signal merge), `MarketActivity` (user), `Property` (owner), `Review` (reviewer/agent), `TrustScore` (user), `Message` (sender), `ConversationParticipant` (user), `Report` (reporter/reviewer), `IdentityVerification` (user/reviewer), `AdminAuditLog` (admin actor).
+
+### Load-bearing decisions
+
+- **Slim everywhere embedded; full only on the dedicated self/admin views.** Full `UserResource` (with PII) is kept *only* on the self endpoints — `AuthController` register/login/me, `SocialAuthController` callback, and the `/api/user` route. The admin detail view stays on `AdminUserResource` (already contact-bearing by design).
+- **Admin embeds slimmed too.** `AdminAuditLogResource.admin` and `ReportResource.reporter`/`reviewer` are admin-only, but they're *references* (who acted), not contact views — slimming them costs nothing and keeps "PII appears in exactly two places" true.
+- **The agent-facing renter trust shape is unchanged apart from the base.** `VisitResource::renterWithTrustSignals` merges `PublicUserResource` + `trust_score`/`completed_visits_count`/`no_show_count`/`identity_verified` — agents still get every signal they need to vet a visit request, minus the renter's phone/email.
+- **Embedded `profile` was already clean.** The profile sub-object in the user shape never included `business_phone`/`business_name` (those live only in the self `ProfileResource`), so no profile-level change was needed.
+
+### Files
+
+- NEW: `app/Http/Resources/V1/PublicUserResource.php`, `tests/Feature/Security/PiiExposureTest.php`.
+- EDITED: `UserResource` (reuse slim + PII) and the 10 embedding resources.
+
+### Tests
+
+5 new regression tests pinning the contract: public listing, visit (both directions, incl. the agent's trust-enriched renter view), public agent reviews, chat messages — all assert `email`/`phone` are absent; plus one asserting the self endpoint **still** returns own contact. No existing test asserted embedded-user contact (the leak was untested), so nothing else changed. **574 total, all green.**
+
+---
+
+## [2026-05-25] Post-audit #2 — Auth & error standardization (403 via policies, 422 via BusinessRuleException)
+
+**Scope:** Second remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Replaces the ~45 bare `RuntimeException` throws that surfaced as HTTP 500 with two precise outcomes — **403** for "you can't touch this resource" and **422** for "valid resource, invalid action" — and moves authorization to Laravel policies. Folds in the D3 encapsulation fix.
+
+### Why this existed as a problem
+
+The audit found 30 tests asserting `500` for what are really client errors. Domain-rule violations (booking an inactive listing, double-confirming a visit, reviewing an incomplete visit) and authorization failures (cancelling someone else's visit, editing another user's message) all bubbled up as uncaught `RuntimeException` → 500. A 500 tells a client "server broke, retry later" when the correct signal is "fix your request" (422) or "you're not allowed" (403). Authorization was also duplicated: some controllers had inline `return 403` blocks **and** services re-checked the same ownership.
+
+### What shipped
+
+- **`App\Exceptions\BusinessRuleException`** (renderable 422 + machine code, follows the existing `Auth`/`Payment`/`Admin` exception pattern) — for state/domain-rule violations. Every throw carries a `code` (e.g. `VISIT_NOT_CANCELLABLE`, `DOCUMENT_ALREADY_USED`, `CANNOT_REPORT_SELF`) so the frontend can map a precise message.
+- **`App\Exceptions\Auth\InvalidOAuthStateException`** (renderable 403, code `INVALID_OAUTH_STATE`) — `OAuthStateService::consume()` now throws this for all five untrusted-input failures (malformed / signature mismatch / bad payload / expired / replayed) instead of a 500.
+- **6 policies** (`Property`, `MarketActivity`, `Media`, `Visit`, `SearchPreference`, `Review`) + a `Message` policy, all auto-discovered. The base `Controller` now uses `AuthorizesRequests`. The 15 inline `return 403` blocks across 6 controllers became `$this->authorize(...)` calls.
+- **Service-level 403 without a clean route-bound model** (participant checks resolved inside the service) throw Laravel's `AuthorizationException`: `ChatService::ensureParticipant`, createConversation "not a party to visit", `ReviewService` "not the renter" / "not verified".
+
+### Load-bearing decisions
+
+- **403 = authorization, 422 = business rule.** A resource you may touch but an action that's invalid *right now* (state machine, "already reviewed", "own listing") is 422; "this isn't yours" is 403. Applied per-throw, not per-service.
+- **No double-checking.** Where a policy now guards authorization, the duplicate service check was *removed* (not left as defense-in-depth) — per the audit decision. This let `VisitService::cancel()`/`dispute()` and `ChatService::editMessage()` drop their now-unused `User` params; callers updated.
+- **Genuine 500s stay 500.** Server/config/seed faults are not client errors and keep throwing `RuntimeException`: `VERIFICATION_HASH_PEPPER` empty, `ReportService` unsupported reportable type, `PaymentService` gateway-not-implemented, `SocialAuth`/`CountryInference` "CM not seeded", and the `SubscriptionService` webhook invariants. The `VERIFICATION_HASH_PEPPER`-empty test still asserts 500 on purpose.
+- **D3 encapsulation (rode along):** `PaymentService::verifyTransaction` and `GrantService::issueForCampaign` are now `private` — confirmed only internal callers, no tests touch them.
+
+### Files
+
+- NEW: `app/Exceptions/BusinessRuleException.php`, `app/Exceptions/Auth/InvalidOAuthStateException.php`, `app/Policies/{Property,MarketActivity,Media,Visit,SearchPreference,Review,Message}Policy.php`.
+- EDITED: base `Controller` (+`AuthorizesRequests`); 6 controllers (inline 403 → `authorize()`); services `Visit`, `VisitDispute`, `Verification`, `Review`, `Report`, `Chat`, `OAuthState`, `Payment`, `Grant`.
+
+### Tests
+
+The 30 `assertStatus(500)`/`assertInternalServerError()` across 9 files were rewritten to `assertForbidden()` (403) or `assertUnprocessable()` + `assertJsonPath('code', …)` (422); the `OAuthStateServiceTest` unit expectations switched to `InvalidOAuthStateException`. No new tests added; the contract assertions moved. **569 total, all green.**
+
+---
+
+## [2026-05-25] Post-audit #1 — Profile update feature (closes the ProfileCompleted gap)
+
+**Scope:** First remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Adds self-service profile management and gives the never-fired `App\Events\Grants\ProfileCompleted` event its dispatch site.
+
+### Why this existed as a gap
+
+The audit found that a `Profile` was created **only** at registration (`AuthService::register`, `SocialAuthService`) — there was no controller, route, or service to update any profile field, despite `username`/`bio`/`avatar_url`/`agency_name`/`zone_coverage`/`years_experience`/`active_name`/`business_*`/`tz` all being fillable. As a side effect, `ProfileCompleted` and its two auto-discovered listeners (`IssueGrantOnProfileCompleted`, `SendProfileCompletedNotification`) were dead — wired but never triggered. This was a missing feature, not dead code: the agent-formalization pillar depends on agents editing their agency/zone/experience.
+
+### What shipped
+
+- `GET /api/v1/profile` — the authenticated user's own full profile (`ProfileResource`, includes referral code + completion state; **not** used cross-user).
+- `PATCH /api/v1/profile` — partial update via `UpdateProfileRequest`. Editable: `username`, `active_name`, `business_*`, `agency_name`, `zone_coverage`, `years_experience`, `bio`, `avatar_url` (URL string), `tz`.
+- `App\Services\Profile\ProfileService::update()` — fills the profile, and the **first** time it crosses the completion threshold, stamps `profile_completed_at` and dispatches `ProfileCompleted`.
+
+### Load-bearing decisions
+
+- **Completion threshold = `bio` + `avatar_url` + `business_phone`** — taken verbatim from the `ProfileCompleted` docblock's documented contract, so the event fires exactly as the original design intended.
+- **`profiles.profile_completed_at` (new nullable timestamp)** persists the crossing so the event fires **once** — re-saving a complete profile never re-triggers the grant/notification listeners. It also doubles as a frontend "profile complete" signal.
+- **`profile_completed_at` is NOT mass-assignable** — set only by the service. A test initially tried to seed it via `update([...])` and the dispatch fired anyway, confirming a client cannot forge completion.
+- **`status`, `country_id`, `referral_code` are excluded from the editable set** — status is admin-only (moderation), `country_id` drives the listing geo-fence, the referral code is immutable.
+- **Avatar binary upload deferred** — `avatar_url` accepts a validated URL string now; the multipart upload endpoint is a follow-up. The completion threshold is still satisfiable via the URL field.
+- Note: no `profile_completed` promotional campaign is seeded, so `issueForAction('profile_completed')` is currently a graceful no-op (no grant); the notification still sends. A campaign can be added later with zero code change.
+
+### Files
+
+- NEW: `app/Services/Profile/ProfileService.php`, `app/Http/Controllers/Api/V1/Profile/ProfileController.php`, `app/Http/Requests/Profile/UpdateProfileRequest.php`, `app/Http/Resources/V1/ProfileResource.php`, migration `add_profile_completed_at_to_profiles`, `tests/Feature/Profile/ProfileTest.php`.
+- EDITED: `app/Models/Profile.php` (cast + property doc), `routes/api.php` (2 routes).
+
+### Tests
+
+13 new (569 total, all green). Covers auth gate, field updates, validation rejects, status-immutability, once-only completion dispatch, idempotency, and end-to-end notification delivery.
+
+---
+
 ## [2026-05-25] Phase 12.7 — Cross-module e2e wrap (Phase 12 closes)
 
 **Scope:** No production code. Three integration tests that each drive a real admin action through the HTTP API and assert the effect lands in a *different* subsystem. This is the last sub-phase of Phase 12 — **the backend is now complete**.

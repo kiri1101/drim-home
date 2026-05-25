@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Models\Role;
-use App\Models\User;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -33,7 +33,7 @@ describe('Role model', function () {
         $role = Role::factory()->create();
 
         expect($role->users())->toBeInstanceOf(
-            \Illuminate\Database\Eloquent\Relations\BelongsToMany::class
+            BelongsToMany::class
         );
     });
 

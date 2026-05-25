@@ -7,6 +7,7 @@ namespace App\Services\Report;
 use App\Enums\ReportReason;
 use App\Enums\ReportStatus;
 use App\Events\Reports\ReportResolved;
+use App\Exceptions\BusinessRuleException;
 use App\Models\MarketActivity;
 use App\Models\Report;
 use App\Models\TrustScore;
@@ -69,11 +70,11 @@ class ReportService
     public function review(Report $report, User $admin, ReportStatus $outcome, ?string $notes = null): Report
     {
         if (! in_array($outcome, [ReportStatus::UPHELD, ReportStatus::DISMISSED], true)) {
-            throw new RuntimeException("Cannot resolve a report to {$outcome->value} — only upheld or dismissed are accepted.");
+            throw new BusinessRuleException("Cannot resolve a report to {$outcome->value} — only upheld or dismissed are accepted.", 'INVALID_REPORT_OUTCOME');
         }
 
         if ($report->status !== ReportStatus::PENDING) {
-            throw new RuntimeException('Only pending reports can be reviewed.');
+            throw new BusinessRuleException('Only pending reports can be reviewed.', 'REPORT_NOT_PENDING');
         }
 
         return DB::transaction(function () use ($report, $admin, $outcome, $notes): Report {
@@ -81,7 +82,7 @@ class ReportService
             $locked = Report::query()->whereKey($report->id)->lockForUpdate()->first();
 
             if ($locked->status !== ReportStatus::PENDING) {
-                throw new RuntimeException('Only pending reports can be reviewed.');
+                throw new BusinessRuleException('Only pending reports can be reviewed.', 'REPORT_NOT_PENDING');
             }
 
             if ($outcome === ReportStatus::UPHELD) {
@@ -106,11 +107,11 @@ class ReportService
     private function assertTargetable(User $reporter, Model $target): void
     {
         if ($target instanceof User && $target->id === $reporter->id) {
-            throw new RuntimeException('You cannot report yourself.');
+            throw new BusinessRuleException('You cannot report yourself.', 'CANNOT_REPORT_SELF');
         }
 
         if ($target instanceof MarketActivity && $target->user_id === $reporter->id) {
-            throw new RuntimeException('You cannot report your own listing.');
+            throw new BusinessRuleException('You cannot report your own listing.', 'CANNOT_REPORT_OWN_LISTING');
         }
     }
 

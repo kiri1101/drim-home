@@ -65,7 +65,8 @@ it('cannot create conversation on own listing', function () {
         'market_activity_id' => $listing->uuid,
     ]);
 
-    $response->assertStatus(500);
+    $response->assertUnprocessable()
+        ->assertJsonPath('code', 'CANNOT_MESSAGE_OWN_LISTING');
 });
 
 // ── Listing ─────────────────────────────────────────────────────
@@ -109,7 +110,7 @@ it('shows a conversation with participants', function () {
         ->assertJsonPath('data.participants', fn ($p) => count($p) === 2);
 });
 
-it('returns 500 for non-participant trying to show conversation', function () {
+it('returns 403 for non-participant trying to show conversation', function () {
     $user = User::factory()->create();
     $other = User::factory()->create();
     $conv = Conversation::factory()->create();
@@ -117,7 +118,7 @@ it('returns 500 for non-participant trying to show conversation', function () {
 
     $response = $this->actingAs($user)->getJson("/api/v1/conversations/{$conv->uuid}");
 
-    $response->assertStatus(500);
+    $response->assertForbidden();
 });
 
 // ── Mark Read ───────────────────────────────────────────────────

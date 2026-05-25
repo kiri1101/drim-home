@@ -12,8 +12,8 @@ return new class extends Migration
      */
     public function up(): void
     {
-        DB::statement("ALTER TABLE media ALTER COLUMN type TYPE varchar(255) USING type::text");
-        DB::statement("DROP TYPE IF EXISTS media_type_check");
+        DB::statement('ALTER TABLE media ALTER COLUMN type TYPE varchar(255) USING type::text');
+        DB::statement('DROP TYPE IF EXISTS media_type_check');
     }
 
     /**
@@ -21,6 +21,6 @@ return new class extends Migration
      */
     public function down(): void
     {
-        DB::statement("ALTER TABLE media ALTER COLUMN type TYPE varchar(255)");
+        DB::statement('ALTER TABLE media ALTER COLUMN type TYPE varchar(255)');
     }
 };

@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Exceptions\Auth\InvalidOAuthStateException;
 use App\Services\Auth\OAuthStateService;
 
 beforeEach(function () {
@@ -31,7 +32,7 @@ it('rejects a tampered signature', function () {
     $tampered = $body.'.'.strrev($signature);
 
     expect(fn () => $this->service->consume($tampered))
-        ->toThrow(RuntimeException::class, 'signature mismatch');
+        ->toThrow(InvalidOAuthStateException::class, 'signature mismatch');
 });
 
 it('rejects a tampered body', function () {
@@ -40,12 +41,12 @@ it('rejects a tampered body', function () {
     $tamperedBody = rtrim(strtr(base64_encode('{"v":1,"n":"deadbeef","e":99999999999,"cv":"x"}'), '+/', '-_'), '=');
 
     expect(fn () => $this->service->consume($tamperedBody.'.'.$signature))
-        ->toThrow(RuntimeException::class, 'signature mismatch');
+        ->toThrow(InvalidOAuthStateException::class, 'signature mismatch');
 });
 
 it('rejects a malformed state', function () {
     expect(fn () => $this->service->consume('not-a-state'))
-        ->toThrow(RuntimeException::class, 'Malformed');
+        ->toThrow(InvalidOAuthStateException::class, 'Malformed');
 });
 
 it('rejects an expired state', function () {
@@ -53,7 +54,7 @@ it('rejects an expired state', function () {
     $issued = $this->service->issue();
 
     expect(fn () => $this->service->consume($issued['state']))
-        ->toThrow(RuntimeException::class, 'expired');
+        ->toThrow(InvalidOAuthStateException::class, 'expired');
 });
 
 it('rejects replayed states (one-shot)', function () {
@@ -62,5 +63,5 @@ it('rejects replayed states (one-shot)', function () {
     $this->service->consume($issued['state']);
 
     expect(fn () => $this->service->consume($issued['state']))
-        ->toThrow(RuntimeException::class, 'already used');
+        ->toThrow(InvalidOAuthStateException::class, 'already used');
 });

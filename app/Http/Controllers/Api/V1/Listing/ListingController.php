@@ -136,9 +136,7 @@ class ListingController extends Controller
      */
     public function update(UpdateMarketActivityRequest $request, MarketActivity $listing): JsonResponse
     {
-        if ($listing->user_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('update', $listing);
 
         $listing = $this->listingService->update($listing, $request->resolved());
 
@@ -152,9 +150,7 @@ class ListingController extends Controller
      */
     public function publish(Request $request, MarketActivity $listing): JsonResponse
     {
-        if ($listing->user_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('publish', $listing);
 
         $listing = $this->listingService->publish($listing);
 
@@ -168,9 +164,7 @@ class ListingController extends Controller
      */
     public function archive(Request $request, MarketActivity $listing): JsonResponse
     {
-        if ($listing->user_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('archive', $listing);
 
         $listing = $this->listingService->archive($listing);
 
@@ -184,9 +178,7 @@ class ListingController extends Controller
      */
     public function destroy(Request $request, MarketActivity $listing): JsonResponse
     {
-        if ($listing->user_id !== $request->user()->id) {
-            return response()->json(['message' => 'Forbidden.'], 403);
-        }
+        $this->authorize('delete', $listing);
 
         $this->listingService->delete($listing);
 

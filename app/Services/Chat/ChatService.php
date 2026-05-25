@@ -8,19 +8,20 @@ use App\Enums\MessageType;
 use App\Events\Chat\MessageDeleted;
 use App\Events\Chat\MessageEdited;
 use App\Events\Chat\MessageSent;
+use App\Exceptions\BusinessRuleException;
 use App\Models\Conversation;
 use App\Models\ConversationParticipant;
 use App\Models\MarketActivity;
 use App\Models\Message;
 use App\Models\User;
 use App\Models\Visit;
+use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use RuntimeException;
 
 class ChatService
 {
@@ -46,7 +47,7 @@ class ChatService
                 }
 
                 if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
-                    throw new RuntimeException('You are not a party to this visit.');
+                    throw new AuthorizationException('You are not a party to this visit.');
                 }
 
                 $visitId = $visit->id;
@@ -55,7 +56,7 @@ class ChatService
                 $listing = MarketActivity::where('uuid', $data['market_activity_id'])->firstOrFail();
 
                 if ($user->id === $listing->user_id) {
-                    throw new RuntimeException('Cannot start a conversation on your own listing.');
+                    throw new BusinessRuleException('Cannot start a conversation on your own listing.', 'CANNOT_MESSAGE_OWN_LISTING');
                 }
 
                 // Prevent duplicate conversation for same user + listing
@@ -69,7 +70,7 @@ class ChatService
                 $marketActivityId = $listing->id;
                 $otherUserId = $listing->user_id;
             } else {
-                throw new RuntimeException('Either visit_id or market_activity_id is required.');
+                throw new BusinessRuleException('Either visit_id or market_activity_id is required.', 'MISSING_CONVERSATION_TARGET');
             }
 
             $conversation = Conversation::create([
@@ -171,18 +172,15 @@ class ChatService
     }
 
     /**
-     * Edit a text message (sender only).
+     * Edit a text message. Sender-only authorization is enforced by
+     * MessagePolicy at the controller boundary.
      *
      * @param  array<string, mixed>  $data
      */
-    public function editMessage(Message $message, User $user, array $data): Message
+    public function editMessage(Message $message, array $data): Message
     {
-        if ($message->sender_id !== $user->id) {
-            throw new RuntimeException('You can only edit your own messages.');
-        }
-
         if ($message->type !== MessageType::TEXT) {
-            throw new RuntimeException('Only text messages can be edited.');
+            throw new BusinessRuleException('Only text messages can be edited.', 'MESSAGE_NOT_EDITABLE');
         }
 
         $message->update([
@@ -198,14 +196,12 @@ class ChatService
     }
 
     /**
-     * Soft-delete a message (sender only). Retained for dispute investigation.
+     * Soft-delete a message. Sender-only authorization is enforced by
+     * MessagePolicy at the controller boundary. Retained for dispute
+     * investigation.
      */
     public function deleteMessage(Message $message, User $user): Message
     {
-        if ($message->sender_id !== $user->id) {
-            throw new RuntimeException('You can only delete your own messages.');
-        }
-
         $message->update(['deleted_by' => $user->id]);
         $message->delete();
 
@@ -243,7 +239,7 @@ class ChatService
             ->first();
 
         if (! $participant) {
-            throw new RuntimeException('You are not a participant of this conversation.');
+            throw new AuthorizationException('You are not a participant of this conversation.');
         }
 
         return $participant;

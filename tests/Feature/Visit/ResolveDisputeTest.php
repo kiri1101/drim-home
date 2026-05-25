@@ -92,7 +92,8 @@ it('rejects resolution of a non-DISPUTED visit', function () {
         ->postJson("/api/v1/admin/visits/{$visit->uuid}/resolve-dispute", [
             'outcome' => 'upheld',
         ])
-        ->assertStatus(500);
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_DISPUTED');
 });
 
 it('rejects invalid outcome values', function () {
@@ -118,7 +119,8 @@ it('enforces one resolution per visit (unique constraint on visit_id)', function
     // Visit is now CANCELLED, so resolve() rejects it.
     $this->actingAs($admin)
         ->postJson("/api/v1/admin/visits/{$visit->uuid}/resolve-dispute", ['outcome' => 'dismissed'])
-        ->assertStatus(500);
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_DISPUTED');
 
     expect(VisitDisputeResolution::query()->where('visit_id', $visit->id)->count())->toBe(1);
 });
