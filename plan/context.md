@@ -2132,3 +2132,25 @@ Kept as scaffolding (not removed): `ChatService::sendSystemMessage()` + `Message
 - Breaking change #2 — error **status codes**: domain-rule rejections now **422** (+ machine `code`), authorization now **403**, invalid OAuth state **403** (were 500).
 - Breaking change #3 — **response shape**: embedded users (listings, reviews, trust scores, visits, chat) no longer carry `email`/`phone`/verification timestamps/`social_provider`; contact PII is only on `/api/user`, `/auth/*`, and admin views. Contact is chat-only by design.
 - Reference frontend project: `www/ewa-epurement-fo/` (Nuxt 4 BFF) for stack conventions; this app's likely frontend is a Nuxt client + admin per CLAUDE.md.
+
+---
+
+## [2026-05-25] CI made green on PR #1 (before frontend planning)
+
+Picked up the loose thread from last session: PR #1 was open but its first CI runs were **failing both jobs**. Diagnosed and fixed in two commits; no application logic changed.
+
+### Two independent failures, both fixed
+
+1. **App-boot during `composer install` (both jobs).** The `post-autoload-dump` hook runs `php artisan package:discover`, which boots the full app. CI copies `.env` + runs `key:generate` in a *later* step, so at install time `APP_ENV` defaulted to `production`, and the `AppServiceProvider` fail-fast guards (`VERIFICATION_HASH_PEPPER`, then `MAXMIND_LICENSE_KEY`) threw `RuntimeException`. **Fix (`4c47c1c`):** workflow-level `env: APP_ENV: testing` — both guards early-return for `local`/`testing`. Minimal, semantically correct (CI *is* a test env), no clash with the tests job's `env:` block or phpunit.xml.
+2. **Repo-wide Pint drift (`lint`).** CI runs `vendor/bin/pint --test` over the **whole** repo, but the project workflow only ever ran `pint --dirty` on changed files, so 6 older files (`UtcDateFormatter` trait, two `2026_04_04` migrations, `routes/web.php`, `RoleTest`, `UserRoleRelationshipTest`) were non-conforming. **Fix (`0fae21b`):** full `vendor/bin/pint` pass — mechanical only (arrow-fn spacing, phpdoc trims, quote/brace style, import ordering, one dropped unused import).
+
+### Outcome
+
+- ✅ **Both checks green on PR #1** (run `26411508680`: lint 24s, tests 2m49s). Full suite 577 green in CI. devLog entry `afebb7f`. Branch HEAD `afebb7f`.
+- PR #1 remains **open and mergeable** with passing checks — not yet merged. The `main` ruleset's required-checks can now select `tests`/`lint` (they've reported at least once).
+- ⚠️ Follow-up (dated): `actions/checkout@v4` + `actions/cache` run on Node 20; GitHub force-migrates to Node 24 on **2026-06-02**. Bump action majors before then.
+- **Process lesson carried forward:** run full `vendor/bin/pint` (not just `--dirty`) before pushing, and any new non-local fail-fast guard must exempt `testing` or it breaks CI's composer-install.
+
+### ▶️ Now beginning: Nuxt frontend planning
+
+Per the planning workflow, frontend ideas go to strategy.md only after user confirmation; this context log captures the discussion. Carrying forward the two breaking API-contract notes (422/403 status codes; no contact PII in embedded users — contact is chat-only).
