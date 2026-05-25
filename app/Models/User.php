@@ -101,6 +101,14 @@ class User extends Authenticatable
     }
 
     /**
+     * Get the user's notification preferences (per-type mute overrides).
+     */
+    public function notificationPreferences(): HasMany
+    {
+        return $this->hasMany(UserNotificationPreference::class);
+    }
+
+    /**
      * Get the user's search preferences.
      */
     public function searchPreferences(): HasMany

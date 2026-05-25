@@ -17,6 +17,7 @@ enum AdminActionType: string
     case RoleStripped = 'user.role_stripped';
     case CampaignUpdated = 'campaign.updated';
     case GrantIssued = 'grant.issued';
+    case NotificationTypeUpdated = 'notification_type.updated';
 
     public function label(): string
     {
@@ -27,6 +28,7 @@ enum AdminActionType: string
             self::RoleStripped => 'Role stripped',
             self::CampaignUpdated => 'Campaign updated',
             self::GrantIssued => 'Grant issued',
+            self::NotificationTypeUpdated => 'Notification type updated',
         };
     }
 }

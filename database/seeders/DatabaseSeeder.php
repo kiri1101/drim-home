@@ -29,6 +29,7 @@ class DatabaseSeeder extends Seeder
             FeatureSeeder::class,
             PlanSeeder::class,
             PromotionalCampaignSeeder::class,
+            NotificationTypeSeeder::class,
         ]);
     }
 }

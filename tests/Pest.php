@@ -6,6 +6,7 @@ use Database\Seeders\CountryCurrencyGatewaySeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\CurrencySeeder;
 use Database\Seeders\FeatureSeeder;
+use Database\Seeders\NotificationTypeSeeder;
 use Database\Seeders\PaymentGatewaySeeder;
 use Database\Seeders\PlanSeeder;
 use Database\Seeders\PromotionalCampaignSeeder;
@@ -41,5 +42,6 @@ pest()->beforeEach(function () {
         FeatureSeeder::class,
         PlanSeeder::class,
         PromotionalCampaignSeeder::class,
+        NotificationTypeSeeder::class,
     ]);
 })->in('Feature');

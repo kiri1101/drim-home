@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\V1\Admin\AdminCampaignController;
 use App\Http\Controllers\Api\V1\Admin\AdminGrantController;
 use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
+use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
@@ -18,6 +19,7 @@ use App\Http\Controllers\Api\V1\Listing\PropertyController;
 use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Notification\NotificationController;
+use App\Http\Controllers\Api\V1\Notification\NotificationPreferenceController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use App\Http\Controllers\Api\V1\Payment\PaymentWebhookController;
@@ -161,6 +163,12 @@ Route::prefix('v1')->group(function () {
             Route::post('/{notification}/read', [NotificationController::class, 'read']);
         });
 
+        // Notification preferences (Phase 12.5)
+        Route::prefix('notification-preferences')->group(function () {
+            Route::get('/', [NotificationPreferenceController::class, 'index']);
+            Route::put('/{type}', [NotificationPreferenceController::class, 'update']);
+        });
+
         // Identity Verification (user)
         Route::prefix('verification')->group(function () {
             Route::post('/', [VerificationController::class, 'submit']);
@@ -196,6 +204,12 @@ Route::prefix('v1')->group(function () {
         });
         Route::prefix('admin/grants')->middleware('role:admin')->group(function () {
             Route::post('/', [AdminGrantController::class, 'store']);
+        });
+
+        // Admin: notification type registry (Phase 12.5)
+        Route::prefix('admin/notification-types')->middleware('role:admin')->group(function () {
+            Route::get('/', [AdminNotificationTypeController::class, 'index']);
+            Route::patch('/{notificationType}', [AdminNotificationTypeController::class, 'update']);
         });
 
         // Admin: Visit dispute resolution (Phase 9.2)

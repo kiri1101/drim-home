@@ -9,10 +9,13 @@ use App\Events\Reports\ReportResolved;
 use App\Models\MarketActivity;
 use App\Models\User;
 use App\Notifications\ReportResolvedNotification;
+use App\Services\Notification\NotificationDispatcher;
 use App\Services\Report\ReportService;
 
 class SendReportResolvedNotification
 {
+    public function __construct(private NotificationDispatcher $dispatcher) {}
+
     /**
      * The reporter always learns the outcome. The reported party is notified
      * only when the report is upheld — a dismissed report carries no signal to
@@ -23,16 +26,20 @@ class SendReportResolvedNotification
         $report = $event->report;
         $outcome = $report->status;
 
-        $report->reporter->notify(
+        $this->dispatcher->send(
+            $report->reporter,
             new ReportResolvedNotification($report, $outcome, 'reporter'),
         );
 
         if ($outcome === ReportStatus::UPHELD) {
             $target = $this->resolveTargetUser($event);
 
-            $target?->notify(
-                new ReportResolvedNotification($report, $outcome, 'target'),
-            );
+            if ($target !== null) {
+                $this->dispatcher->send(
+                    $target,
+                    new ReportResolvedNotification($report, $outcome, 'target'),
+                );
+            }
         }
     }
 

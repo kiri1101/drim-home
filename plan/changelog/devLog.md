@@ -4,6 +4,53 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Phase 12.5 — Notification config + preferences (the Phase 10 deferral)
+
+**Scope:** The notification registry + per-user mute preferences that Phase 10 deliberately punted. The one sub-phase that retrofits existing code — the 8 Phase-10 listeners now pass through a delivery gate.
+
+### Two tables
+
+- `notification_types` — registry keyed on the notification's `databaseType()` slug: `name`, `description`, `category` (`NotificationCategory`: critical/important/informational), `default_channels` jsonb (`['database']` at launch), `is_active`. Seeded for the 8 shipped types via `NotificationTypeSeeder` (added to `DatabaseSeeder` + Pest auto-seed).
+- `user_notification_preferences` — `(user, type)` unique; a row exists only when a user expresses a preference. `is_muted` + an unused-for-now `channels` override.
+
+### The delivery gate (the retrofit)
+
+New `NotificationDispatcher::send($user, $notification)` is the single delivery path. It reads the type key from the notification's **own `databaseType()`** (no slug duplication at call sites) and consults `NotificationPreferenceService::isAllowed()` before writing. **All 8 listeners** were changed from `$user->notify(...)` to `$this->dispatcher->send($user, ...)`. `isAllowed` is permissive for unregistered types (never silently drops a new emitter), denies when the type is globally disabled (`is_active = false`) or the user muted it.
+
+Because every shipped type is seeded `is_active = true` and nobody is muted by default, the existing Phase 10 notification tests stayed green unchanged.
+
+### Critical types can't be muted
+
+`NotificationCategory::isMutable()` returns false for `critical`. `login_from_new_device` is critical — a mutable security alert is a contradiction. The user mute endpoint returns **422 `NOTIFICATION_TYPE_NOT_MUTABLE`** (reusing the self-rendering `AdminGuardException`) if a user tries to silence one. The other seven are mutable.
+
+### Endpoints
+
+- **User:** `GET /api/v1/notification-preferences` (active types + the user's mute state + `is_mutable`), `PUT /api/v1/notification-preferences/{key}` (`{is_muted}`).
+- **Admin:** `GET /api/v1/admin/notification-types` (all, incl. disabled), `PATCH /api/v1/admin/notification-types/{uuid}` (toggle `is_active`, edit copy/category — audited `notification_type.updated`).
+
+### Files NEW
+
+- `app/Enums/NotificationCategory.php`.
+- 2 migrations + `app/Models/{NotificationType,UserNotificationPreference}.php` + `database/seeders/NotificationTypeSeeder.php`.
+- `app/Services/Notification/{NotificationPreferenceService,NotificationDispatcher}.php`.
+- `app/Http/Controllers/Api/V1/Notification/NotificationPreferenceController.php` + `app/Http/Controllers/Api/V1/Admin/AdminNotificationTypeController.php`.
+- `app/Http/Requests/Notification/UpdatePreferenceRequest.php` + `app/Http/Requests/Admin/UpdateNotificationTypeRequest.php`.
+- `app/Http/Resources/V1/NotificationTypeResource.php`.
+- `tests/Feature/Admin/NotificationConfigTest.php` — 10 tests (gate: delivers / muted-suppressed / disabled-suppressed; user prefs incl. critical-not-mutable; admin registry + audit).
+
+### Files CHANGED
+
+- All 8 `app/Listeners/Notifications/Send*.php` — routed through `NotificationDispatcher`.
+- `app/Models/User.php` — `notificationPreferences()` relation.
+- `app/Enums/AdminActionType.php` — `notification_type.updated`.
+- `routes/api.php`, `database/seeders/DatabaseSeeder.php`, `tests/Pest.php`.
+
+### Tests
+
+10 new (546 total / 1421 assertions, all green).
+
+---
+
 ## [2026-05-25] Phase 12.4 — Trial-grant config API
 
 **Scope:** Admin API over the existing grant machinery (`promotional_campaigns`, `user_grants`, `GrantService`). Edit-only campaign management + manual grant issuance + per-user grant view. All mutations audited.

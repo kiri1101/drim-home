@@ -4,6 +4,41 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Phase 12.5 — Notification config + preferences
+
+### TL;DR
+
+Notification types are now a configurable registry: admins can globally disable a type, and users can mute the ones they don't want (except security-critical ones). The Phase 10 listeners now check these preferences before delivering.
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+Two new tables: `notification_types`, `user_notification_preferences`.
+
+### Seeder to run
+
+```
+php artisan db:seed --class=NotificationTypeSeeder
+```
+
+Registers the 8 shipped notification types (idempotent — `updateOrCreate` on `key`). **Required**: an unseeded type still delivers (the gate is permissive for unknown types), but the admin/user preference UIs need the rows.
+
+### No new env vars
+
+### New endpoints
+
+- **User:** `GET /api/v1/notification-preferences`, `PUT /api/v1/notification-preferences/{key}` (`{is_muted}`). Critical types (e.g. `login_from_new_device`) return 422 `NOTIFICATION_TYPE_NOT_MUTABLE`.
+- **Admin:** `GET /api/v1/admin/notification-types`, `PATCH /api/v1/admin/notification-types/{uuid}` (`is_active`, `name`, `description`, `category`).
+
+### Behavioural change
+
+In-app notification delivery now respects type `is_active` + per-user mute. With the seeder run and defaults intact (all active, none muted), behaviour is unchanged from Phase 10.
+
+---
+
 ## [2026-05-25] Phase 12.4 — Trial-grant config API
 
 ### TL;DR

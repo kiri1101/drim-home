@@ -6,11 +6,14 @@ namespace App\Listeners\Notifications;
 
 use App\Events\Grants\ProfileCompleted;
 use App\Notifications\ProfileCompletedNotification;
+use App\Services\Notification\NotificationDispatcher;
 
 class SendProfileCompletedNotification
 {
+    public function __construct(private NotificationDispatcher $dispatcher) {}
+
     public function handle(ProfileCompleted $event): void
     {
-        $event->user->notify(new ProfileCompletedNotification);
+        $this->dispatcher->send($event->user, new ProfileCompletedNotification);
     }
 }
