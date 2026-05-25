@@ -4,6 +4,32 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-05-25] Post-audit #1 — Profile update feature
+
+### TL;DR
+
+Users can now view and edit their own profile (`GET`/`PATCH /api/v1/profile`). Completing a profile (bio + avatar + business phone) now fires the previously-dormant `ProfileCompleted` event, which sends a notification and checks for a `profile_completed` grant campaign (none seeded yet → no grant issued).
+
+### Migrations to run
+
+```
+php artisan migrate
+```
+
+Adds a nullable `profiles.profile_completed_at` timestamp (additive, no backfill, safe on existing rows).
+
+### New endpoints (auth:sanctum + active)
+
+- `GET /api/v1/profile` — own profile.
+- `PATCH /api/v1/profile` — partial update of editable fields (`username`, `active_name`, `business_*`, `agency_name`, `zone_coverage`, `years_experience`, `bio`, `avatar_url`, `tz`).
+
+### Notes
+
+- No env vars. No breaking changes. `status`, `country_id`, and `referral_code` are intentionally not editable through this endpoint.
+- Avatar **upload** (binary) is not included — `avatar_url` accepts a URL string for now.
+
+---
+
 ## [2026-05-25] Phase 12.7 — Cross-module e2e wrap (Phase 12 closes)
 
 ### TL;DR

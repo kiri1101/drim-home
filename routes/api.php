@@ -24,6 +24,7 @@ use App\Http\Controllers\Api\V1\Notification\NotificationPreferenceController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use App\Http\Controllers\Api\V1\Payment\PaymentWebhookController;
+use App\Http\Controllers\Api\V1\Profile\ProfileController;
 use App\Http\Controllers\Api\V1\Report\ReportController;
 use App\Http\Controllers\Api\V1\Review\ReviewController;
 use App\Http\Controllers\Api\V1\Review\TrustScoreController;
@@ -84,6 +85,10 @@ Route::prefix('v1')->group(function () {
             Route::delete('/sessions/{id}', [SessionController::class, 'destroy'])->whereNumber('id');
             Route::post('/logout-everywhere', [SessionController::class, 'logoutEverywhere']);
         });
+
+        // Profile (self-management — every user has a profile)
+        Route::get('/profile', [ProfileController::class, 'show']);
+        Route::patch('/profile', [ProfileController::class, 'update']);
 
         // Onboarding
         Route::prefix('onboarding')->group(function () {

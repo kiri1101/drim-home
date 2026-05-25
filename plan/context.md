@@ -2100,3 +2100,26 @@ Phase 10 closed (`5dc4498`). Phase 12 is the **last backend mini-phase before fr
 ### Size note
 
 This is the largest remaining backend phase (~7 commits). 12.5 is the only piece that retrofits existing code (Phase 10 listeners); the rest is additive.
+
+---
+
+## [2026-05-25] Backend audit + remediation (post-completion hardening)
+
+With the backend feature-complete, we ran a full audit (dead code, unused enums/classes/methods, security, spaghetti/perf) before starting the Nuxt frontend. Full findings + decisions saved to memory `[[project-backend-audit-2026-05]]`.
+
+### Audit verdict
+
+The codebase is very clean: **zero** unused imports, zero uncalled private methods, zero commented-out code/TODOs, all SQL parameter-bound (no injection surface), no `$request->all()` mass assignment, file uploads validated, verification disk private, suspension + role gating enforced, all 30 enums + their cases genuinely used. Findings were a short list of real issues, not noise.
+
+### Findings → agreed remediation (one commit each)
+
+1. **Profile update feature** — ✅ DONE this session (commit pending at write time). The audit's `ProfileCompleted`-never-dispatched "dead code" was really a **missing feature**: profiles were only created at register, never editable. Built `GET`/`PATCH /api/v1/profile` + `ProfileService` + `profiles.profile_completed_at`; the event now fires once on completion. 13 tests. See devLog/prodLog `[2026-05-25] Post-audit #1`.
+2. **Auth & error standardization (NEXT)** — ~45 bare `RuntimeException` throws across 10 services surface as HTTP **500** (30 tests assert 500). Agreed mapping: **403** (can't touch the resource) → Laravel **Policies** at the controller, replacing 14 inline `return 403` blocks (~3–4 policies); **422** (valid resource, invalid action) → a new renderable `BusinessRuleException` following the existing `app/Exceptions/{Auth,Payment,Admin}` pattern; OAuthStateService failures → 403. Also fold in **D3**: make `PaymentService::verifyTransaction` + `GrantService::issueForCampaign` `private`. Must rewrite the 30 `assertStatus(500)` tests. Do NOT double-check (policy AND service for the same thing).
+3. **S1 — PII fix (chat-only)** — `UserResource` leaks `email`/`phone` on public routes (agent reviews, trust-scores, listings) and cross-user (visits, messages). **Decision: contact is NEVER exposed cross-user — stay chat-only on-platform.** Build a slim public user view for all embeds; keep email/phone only for self (`/auth/me`, `/user`) + admin (`AdminUserResource` already correct).
+4. **S3 — rate limiting** — only `/auth` is throttled (`throttle:10,1`). Add a baseline throttle to the API groups + tighter limits on the public webhook and sensitive POSTs (verification, reports). Exact numbers TBD with user.
+
+Kept as scaffolding (not removed): `ChatService::sendSystemMessage()` + `MessageType::SYSTEM`.
+
+### Resume point for next session
+
+Profile update is committed. **Start with item #2 (Auth & error standardization)**, then #3 (PII), then #4 (rate limiting). After remediation → Nuxt frontend planning (admin UI + client app).

@@ -4,6 +4,40 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-05-25] Post-audit #1 — Profile update feature (closes the ProfileCompleted gap)
+
+**Scope:** First remediation item from the backend audit (see [[project-backend-audit-2026-05]]). Adds self-service profile management and gives the never-fired `App\Events\Grants\ProfileCompleted` event its dispatch site.
+
+### Why this existed as a gap
+
+The audit found that a `Profile` was created **only** at registration (`AuthService::register`, `SocialAuthService`) — there was no controller, route, or service to update any profile field, despite `username`/`bio`/`avatar_url`/`agency_name`/`zone_coverage`/`years_experience`/`active_name`/`business_*`/`tz` all being fillable. As a side effect, `ProfileCompleted` and its two auto-discovered listeners (`IssueGrantOnProfileCompleted`, `SendProfileCompletedNotification`) were dead — wired but never triggered. This was a missing feature, not dead code: the agent-formalization pillar depends on agents editing their agency/zone/experience.
+
+### What shipped
+
+- `GET /api/v1/profile` — the authenticated user's own full profile (`ProfileResource`, includes referral code + completion state; **not** used cross-user).
+- `PATCH /api/v1/profile` — partial update via `UpdateProfileRequest`. Editable: `username`, `active_name`, `business_*`, `agency_name`, `zone_coverage`, `years_experience`, `bio`, `avatar_url` (URL string), `tz`.
+- `App\Services\Profile\ProfileService::update()` — fills the profile, and the **first** time it crosses the completion threshold, stamps `profile_completed_at` and dispatches `ProfileCompleted`.
+
+### Load-bearing decisions
+
+- **Completion threshold = `bio` + `avatar_url` + `business_phone`** — taken verbatim from the `ProfileCompleted` docblock's documented contract, so the event fires exactly as the original design intended.
+- **`profiles.profile_completed_at` (new nullable timestamp)** persists the crossing so the event fires **once** — re-saving a complete profile never re-triggers the grant/notification listeners. It also doubles as a frontend "profile complete" signal.
+- **`profile_completed_at` is NOT mass-assignable** — set only by the service. A test initially tried to seed it via `update([...])` and the dispatch fired anyway, confirming a client cannot forge completion.
+- **`status`, `country_id`, `referral_code` are excluded from the editable set** — status is admin-only (moderation), `country_id` drives the listing geo-fence, the referral code is immutable.
+- **Avatar binary upload deferred** — `avatar_url` accepts a validated URL string now; the multipart upload endpoint is a follow-up. The completion threshold is still satisfiable via the URL field.
+- Note: no `profile_completed` promotional campaign is seeded, so `issueForAction('profile_completed')` is currently a graceful no-op (no grant); the notification still sends. A campaign can be added later with zero code change.
+
+### Files
+
+- NEW: `app/Services/Profile/ProfileService.php`, `app/Http/Controllers/Api/V1/Profile/ProfileController.php`, `app/Http/Requests/Profile/UpdateProfileRequest.php`, `app/Http/Resources/V1/ProfileResource.php`, migration `add_profile_completed_at_to_profiles`, `tests/Feature/Profile/ProfileTest.php`.
+- EDITED: `app/Models/Profile.php` (cast + property doc), `routes/api.php` (2 routes).
+
+### Tests
+
+13 new (569 total, all green). Covers auth gate, field updates, validation rejects, status-immutability, once-only completion dispatch, idempotency, and end-to-end notification delivery.
+
+---
+
 ## [2026-05-25] Phase 12.7 — Cross-module e2e wrap (Phase 12 closes)
 
 **Scope:** No production code. Three integration tests that each drive a real admin action through the HTTP API and assert the effect lands in a *different* subsystem. This is the last sub-phase of Phase 12 — **the backend is now complete**.
