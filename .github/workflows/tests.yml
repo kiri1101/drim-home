@@ -6,6 +6,11 @@ on:
   push:
     branches: [main]
 
+# package:discover (composer post-autoload-dump) boots the app before .env exists in CI.
+# testing is exempt from the pepper + MaxMind fail-fast guards in AppServiceProvider.
+env:
+  APP_ENV: testing
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
