@@ -2185,3 +2185,7 @@ Hard rule: **no API integration / data wiring until designs for that app are val
 ### Status / next
 
 User is creating the two project folders now. On resume: inspect both skeletons (Nuxt version, starter deps, layout) to match scaffolding, then decide **which app to design first** (client vs admin) and start with **wireframes**. Nothing written to `strategy.md` yet — awaiting confirmed scope per the planning workflow. Backend branch `feature/profile-update` (HEAD `fe451a0`), PR #1 open + CI green.
+
+### Session housekeeping note
+
+Working-process feedback captured this session (memory `[[feedback-background-process-cleanup]]`): kill background shells/tasks via `TaskStop` as soon as they're moot — don't leave phantom/hung shells lingering. (A stuck `git credential fill` from early token retrieval lingered until the user flagged it.)
