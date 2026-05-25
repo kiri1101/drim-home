@@ -2030,7 +2030,9 @@ Phase 10 will add a `notifications` table + `GET /api/v1/notifications` endpoint
 
 ---
 
-## [2026-05-24] Phase 12 — Admin Dashboard (SCOPE — confirmed direction, not yet implemented)
+## [2026-05-24] Phase 12 — Admin Dashboard (SCOPE — ✅ COMPLETE 2026-05-25)
+
+> **STATUS: ✅ PHASE 12 COMPLETE (2026-05-25).** All 7 sub-phases shipped — 12.1 `1bbcb57`, 12.2 `648e356`, 12.3 `70ad863`, 12.4 `dc1aae4`, 12.5 `794f4b8`, 12.6 `e998d98`, 12.7 `bb2c1ab`. Suite **556 tests / 1479 assertions** green. **The entire backend is now feature-complete — no backend mini-phases remain.** Next: separate Nuxt admin UI + frontend integration. See devLog/prodLog `[2026-05-25]` entries for per-sub-phase detail and [[phase-12-scope]] in memory.
 
 Phase 10 closed (`5dc4498`). Phase 12 is the **last backend mini-phase before frontend**. This is the agreed scope from the 2026-05-24 scoping session.
 
