@@ -2352,3 +2352,18 @@ Verdict: backend strong; all 13 contracts implemented; Pure-SaaS pivot applied c
 4. **Consolidate** all four domains → root `AUDIT.md` (GitHub-issue format, Critical→Info) + severity×category table, top-3 risks, suggested fix order. **Do NOT apply fixes** unless asked.
 
 Memory: [[project_backend_audit_2026_07]].
+
+---
+
+## 2026-07-07 — Audit remediation (fixes) — Waves 0 & 1 shipped
+
+Audit is fully complete (above). Findings were filed as **GitHub issues #2–#60 + tracking epic #61** and are being fixed in **waves**, each a dedicated branch off `feature/profile-update` with its own PR (base `feature/profile-update`, independent of one another so they review cleanly):
+
+- **Wave 0 — dependency refresh** (#2–#9): `fix/wave-0-dependency-refresh` (`ffab170`), **PR #63**. `composer update` (framework 13.3→13.19, symfony 8.0→8.1, guzzle/psr7, phpseclib, scramble) + pinned the two `*` constraints. **`composer audit` 24 advisories → 0**, 577 tests green. Friction: Windows Defender/Search-Indexer vendor-lock during `composer install` — recovered by retrying until it converges (see memory [[project_windows_composer_lock]]).
+- **Wave 1 — concurrency / data-integrity** (#10–#18): `fix/wave-1-concurrency` (`b335c38`), **PR #64**. One migration adds **7 PostgreSQL partial unique indexes** (grants ×3, KYC, booking, media, conversation) + race-safe service code (transactional issuance + catch-unique-violation; `confirm()` post-lock status re-check blocking DISPUTED→COMPLETED; `stripRole` admin-set lock; `book()` renter-row lock). **10 new regression tests; 587 tests green**, Pint clean. All 9 issues closed; epic **17/59**.
+
+**Waves remaining:** 2 authz+hardening (#19–#28, incl. QUAL-1 IDOR `createConversation` reorder — deliberately deferred here), 3 performance (#29–#38), 4 dead-code/docs (#39–#60).
+
+### ⚠️ Design note — Wave-1 partial indexes hardcode enum strings (keep in sync)
+
+The Wave-1 migration's partial unique indexes embed enum **string values** in raw SQL, and Postgres has no knowledge of the PHP enums. Most likely to bite: `visits_renter_listing_active_unique` on `(renter_id, market_activity_id) WHERE status NOT IN ('cancelled','completed','expired')` — the "active" set is the complement (pending/scheduled/disputed) and mirrors `VisitService::assertBookable`. **If a new `VisitStatus` is added and it is terminal, it must be added to BOTH that index's `WHERE NOT IN` (new migration) AND `assertBookable`'s `whereNotIn`**, or renters get wrongly blocked from re-booking. Same coupling for the `user_grants` (`source <> 'referral'`) and `identity_verifications` (`status = 'approved'`) indexes vs their enums. Captured in memory [[project_visits_active_index_invariant]]. Not yet an in-code comment near the enums — candidate follow-up.
