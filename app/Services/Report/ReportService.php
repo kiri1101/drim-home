@@ -14,6 +14,7 @@ use App\Models\TrustScore;
 use App\Models\User;
 use App\Services\Review\TrustScoreService;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
@@ -42,24 +43,41 @@ class ReportService
     {
         $this->assertTargetable($reporter, $target);
 
-        $existing = Report::query()
-            ->where('reporter_id', $reporter->id)
-            ->where('reportable_type', $target::class)
-            ->where('reportable_id', $target->getKey())
-            ->first();
+        $existing = $this->existingReport($reporter, $target);
 
         if ($existing !== null) {
             return $existing;
         }
 
-        return Report::create([
-            'reporter_id' => $reporter->id,
-            'reportable_type' => $target::class,
-            'reportable_id' => $target->getKey(),
-            'reason' => $reason,
-            'details' => $details,
-            'status' => ReportStatus::PENDING,
-        ]);
+        // The existence check above is the fast path; the (reporter, target)
+        // unique constraint is the race backstop. A concurrent double-submit
+        // loses the insert and returns the existing row rather than surfacing a
+        // 500 to the client (the documented safe-retry contract).
+        try {
+            return Report::create([
+                'reporter_id' => $reporter->id,
+                'reportable_type' => $target::class,
+                'reportable_id' => $target->getKey(),
+                'reason' => $reason,
+                'details' => $details,
+                'status' => ReportStatus::PENDING,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            /** @var Report */
+            return $this->existingReport($reporter, $target);
+        }
+    }
+
+    /**
+     * The existing report by this reporter against this target, if any.
+     */
+    private function existingReport(User $reporter, Model $target): ?Report
+    {
+        return Report::query()
+            ->where('reporter_id', $reporter->id)
+            ->where('reportable_type', $target::class)
+            ->where('reportable_id', $target->getKey())
+            ->first();
     }
 
     /**
