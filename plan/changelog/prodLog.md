@@ -4,6 +4,72 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-07] Wave 1 — concurrency / data-integrity backstops
+
+*(merged to `main` 2026-07-24 as `c1ced5b`; PR #64)*
+
+### TL;DR
+
+One migration adds **7 PostgreSQL partial unique indexes** that make duplicate grants, duplicate KYC approvals, double-booked visits, multiple primary media and duplicate visit-conversations impossible at the database level. Service code above them now locks and re-checks. No env vars, no API contract change.
+
+### ⚠️ Read before deploying to a populated database
+
+`database/migrations/2026_07_07_120000_add_wave1_concurrency_constraints.php` issues plain `CREATE UNIQUE INDEX` statements with **no pre-deduplication pass**. Two consequences on a database that already has data:
+
+1. **If any existing rows violate a new constraint, the statement fails** and the migration aborts partway — earlier indexes created, later ones not. Postgres will not silently drop the offenders.
+2. The builds are **not `CONCURRENTLY`**, so each takes an `ACCESS EXCLUSIVE` lock and blocks writes to that table for the duration.
+
+Neither matters on an empty/unlaunched database. Before a deploy onto real data, run a duplicate check for each invariant first (grants per user+campaign, `document_number_hash` among approved verifications, non-terminal visits per renter+listing, primary media per parent, conversations per visit), clean up any hits, and consider rewriting the migration to use `CONCURRENTLY` outside a transaction.
+
+### The 7 invariants
+
+| Index | Rule |
+|---|---|
+| `user_grants_user_campaign_unique` | one grant per (user, campaign) for campaign-driven sources; excludes referral + null-campaign manual grants |
+| `user_grants_referral_invitee_unique` | an invitee redeems at most one referral code, lifetime |
+| `user_grants_referral_inviter_pair_unique` | each (inviter, invitee) pair rewards the inviter once |
+| `identity_verifications_approved_document_unique` | one identity document → at most one approved verification |
+| `visits_renter_listing_active_unique` | a renter holds at most one non-terminal visit per listing |
+| `media_one_primary_per_parent_unique` | at most one primary media item per parent |
+| `conversations_visit_unique` | one conversation per visit |
+
+All are partial and exclude soft-deleted rows (`media` has no soft deletes).
+
+### Client impact
+
+Requests that previously slipped a duplicate through under a race now get the normal domain rejection (**422** with a machine `code`) instead of creating a second row. No new status codes, no response-shape change.
+
+### Deploy steps
+
+`composer install` → run the duplicate check above → `php artisan migrate`. Rollback drops all 7 indexes (`down()` is `DROP INDEX IF EXISTS`).
+
+---
+
+## [2026-07-07] Wave 0 — dependency refresh (security patches)
+
+*(merged to `main` 2026-07-24 as `0f5b72f`; PR #63)*
+
+### TL;DR
+
+Batched dependency upgrade clearing **all 24 outstanding `composer audit` advisories across 12 packages → 0**. No application code, no migrations, no env vars, no API change.
+
+### Security patches included
+
+- **`dedoc/scramble` RCE** — `CVE-2026-44262` (installed 0.13.17). The most serious of the set.
+- **Laravel framework pre-auth CRLF** — `CVE-2026-48019` (13.3.0 → 13.19).
+- symfony 8.0 → 8.1 (http-kernel HEAD method-filter bypass; mime/mailer CRLF + SMTP/header injection; routing/http-foundation/yaml/idn assorted).
+- guzzle + psr7 (CRLF, host confusion, proxy downgrade), phpseclib (OID-decode DoS, AIA SSRF).
+
+### Also changed
+
+The two wildcard `*` version constraints (reverb, scramble) are now pinned, so installed versions are reproducible across environments.
+
+### Deploy steps
+
+`composer install` (lockfile changed). Nothing else.
+
+---
+
 ## [2026-05-25] Post-audit #4 — Rate limiting
 
 ### TL;DR
