@@ -29,13 +29,18 @@
       "Bash(mv database/migrations/2026_04_04_015849_create_role_user_table.php database/migrations/2026_04_04_015850_create_role_user_table.php)",
       "Bash(mv database/migrations/2026_04_04_015850_create_wallets_table.php database/migrations/2026_04_04_015851_create_wallets_table.php)",
       "mcp__laravel-boost__application-info",
-      "Bash(composer require *)"
+      "Bash(composer require *)",
+      "Bash(git *)",
+      "Bash(grep -nE '\\\\$table->|Schema::')"
     ]
   },
   "enableAllProjectMcpServers": true,
   "enabledMcpjsonServers": [
     "laravel-boost"
   ],
+  "env": {
+    "MCP_TIMEOUT": "120000"
+  },
   "hooks": {
     "Notification": [
       {
