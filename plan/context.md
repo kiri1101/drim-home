@@ -2476,3 +2476,56 @@ An earlier status summary in this session said the frontend was "still blocked o
 Every wireframe is untracked. `git status` in each shows only `??` entries. That directly contradicts the standing version-control discipline (`[[feedback_version_control]]` — use git from the start, commit after every completed task), and it means ~6 screens of design work exists only as unversioned working-tree files on one machine.
 
 **Recommended before any further frontend work:** make an initial commit in each repo. Neither has a remote, so that decision is open too.
+
+---
+
+## 2026-07-24 — Wave 2 continued: #22, #23, #24 shipped (mass assignment + auth hardening)
+
+Three more findings closed across two PRs, both merged with CI green. Epic #61 **20/59 → 23/59**; 37 issues open. `main` tip `fe9049f`, **610 tests / 1661 assertions**.
+
+### #22 [SEC-11] — `Profile.status` + `country_id` were mass-assignable (`c9e1bac`, PR #69, merge `af35351`)
+
+`profiles.status` drives suspension (`EnsureActiveAccount` / `User::isSuspended`); `country_id` drives the listing geo-fence. Both sat in the `#[Fillable]` attribute, shielded only by `UpdateProfileRequest` omitting them from its rules. Nothing was exploitable as shipped — this closed a *latent* surface, where any future path filling a Profile from less-filtered data would let a user self-lift a suspension or move between country scopes.
+
+**The part the finding understated.** Two docblocks already asserted the guard existed — `ProfileService::update` ("status, country, and referral_code are intentionally excluded from the Fillable set") and `UpdateProfileRequest` ("status, country_id and referral_code are deliberately absent") — while the attribute listed both. Only `referral_code` was genuinely excluded. The intent had been reasoned through, written down, and never implemented, so the comments actively misled anyone auditing the model. That is worse than a silent gap: it stops the reader looking. Both statements are now true.
+
+Removed both keys from `#[Fillable]`; the four legitimate writers force-write (`UserModerationService::suspend`/`reactivate` → `forceFill()->save()`, `AuthService::register` + `SocialAuthService` → `forceCreate()`). Factories needed nothing — Laravel runs them inside `Model::unguarded()`.
+
+Six existing fixtures across three admin test files used `profile->update(['status' => …])` as *setup* and failed the moment the guard landed — the guard proving itself. They now use the same `forceFill` path; assertions untouched.
+
+**Convention this sets:** these columns are write-only through explicit privileged paths. Any future admin tool, importer, or seeder must force-write deliberately. More broadly — a form request's whitelist is not sufficient as the only guard on a security-critical column.
+
+### #23 [SEC-9] + #24 [SEC-12] — login timing leak + brute-force budgets (`c381e57`, PR #70, merge `fe9049f`)
+
+`login()` tested `! $user || ! Hash::check(...)`. `||` short-circuits, so an unknown email skipped the deliberately-slow bcrypt compare and answered measurably faster than a registered one — identical JSON, different clock, enough to enumerate accounts.
+
+**Two traps in the obvious fix:**
+
+1. **`?? ''` is not a fix.** `password_verify()` rejects an empty or malformed hash immediately without doing any work, so comparing against `''` is exactly as fast as skipping. The fallback must be a real digest.
+2. **Social-only accounts leaked identically.** `User.password` is `string|null` and those rows hit the same path — the finding only names the unknown-email case.
+
+**Why the placeholder digest is a constant, not `Hash::make()` output.** Bcrypt bakes the work factor into the digest and `password_verify` reads cost from the hash rather than config, while `BCRYPT_ROUNDS` is **12** in `.env.example` and **4** in `phpunit.xml`. Generating it at runtime would make the placeholder path *cheaper* than real users' stored hashes in any lower-rounds environment, reopening a smaller version of the same leak. Its docblock says to regenerate if 12 ever moves.
+
+**Brute force — four layers** (numbers confirmed with the user):
+
+| Layer | Limit | Catches |
+|---|---|---|
+| `login` per (email + IP) | 5/min | ordinary brute force |
+| `login` per IP | 20/min | spraying many accounts from one source |
+| per-account, failed-only (in `AuthService`) | 10 per 15 min | distributed attack on **one** account — the only layer that sees it |
+| `register` | 5/min per IP | bulk signup, on its own budget |
+
+**Accepted tradeoff, decided with the user:** the per-account counter lets an attacker burn a targeted account's budget and slow that user up to 15 minutes. It is a backoff, not a lockout — only failures count, a success calls `RateLimiter::clear`, and 10 is far above realistic human error. Omitting it would leave exactly the gap the finding names. Support note in prodLog: "locked out with the correct password" resolves itself within 15 minutes, no admin action.
+
+⚠️ **Client-visible:** four new 429 surfaces, one of which returns a *validation-shaped body with a 429 status* (`ValidationException::withMessages(...)->status(429)`) rather than the standard throttle response. Carry this into frontend integration alongside the existing 422/403 notes.
+
+### Process notes
+
+- **A test that would have proved nothing.** The first version of the #23 hash tests asserted only that `Hash::check` *was called* — and passed before the fix, because for an existing user it always ran, just with `''`. Strengthened to assert the compare receives a real bcrypt digest (`str_starts_with($hash, '$2y$')`) before implementing. Watching a test fail for the *right reason* is the whole point; a green assertion over a live bug is worse than no test.
+- **`Closes #23, closes #24` auto-closed both.** The keyword-per-number form works, unlike the `Closes #20 and #21` attempt earlier today. Still relevant for Wave 4's #40/#41/#42 triple.
+
+### Wave 2 remaining — #25–#28
+
+**#26, #27, #28** (Sanctum wildcard abilities, CORS wildcards, `APP_DEBUG=true` in `.env.example`) are all config-only `sev:info` items and would land cleanly as one hardening commit.
+
+**#25** (self-service agent role, no id-gate on listing publish) is **not purely a security fix** — whether agents should be admin-approved or KYC-gated at launch is a product decision, and the right code follows from that answer. Flagged for discussion before implementation rather than assumed.
