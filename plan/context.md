@@ -2132,3 +2132,238 @@ Kept as scaffolding (not removed): `ChatService::sendSystemMessage()` + `Message
 - Breaking change #2 — error **status codes**: domain-rule rejections now **422** (+ machine `code`), authorization now **403**, invalid OAuth state **403** (were 500).
 - Breaking change #3 — **response shape**: embedded users (listings, reviews, trust scores, visits, chat) no longer carry `email`/`phone`/verification timestamps/`social_provider`; contact PII is only on `/api/user`, `/auth/*`, and admin views. Contact is chat-only by design.
 - Reference frontend project: `www/ewa-epurement-fo/` (Nuxt 4 BFF) for stack conventions; this app's likely frontend is a Nuxt client + admin per CLAUDE.md.
+
+---
+
+## [2026-05-25] CI made green on PR #1 (before frontend planning)
+
+Picked up the loose thread from last session: PR #1 was open but its first CI runs were **failing both jobs**. Diagnosed and fixed in two commits; no application logic changed.
+
+### Two independent failures, both fixed
+
+1. **App-boot during `composer install` (both jobs).** The `post-autoload-dump` hook runs `php artisan package:discover`, which boots the full app. CI copies `.env` + runs `key:generate` in a *later* step, so at install time `APP_ENV` defaulted to `production`, and the `AppServiceProvider` fail-fast guards (`VERIFICATION_HASH_PEPPER`, then `MAXMIND_LICENSE_KEY`) threw `RuntimeException`. **Fix (`4c47c1c`):** workflow-level `env: APP_ENV: testing` — both guards early-return for `local`/`testing`. Minimal, semantically correct (CI *is* a test env), no clash with the tests job's `env:` block or phpunit.xml.
+2. **Repo-wide Pint drift (`lint`).** CI runs `vendor/bin/pint --test` over the **whole** repo, but the project workflow only ever ran `pint --dirty` on changed files, so 6 older files (`UtcDateFormatter` trait, two `2026_04_04` migrations, `routes/web.php`, `RoleTest`, `UserRoleRelationshipTest`) were non-conforming. **Fix (`0fae21b`):** full `vendor/bin/pint` pass — mechanical only (arrow-fn spacing, phpdoc trims, quote/brace style, import ordering, one dropped unused import).
+
+### Outcome
+
+- ✅ **Both checks green on PR #1** (run `26411508680`: lint 24s, tests 2m49s). Full suite 577 green in CI. devLog entry `afebb7f`. Branch HEAD `afebb7f`.
+- PR #1 remains **open and mergeable** with passing checks — not yet merged. The `main` ruleset's required-checks can now select `tests`/`lint` (they've reported at least once).
+- ⚠️ Follow-up (dated): `actions/checkout@v4` + `actions/cache` run on Node 20; GitHub force-migrates to Node 24 on **2026-06-02**. Bump action majors before then.
+- **Process lesson carried forward:** run full `vendor/bin/pint` (not just `--dirty`) before pushing, and any new non-local fail-fast guard must exempt `testing` or it breaks CI's composer-install.
+
+### ▶️ Now beginning: Nuxt frontend planning
+
+Per the planning workflow, frontend ideas go to strategy.md only after user confirmation; this context log captures the discussion. Carrying forward the two breaking API-contract notes (422/403 status codes; no contact PII in embedded users — contact is chat-only).
+
+---
+
+## [2026-05-25] Frontend architecture + workflow decisions (confirmed)
+
+Settled the foundational frontend shape before any design/build work. See memory `[[project-frontend-architecture]]`.
+
+### Two separate Nuxt apps (not one)
+
+The frontend is **two independent Nuxt projects**, created by the user under `www/` (outside the Laravel repo), following the per-backend naming convention:
+
+- **`drim-home-fo`** — client app (renters + agents).
+- **`drim-home-fo-admin`** — admin app.
+
+Rationale: distinct audiences, security boundaries, and release cadences; mirrors the established `*-fo` sibling-project pattern under `www/`. Reference for conventions: `ewa-epurement-fo` (Nuxt 4 + Pinia + Tailwind + i18n + `server/api/` BFF proxy layer).
+
+### Design-first workflow (confirmed)
+
+For **each** app, the strict sequence is:
+
+1. **Wireframes** — structure/flow first.
+2. **Mockups** — visual fidelity.
+3. **Design system** — tokens, components, patterns.
+4. **User validation** — explicit sign-off gate.
+5. **Integration** — API wiring, *only after* validation.
+
+Hard rule: **no API integration / data wiring until designs for that app are validated.** The two breaking API-contract notes (422/403; no embedded-user contact PII) apply at the *integration* stage, not design.
+
+### Status / next
+
+User is creating the two project folders now. On resume: inspect both skeletons (Nuxt version, starter deps, layout) to match scaffolding, then decide **which app to design first** (client vs admin) and start with **wireframes**. Nothing written to `strategy.md` yet — awaiting confirmed scope per the planning workflow. Backend branch `feature/profile-update` (HEAD `fe451a0`), PR #1 open + CI green.
+
+### Session housekeeping note
+
+Working-process feedback captured this session (memory `[[feedback-background-process-cleanup]]`): kill background shells/tasks via `TaskStop` as soon as they're moot — don't leave phantom/hung shells lingering. (A stuck `git credential fill` from early token retrieval lingered until the user flagged it.)
+
+---
+
+## [2026-05-25] Frontend skeletons confirmed + design kickoff decisions
+
+Both Nuxt projects now exist under `www/` (created by the user), each a clean **Nuxt 4.4.6** skeleton (Vue 3.5.34, vue-router 5, bare `app/app.vue`, no pages/components/stores/modules/extra deps yet) with its own `.git` (nothing committed). Each carries a frontend-scoped `CLAUDE.md` setting a **web-designer/frontend persona** + a "DrymHome" design-proposal seed (logo, design system, responsive wireframes desktop+mobile). These instructions *complement* — do not override — the planning we did backend-side; they scope the type of work over there (design/frontend).
+
+- **Design inspiration per app:** client `drim-home-fo` → **Etsy** (consumer marketplace feel); admin `drim-home-fo-admin` → **TailAdmin** (dashboard template).
+
+### Decisions confirmed this session
+
+1. **Public brand name = `DrymHome`** (with a *y*), per the frontend docs. The backend repo/slug stays `drim-home` as the internal name — no backend rename. All user-facing copy, logo, and wordmark use **DrymHome**.
+2. **Client app (`drim-home-fo`) is designed first** — it's the public product (renters + agents), carries the core value prop, and establishes the brand identity the admin app can later borrow. Admin app follows.
+3. **Fixed the client app's filename typo** `CLAUD.md` → `CLAUDE.md` (so Claude Code auto-loads it in that folder; content unchanged). Admin app was already correct.
+
+### Next: client-app wireframes (design-first step 1)
+
+Per the design-first workflow (wireframes → mockups → design system → user validation → integration), the immediate next step is to agree the **client-app screen inventory / sitemap** (derived from the backend feature set + the onboarding flows already designed), then wireframe screen-by-screen. **No API integration until designs for the client app are validated.** Carry-forward API-contract notes (422/403 status codes; no embedded-user contact PII — contact is chat-only) apply only at the later integration stage.
+
+Backend branch `feature/profile-update`, PR #1 open + CI green, untouched this session.
+
+---
+
+## [2026-05-25] Client-app wireframes — kickoff + Variant A locked
+
+Began the design-first work for `drim-home-fo`. Built an HTML/CSS wireframe kit under `drim-home-fo/design/wireframes/` (kept out of `app/` so it never touches the Nuxt build): shared `assets/wf.css` owns the whole grayscale convention; `index.html` is the sitemap hub + progress tracker for all 25 screens.
+
+### Decisions confirmed
+
+- **Wireframe medium:** rendered grayscale **HTML/CSS** pages (no color/branding until mockup stage), responsive, clickable, version-controlled. Grayscale convention approved.
+- **Annotations kept:** the yellow `✎ NOTE` callouts (each ties a screen to a real built backend behavior) stay.
+- **Layout orientation = Variant A** (classic split: top nav + results list + sticky map). The user reviewed four rendered orientations (A split / B map-first / C Etsy grid / D sidebar app — see `design/wireframes/layouts/compare.html`) and chose to stick with the Variant A search page wired in `index.html` (`public/search.html`). The B/C/D explorations remain on disk as reference but are not the chosen direction.
+- **Responsiveness = Tailwind breakpoints** (NEW durable rule — memory `[[feedback-responsive-tailwind-breakpoints]]`): every screen must be verified at `<sm`/`sm`/`md`/`lg`/`xl`/`2xl`. The kit's single 860px cutoff was refactored to Tailwind-aligned media queries + utilities (`.hide-mobile`/`.hide-md`/`.hide-lg`/`.mobile-only`).
+
+### Search page (`public/search.html`) refinements applied
+
+1. `<sm` (<640): the in-nav search bar relocates to its own row **below the nav, above the sticky filter bar** (`.nav-search` hidden, `.sub-search` shown).
+2. Removed the gap above the sticky filter bar — it now pins flush under the wf chrome via `top:var(--wf-bar-h)` (was `top:62px`, which assumed a sticky nav and left an empty strip).
+3. Filter bar is now **semi-transparent** (`rgba(255,255,255,.72)` + backdrop blur) so list content scrolls visibly behind it when pinned.
+4. Map column shows only at `lg`+; below that it's hidden and a `🗺 Map` toggle chip appears; cards stack at `<sm`.
+
+### Next
+
+Roll out the remaining 23 screens against this kit + Variant A shell, starting with the rest of the public funnel (listing detail, agent profile, auth). Verify each at all six Tailwind breakpoints.
+
+### Update — public funnel complete (5/5)
+
+All five **public** screens are now built under `design/wireframes/public/`: `landing`, `search`, `listing-detail`, `agent-profile`, `auth`. Each verified responsive across `<sm`/`sm`/`md`/`lg`/`xl`/`2xl`. Notable per-screen patterns:
+- **listing-detail**: 2-col (content + sticky escrow/agent booking card) at `lg`+, single column below; photo gallery (hero + thumb column) stacks to hero + 3-col thumb row `<md`; key-facts/conditions grids step down via kit `cols-4`/`cols-3`. Surfaces escrow (3,000 FCFA, 48h silence=consent), resident-backed condition badges, report-listing.
+- **agent-profile**: header (avatar+info+CTA) stacks `<md`; stats `cols-4`; portfolio grid 3→2→1; verified/trust/response-time signals.
+- **auth**: split brand panel + social-auth card at `lg`+, brand panel drops `<lg` with the card centered (in-card logo shows `<lg` to fill the gap); Google/Facebook/Apple + renter|agent role toggle; notes social-only launch, deferred phone OTP, later CNI+selfie.
+
+Search-page interaction refinements this session also: filter chips switched to **horizontal scroll** (`flex-wrap:nowrap; overflow-x:auto`) at `<sm` per user (after trying flex-wrap then grid auto-fill); fixed a specificity bug where `.row.wrap-row` (2 classes) beat the single-class override — now scoped under `.filterbar`.
+
+The `index.html` hub marks all 5 public screens Built. **Remaining: 20 screens** (onboarding ×5, renter ×6, agent ×4, shared ×4 — note shared "Report + dispute" may merge as contextual modals). Next batch likely onboarding or the authed shell.
+
+### Correction — escrow leak scrubbed from wireframes (2026-05-25)
+
+User flagged an obsolete **escrow** note on `listing-detail`. Root cause: screen content was derived from the **pre-pivot MVP-scope sections of this file (2026-04-02/03)** where visit-fee escrow was core — the **2026-05-15 Pure SaaS pivot** ([[project-regulatory-posture]]) was not applied when building the wireframes. Escrow/visit-fee-holding language had leaked into **6 places** (listing-detail booking card, landing hero + pillar, auth pillar, search unverified-card + note, agent-profile note) plus the index sitemap descs. All scrubbed:
+- Visit fee is now framed as **off-platform / informational** ("Agent's visit fee · paid directly to the agent (mobile money / cash)"). DrymHome never handles payments.
+- Anti-scam framing is **reputation-based** everywhere: verified IDs, trust scores, reviews, no-show penalties, reports.
+- Booking still happens on-platform (for no-show/reputation tracking), gated by identity verification — just no money held.
+- Verified grep confirms zero `escrow|silence|held|48h|visit fees protected` remain.
+
+**Lesson recorded in memory:** design/UI copy (not just code) must reflect Pure SaaS; the pre-2026-05-15 scope text in this file is stale on money-handling and must be reframed before use.
+
+### Authed shell settled (2026-05-25) — Variant A: top bar + sidebar / bottom-tabs
+
+Before building the dashboards, locked the **authenticated shell** that all ~14 logged-in screens reuse. User chose **Variant A**: a global top bar (logo · global search · 🔔 notifications · avatar menu) consistent with the public Variant A pages, plus a primary nav that is **responsive in three states**:
+- **`lg`+ (≥1024):** full left sidebar (icon + label).
+- **`md` (768–1023):** sidebar collapses to an **icon-only rail** (64px).
+- **`<md` (<768):** sidebar hidden, **fixed bottom tab bar** (native-app feel — fits the PWA-first, mobile-dominant audience).
+
+Shell styles live in `wf.css` (`.appbar`, `.appshell`, `.appside`, `.appmain`, `.navitem`, `.apptabs`, `.role-chip`) so every authed page reuses them; markup skeleton is copied per page (static HTML, no templating). Decisions baked in:
+- **Role-aware:** sidebar renders the active role's items; a `role-chip` ("🏠 Renter ▾") header acts as a **role switcher shown only for dual-role accounts** (backend allows multiple roles/user). Agent screens swap the nav items.
+- **Verification nudge** is a `note` banner at the top of content ("Verify your identity to unlock reviews, map insights, visit booking").
+- **No money anywhere** — the dashboard's visit section reiterates visits are tracked for accountability (no-show → trust), fee arranged directly with the agent.
+
+Built **`renter/dashboard.html`** as the canonical shell template + first renter screen (verify nudge, quick stats `cols-4`, saved searches w/ alert toggles, recently-saved `cols-3`, upcoming visits). Verified across all six breakpoints. Hub marks it Built. **Next authed screens reuse this exact shell** — swap `.appmain` content + active nav item (+ agent nav set for agent screens).
+
+---
+
+## ▶️ RESUME POINT — next session (2026-05-25 EOD)
+
+**Where we are:** Client-app (`drim-home-fo`) wireframing, design-first phase. **6 of 25 screens built**, all grayscale HTML/CSS in `drim-home-fo/design/wireframes/`, verified across all six Tailwind breakpoints. Backend untouched (PR #1 open + CI green).
+
+**Built:** public — `landing`, `search`, `listing-detail`, `agent-profile`, `auth`; renter — `dashboard` (= the authed-shell template).
+
+**Foundations locked (don't re-litigate):**
+- Brand **DrymHome**; grayscale wireframes; `✎ NOTE` annotations kept.
+- Layout **Variant A** (top nav + list + sticky map).
+- Authed shell **Variant A** (top bar + sidebar `lg` → icon-rail `md` → bottom-tabs `<md`); styles in `wf.css`; template = `renter/dashboard.html`.
+- Tailwind breakpoints are the responsive system (kit refactored); verify every screen at `<sm/sm/md/lg/xl/2xl`.
+- **Pure SaaS** copy discipline (no escrow/wallet — reputation + off-platform fees). Pre-2026-05-15 scope text here is stale on money; reframe before reuse.
+
+**Next up (agreed direction): finish the RENTER set** reusing the authed shell — `Saved`, `Visit bookings list`, `Visit detail` (confirm/no-show, reputation, no money), `Leave review`, `Subscription / upgrade`, `Billing & receipts` (subscription payments only, no wallet). Then the **agent set** (define the agent nav set once: dashboard, listing management, visit requests, subscription) → onboarding ×5 → shared ×4 (chat, notifications, settings; report/dispute likely contextual modals). Then the **admin app** (`drim-home-fo-admin`).
+
+**How to resume:** open `drim-home-fo/design/wireframes/index.html` to see the hub/progress; copy the shell skeleton from `renter/dashboard.html`, swap `.appmain` content + active nav item. Memory: [[project-frontend-architecture]] has the durable decisions.
+
+---
+
+## 2026-07-07 — Tooling fix: Laravel Boost MCP connection timeout (not a code change)
+
+**Symptom:** `/mcp` reconnect failed — `MCP server "laravel-boost" connection timed out after 30000ms`.
+
+**Diagnosis (systematic-debugging, evidence-based):** The server is **healthy**. `php artisan boost:mcp` (from `.mcp.json`) boots Laravel 13.3.0 cleanly and completes the MCP `initialize` handshake in **~0.8–1.1s** — including under a faithful Node `child_process.spawn` repro with stdin held open (924ms), i.e. exactly how Claude Code launches it. `php` resolves to the same Laragon PHP 8.4.19 in both Git Bash and Windows; no competing binary; no hung processes.
+
+**Root cause = intermittent cold-start contention** (connection logs: 8 OK / 4 timeouts across 07-02→07-07). At Claude Code session launch, `boost:mcp` does a full framework boot (hundreds of `vendor/` reads) while ~10 MCP servers spawn concurrently, on Windows with Defender scanning php.exe on a cold file cache. Occasionally the boot exceeds the **default 30s** handshake window and gets killed → clean timeout, no stderr (a spawn/PATH error would fail fast, not hang 30s).
+
+**Fix applied:** added `"env": { "MCP_TIMEOUT": "120000" }` to `.claude/settings.local.json` (raises the handshake window 30s→120s). JSON validated; existing permissions (31 rules) + notification hook preserved. **Requires a Claude Code restart to take effect.**
+
+**✅ POST-RESTART VERIFICATION DONE (2026-07-07):** after restart, `laravel-boost` connected cleanly — `application-info` returned in a normal window (PHP 8.4, Laravel 13.3.0, Boost v2.4.1, MCP v0.6.5), no timeout. The `MCP_TIMEOUT=120000` fix holds. If timeouts ever recur, the escalation path stands: Windows Defender exclusion for `D:\laragon` (biggest boot speedup), remove the dormant duplicate `laravel-boost` marketplace plugin (last used 07-02, redundant with project `.mcp.json`), and/or `php artisan config:cache`; global fallback `setx MCP_TIMEOUT 120000`. Memory: [[project_mcp_boost_timeout_fix]].
+
+---
+
+## 2026-07-07 — Full backend audit (codebase-audit skill) — ✅ COMPLETE
+
+**✅ RESUMED & COMPLETED (2026-07-07):** re-ran Security + Quality (Opus 4.8), verified every High finding against source, consolidated all four domains into root **`AUDIT.md`**. Result: **59 findings** (0 Critical, 13 High, 18 Medium, 19 Low, 9 Info; ~55 unique after dedup). No exploitable Critical in app code; app-layer authz model is sound. Top risks: (1) 24 dependency advisories incl. scramble RCE + pre-auth Laravel CRLF — one batched `composer update` + constraint pins fixes most; (2) recurring check-then-act concurrency across grants/KYC/booking/dispute/last-admin (QUAL-2/3/4/5/6) — uniform fix = unique indexes + transactional locks + post-lock re-validation; (3) IDOR in `ChatService::createConversation` (QUAL-1, party check after duplicate short-circuit). Perf: N+1 on every listing list (HIGH-1) + missing geo-fence index (HIGH-2). Fix order = 4 waves in AUDIT.md (deps → data-integrity → authz → perf → dead-code/docs). **No fixes applied** — findings feed the issue tracker. Full detail: `AUDIT.md` + `plan/audit/{security,performance,gap,quality}-findings.md`. Historical pause context below.
+
+---
+
+### (historical) pause checkpoint — superseded by the completion note above
+
+**Task:** Complete project audit / code review / test of the **Laravel backend only** (frontends skipped — still bare wireframe skeletons). Scope: security (incl. dependencies/packages), dead code, unreachable code, performance, gaps. Directive: meticulous, dig deep. Model: **Opus 4.8** (see cost lesson below). Findings feed a GitHub issue tracker — **do NOT apply fixes** unless asked.
+
+**Method:** `codebase-audit` skill — fan out parallel domain agents (security / performance / gap / quality-deadcode) → each writes findings incrementally to `plan/audit/<domain>-findings.md` with a status marker → consolidate to root `AUDIT.md` → report. Per user: keep parallel agents but **track progress + support cross-account resume** (if this account's tokens run out, another account resumes from the banked files).
+
+**Resilience pattern (how to resume):** each findings file starts with `<!-- AUDIT-STATUS: IN_PROGRESS -->` and the agent flips/appends `<!-- AUDIT-STATUS: COMPLETE -->` when done. **Resume protocol:** `glob plan/audit/*.md`, and **re-run any domain whose file lacks a `COMPLETE` marker.**
+
+**💡 Cost lesson (do not repeat):** the first fan-out used **4 parallel Fable-5 deep-dive agents → instantly exhausted the account session limit**, all died before writing anything. Fable-5 deep dives are too token-hungry to run 4-wide. **Opus 4.8 is the sustainable model** for this audit. Combined with incremental writes, partial progress always survives an interruption.
+
+### Verified baseline (banked)
+- **Pint:** clean. **Tests:** 577 passed / 1577 assertions green. `composer audit`: folded into the (to-be-re-run) security agent.
+
+### Domain status
+| Domain | File | Status | Notes |
+|---|---|---|---|
+| Gap / contract | `plan/audit/gap-findings.md` | ✅ COMPLETE | 8 findings |
+| Performance | `plan/audit/performance-findings.md` | ✅ COMPLETE | 12 findings (2 High) |
+| Security + deps | `plan/audit/security-findings.md` | ⏸️ RE-RUN | agent killed just before final write |
+| Quality / dead code | `plan/audit/quality-findings.md` | ⏸️ RE-RUN | agent hit session limit mid-run |
+
+### Banked findings — Gap (COMPLETE)
+Verdict: backend strong; all 13 contracts implemented; Pure-SaaS pivot applied cleanly. Key items:
+- **F3 (Medium):** `IssueGrantOnProfileCompleted` + `IssueGrantOnReviewSubmitted` call `issueForAction('profile_completed')` / `('reviews_count_5')`, but `PromotionalCampaignSeeder` only seeds an `identity_verified` campaign → those two actions **grant nothing silently** (`reviews_count_5` is also undocumented).
+- **F2:** dead `auto_released_at` column on `visits` — still `@property` / `#[Fillable]` / cast in `Visit.php`, never read or written (escrow remnant).
+- **F1:** `config/scramble.php:32` still advertises "Escrow-protected visits" (stale copy).
+- **F4:** `regulatory_decisions.md` lacks a superseded/stale banner. **F5/F6:** `strategy.md` stale wallet/escrow schema + names unbuilt middleware. **F7/F8:** Info.
+
+### Banked findings — Performance (COMPLETE)
+12 findings (2 High, 5 Med, 4 Low, 1 Info):
+- **HIGH-1:** `MarketActivityResource.php:21` unconditionally `loadMissing(['currency','country'])`, but **5 list queries don't eager-load** → N+1: `ListingService::search:92`, `ListingController::myListings:110`, `VisitService::listForUser:186`, `ChatService::listConversations:99`, `SavedListingController::index:27`.
+- **HIGH-2:** `market_activities.country_id` unindexed + missing `(country_id,status,created_at)` composite (PG `foreignId()->constrained()` does **not** auto-index).
+- **MED:** `conversation_participants.user_id` unindexed (MED-1); referral-pair no unique constraint → double-grant race (MED-2); `processOverdue` / `CheckExpiringSubscriptions` no chunking + sync notifications, one inside a `lockForUpdate` txn (MED-3); admin metrics ~12 uncached aggregates (MED-4); admin user-search leading-wildcard ILIKE (MED-5).
+- Verified-healthy: CinetPay webhook verifies HTTP before opening lock txn; `PlatformSettingService`/GeoIP cached; `FeatureGateService` memoized; `VisitService::listForUser` uses `withCount`; `EnsureRole` preloads roles.
+
+### ▶️ On resume — do exactly this
+1. Re-run **Security** domain agent (Opus 4.8, incremental writes to `plan/audit/security-findings.md`, flip marker to COMPLETE). Fold in `composer audit` + transitive `symfony/http-kernel` version check (where the prior agent stopped).
+2. Re-run **Quality / dead-code** domain agent (Opus 4.8, incremental writes). Prior agent stopped mid-check of `MediaService` (primary-flag race, cross-property authz) + `ReportController` target resolution.
+3. **Verify** every Critical/High finding against actual code (mandatory spot-check).
+4. **Consolidate** all four domains → root `AUDIT.md` (GitHub-issue format, Critical→Info) + severity×category table, top-3 risks, suggested fix order. **Do NOT apply fixes** unless asked.
+
+Memory: [[project_backend_audit_2026_07]].
+
+---
+
+## 2026-07-07 — Audit remediation (fixes) — Waves 0 & 1 shipped
+
+Audit is fully complete (above). Findings were filed as **GitHub issues #2–#60 + tracking epic #61** and are being fixed in **waves**, each a dedicated branch off `feature/profile-update` with its own PR (base `feature/profile-update`, independent of one another so they review cleanly):
+
+- **Wave 0 — dependency refresh** (#2–#9): `fix/wave-0-dependency-refresh` (`ffab170`), **PR #63**. `composer update` (framework 13.3→13.19, symfony 8.0→8.1, guzzle/psr7, phpseclib, scramble) + pinned the two `*` constraints. **`composer audit` 24 advisories → 0**, 577 tests green. Friction: Windows Defender/Search-Indexer vendor-lock during `composer install` — recovered by retrying until it converges (see memory [[project_windows_composer_lock]]).
+- **Wave 1 — concurrency / data-integrity** (#10–#18): `fix/wave-1-concurrency` (`b335c38`), **PR #64**. One migration adds **7 PostgreSQL partial unique indexes** (grants ×3, KYC, booking, media, conversation) + race-safe service code (transactional issuance + catch-unique-violation; `confirm()` post-lock status re-check blocking DISPUTED→COMPLETED; `stripRole` admin-set lock; `book()` renter-row lock). **10 new regression tests; 587 tests green**, Pint clean. All 9 issues closed; epic **17/59**.
+
+**Waves remaining:** 2 authz+hardening (#19–#28, incl. QUAL-1 IDOR `createConversation` reorder — deliberately deferred here), 3 performance (#29–#38), 4 dead-code/docs (#39–#60).
+
+### ⚠️ Design note — Wave-1 partial indexes hardcode enum strings (keep in sync)
+
+The Wave-1 migration's partial unique indexes embed enum **string values** in raw SQL, and Postgres has no knowledge of the PHP enums. Most likely to bite: `visits_renter_listing_active_unique` on `(renter_id, market_activity_id) WHERE status NOT IN ('cancelled','completed','expired')` — the "active" set is the complement (pending/scheduled/disputed) and mirrors `VisitService::assertBookable`. **If a new `VisitStatus` is added and it is terminal, it must be added to BOTH that index's `WHERE NOT IN` (new migration) AND `assertBookable`'s `whereNotIn`**, or renters get wrongly blocked from re-booking. Same coupling for the `user_grants` (`source <> 'referral'`) and `identity_verifications` (`status = 'approved'`) indexes vs their enums. Captured in memory [[project_visits_active_index_invariant]]. Not yet an in-code comment near the enums — candidate follow-up.
