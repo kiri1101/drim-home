@@ -1,8 +1,14 @@
 name: CI
 
+# No `branches:` filter on pull_request — every PR gets CI regardless of its base.
+# A base-filtered trigger reports *no checks at all* (not a failure, not "pending") on a
+# PR stacked onto a feature branch, which is how PRs #62–#64 sat unverified for 2 months.
+# `edited` is added because changing a PR's base fires only that activity type, and the
+# default set is [opened, synchronize, reopened] — so a retarget would otherwise leave
+# stale checks describing a merge result that no longer exists.
 on:
   pull_request:
-    branches: [main]
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
 
@@ -19,6 +25,9 @@ jobs:
   tests:
     name: tests
     runs-on: ubuntu-latest
+    # `edited` also fires on title/body edits; only re-run when the base actually moved,
+    # since that is the only edit that changes the merge commit under test.
+    if: github.event.action != 'edited' || github.event.changes.base != null
 
     services:
       postgres:
@@ -44,7 +53,7 @@ jobs:
       DB_PASSWORD: postgres
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -55,8 +64,10 @@ jobs:
           extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, pdo, pdo_pgsql, pgsql
           coverage: none
 
+      # v4 is required for Node 24: it bumps the transitive actions/cache to v5.
+      # actions/cache was the second half of the Node 20 deprecation annotation.
       - name: Install Composer dependencies
-        uses: ramsey/composer-install@v3
+        uses: ramsey/composer-install@v4
 
       - name: Prepare application
         run: |
@@ -69,9 +80,10 @@ jobs:
   lint:
     name: lint
     runs-on: ubuntu-latest
+    if: github.event.action != 'edited' || github.event.changes.base != null
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup PHP
         uses: shivammathur/setup-php@v2
@@ -79,8 +91,10 @@ jobs:
           php-version: '8.4'
           coverage: none
 
+      # v4 is required for Node 24: it bumps the transitive actions/cache to v5.
+      # actions/cache was the second half of the Node 20 deprecation annotation.
       - name: Install Composer dependencies
-        uses: ramsey/composer-install@v3
+        uses: ramsey/composer-install@v4
 
       - name: Check formatting (Pint)
         run: vendor/bin/pint --test
