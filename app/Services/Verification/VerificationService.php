@@ -12,6 +12,7 @@ use App\Models\IdentityVerification;
 use App\Models\User;
 use App\Models\VerificationAuditLog;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\UniqueConstraintViolationException;
 use RuntimeException;
 
 class VerificationService
@@ -89,11 +90,22 @@ class VerificationService
             throw new BusinessRuleException('Only pending verifications can be approved.', 'VERIFICATION_NOT_PENDING');
         }
 
-        $verification->update([
-            'status' => VerificationStatus::APPROVED,
-            'reviewed_by' => $admin->id,
-            'reviewed_at' => now(),
-        ]);
+        // Re-assert the one-identity-one-account invariant at approval time. The
+        // submit-time check can be bypassed when two accounts submit the same
+        // document number before either is approved (neither is APPROVED yet),
+        // so this is the authoritative gate. The partial unique index on
+        // (document_number_hash WHERE status = approved) is the race backstop.
+        $this->assertDocumentNotAlreadyApproved($verification);
+
+        try {
+            $verification->update([
+                'status' => VerificationStatus::APPROVED,
+                'reviewed_by' => $admin->id,
+                'reviewed_at' => now(),
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            throw new BusinessRuleException('This document number is already associated with another verified account.', 'DOCUMENT_ALREADY_USED');
+        }
 
         $this->logAudit($verification, VerificationAction::APPROVED, $admin, ipAddress: $ipAddress);
 
@@ -152,6 +164,25 @@ class VerificationService
             ->with('user')
             ->latest()
             ->paginate($perPage);
+    }
+
+    /**
+     * Reject approval when another account already holds an APPROVED verification
+     * for the same document number. Mirrors the submit-time check but runs at the
+     * authoritative moment (approval), closing the window where two accounts both
+     * pass the submit-time check before either is approved.
+     */
+    private function assertDocumentNotAlreadyApproved(IdentityVerification $verification): void
+    {
+        $clash = IdentityVerification::query()
+            ->where('document_number_hash', $verification->document_number_hash)
+            ->where('status', VerificationStatus::APPROVED)
+            ->where('user_id', '!=', $verification->user_id)
+            ->exists();
+
+        if ($clash) {
+            throw new BusinessRuleException('This document number is already associated with another verified account.', 'DOCUMENT_ALREADY_USED');
+        }
     }
 
     /**

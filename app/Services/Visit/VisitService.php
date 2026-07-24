@@ -11,6 +11,7 @@ use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\Exceptions\HttpResponseException;
 use Illuminate\Support\Facades\DB;
 
@@ -32,17 +33,27 @@ class VisitService
     {
         $listing = MarketActivity::where('uuid', $data['market_activity_id'])->firstOrFail();
 
-        $this->assertBookable($renter, $listing);
-
         return DB::transaction(function () use ($renter, $listing, $data): Visit {
-            $visit = Visit::create([
-                'market_activity_id' => $listing->id,
-                'renter_id' => $renter->id,
-                'agent_id' => $listing->user_id,
-                'scheduled_at' => $data['scheduled_at'] ?? null,
-                'visit_fee' => $listing->visit_fee,
-                'status' => VisitStatus::PENDING,
-            ]);
+            // Serialize concurrent bookings by the same renter so the duplicate
+            // and pending-cap guards (check-then-insert) cannot be raced by a
+            // double-submit. The renter row lock forces parallel requests to run
+            // one at a time; the partial unique index below is the final backstop.
+            User::whereKey($renter->id)->lockForUpdate()->first();
+
+            $this->assertBookable($renter, $listing);
+
+            try {
+                $visit = Visit::create([
+                    'market_activity_id' => $listing->id,
+                    'renter_id' => $renter->id,
+                    'agent_id' => $listing->user_id,
+                    'scheduled_at' => $data['scheduled_at'] ?? null,
+                    'visit_fee' => $listing->visit_fee,
+                    'status' => VisitStatus::PENDING,
+                ]);
+            } catch (UniqueConstraintViolationException) {
+                throw new BusinessRuleException('You already have an active visit for this listing.', 'DUPLICATE_ACTIVE_VISIT');
+            }
 
             return $visit->load([
                 'marketActivity',
@@ -94,6 +105,14 @@ class VisitService
         return DB::transaction(function () use ($visit, $isRenter, $isAgent, $data): Visit {
             /** @var Visit $visit */
             $visit = Visit::lockForUpdate()->find($visit->id);
+
+            // Re-validate status against the freshly locked row. The guard above
+            // reads the stale passed-in model, so a concurrent dispute() (which
+            // flips only status) could otherwise let a DISPUTED visit be confirmed
+            // through to COMPLETED.
+            if (! in_array($visit->status, [VisitStatus::SCHEDULED, VisitStatus::PENDING], true)) {
+                throw new BusinessRuleException('Visit cannot be confirmed in its current state.', 'VISIT_NOT_CONFIRMABLE');
+            }
 
             $updates = [];
 

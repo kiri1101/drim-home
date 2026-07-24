@@ -8,6 +8,7 @@ use App\Enums\MediaType;
 use App\Models\Media;
 use App\Models\Property;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class MediaService
@@ -51,15 +52,20 @@ class MediaService
     }
 
     /**
-     * Set a media item as primary for its parent.
+     * Set a media item as primary for its parent. The clear-then-set is wrapped
+     * in a transaction so concurrent calls can't interleave into two primaries
+     * (or none); the partial unique index on (mediable_type, mediable_id) WHERE
+     * is_primary enforces the one-primary-per-parent invariant at the DB level.
      */
     public function setPrimary(Media $media): void
     {
-        Media::where('mediable_type', $media->mediable_type)
-            ->where('mediable_id', $media->mediable_id)
-            ->update(['is_primary' => false]);
+        DB::transaction(function () use ($media): void {
+            Media::where('mediable_type', $media->mediable_type)
+                ->where('mediable_id', $media->mediable_id)
+                ->update(['is_primary' => false]);
 
-        $media->update(['is_primary' => true]);
+            $media->update(['is_primary' => true]);
+        });
     }
 
     private function resolveMediaType(UploadedFile $file): MediaType

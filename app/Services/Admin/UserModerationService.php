@@ -10,6 +10,7 @@ use App\Enums\UserRole;
 use App\Exceptions\Admin\AdminGuardException;
 use App\Models\Role;
 use App\Models\User;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Admin moderation actions on user accounts — suspension and role management.
@@ -73,27 +74,36 @@ class UserModerationService
      */
     public function stripRole(User $target, Role $role, User $admin): User
     {
-        if ($role->name === UserRole::Admin->value && $target->hasRole(UserRole::Admin->value)) {
-            // Last-admin check first: a sole admin removing their own admin role
-            // would zero out administrators — that takes precedence over the
-            // self-demotion message, which then only fires when others remain.
-            $adminCount = User::query()
-                ->whereHas('roles', fn ($query) => $query->where('name', UserRole::Admin->value))
-                ->count();
+        return DB::transaction(function () use ($target, $role, $admin): User {
+            if ($role->name === UserRole::Admin->value && $target->hasRole(UserRole::Admin->value)) {
+                // Lock the current admin set for the duration of the transaction so
+                // two admins concurrently stripping the last two administrators can't
+                // both observe count > 1 and zero out every admin. (Postgres forbids
+                // FOR UPDATE with aggregates, so we lock the rows then count them.)
+                //
+                // Last-admin check first: a sole admin removing their own admin role
+                // would zero out administrators — that takes precedence over the
+                // self-demotion message, which then only fires when others remain.
+                $adminCount = User::query()
+                    ->whereHas('roles', fn ($query) => $query->where('name', UserRole::Admin->value))
+                    ->lockForUpdate()
+                    ->get()
+                    ->count();
 
-            if ($adminCount <= 1) {
-                throw new AdminGuardException('Cannot remove the last administrator.', 'CANNOT_STRIP_LAST_ADMIN');
+                if ($adminCount <= 1) {
+                    throw new AdminGuardException('Cannot remove the last administrator.', 'CANNOT_STRIP_LAST_ADMIN');
+                }
+
+                if ($target->id === $admin->id) {
+                    throw new AdminGuardException('You cannot remove your own admin role.', 'CANNOT_SELF_DEMOTE');
+                }
             }
 
-            if ($target->id === $admin->id) {
-                throw new AdminGuardException('You cannot remove your own admin role.', 'CANNOT_SELF_DEMOTE');
-            }
-        }
+            $target->roles()->detach($role->id);
 
-        $target->roles()->detach($role->id);
+            $this->audit->record($admin, AdminActionType::RoleStripped->value, $target, ['role' => $role->name]);
 
-        $this->audit->record($admin, AdminActionType::RoleStripped->value, $target, ['role' => $role->name]);
-
-        return $target->fresh();
+            return $target->fresh();
+        });
     }
 }

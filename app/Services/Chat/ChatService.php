@@ -18,6 +18,7 @@ use App\Models\Visit;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Pagination\CursorPaginator;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -32,59 +33,74 @@ class ChatService
      */
     public function createConversation(User $user, array $data): Conversation
     {
-        return DB::transaction(function () use ($user, $data) {
-            $visitId = null;
-            $marketActivityId = null;
-            $otherUserId = null;
+        try {
+            return DB::transaction(function () use ($user, $data) {
+                $visitId = null;
+                $marketActivityId = null;
+                $otherUserId = null;
 
-            if (! empty($data['visit_id'])) {
-                $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
+                if (! empty($data['visit_id'])) {
+                    $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
 
-                // Prevent duplicate conversation for same visit
-                $existing = Conversation::where('visit_id', $visit->id)->first();
-                if ($existing) {
-                    return $existing->load(['participants.user', 'latestMessage']);
+                    // Prevent duplicate conversation for same visit
+                    $existing = Conversation::where('visit_id', $visit->id)->first();
+                    if ($existing) {
+                        return $existing->load(['participants.user', 'latestMessage']);
+                    }
+
+                    if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
+                        throw new AuthorizationException('You are not a party to this visit.');
+                    }
+
+                    $visitId = $visit->id;
+                    $otherUserId = $user->id === $visit->renter_id ? $visit->agent_id : $visit->renter_id;
+                } elseif (! empty($data['market_activity_id'])) {
+                    $listing = MarketActivity::where('uuid', $data['market_activity_id'])->firstOrFail();
+
+                    if ($user->id === $listing->user_id) {
+                        throw new BusinessRuleException('Cannot start a conversation on your own listing.', 'CANNOT_MESSAGE_OWN_LISTING');
+                    }
+
+                    // Prevent duplicate conversation for same user + listing
+                    $existing = Conversation::where('market_activity_id', $listing->id)
+                        ->whereHas('participants', fn ($q) => $q->where('user_id', $user->id))
+                        ->first();
+                    if ($existing) {
+                        return $existing->load(['participants.user', 'latestMessage']);
+                    }
+
+                    $marketActivityId = $listing->id;
+                    $otherUserId = $listing->user_id;
+                } else {
+                    throw new BusinessRuleException('Either visit_id or market_activity_id is required.', 'MISSING_CONVERSATION_TARGET');
                 }
 
-                if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
-                    throw new AuthorizationException('You are not a party to this visit.');
-                }
+                $conversation = Conversation::create([
+                    'visit_id' => $visitId,
+                    'market_activity_id' => $marketActivityId,
+                ]);
 
-                $visitId = $visit->id;
-                $otherUserId = $user->id === $visit->renter_id ? $visit->agent_id : $visit->renter_id;
-            } elseif (! empty($data['market_activity_id'])) {
-                $listing = MarketActivity::where('uuid', $data['market_activity_id'])->firstOrFail();
+                $conversation->participants()->createMany([
+                    ['user_id' => $user->id],
+                    ['user_id' => $otherUserId],
+                ]);
 
-                if ($user->id === $listing->user_id) {
-                    throw new BusinessRuleException('Cannot start a conversation on your own listing.', 'CANNOT_MESSAGE_OWN_LISTING');
-                }
-
-                // Prevent duplicate conversation for same user + listing
-                $existing = Conversation::where('market_activity_id', $listing->id)
-                    ->whereHas('participants', fn ($q) => $q->where('user_id', $user->id))
-                    ->first();
-                if ($existing) {
-                    return $existing->load(['participants.user', 'latestMessage']);
-                }
-
-                $marketActivityId = $listing->id;
-                $otherUserId = $listing->user_id;
-            } else {
-                throw new BusinessRuleException('Either visit_id or market_activity_id is required.', 'MISSING_CONVERSATION_TARGET');
+                return $conversation->load(['participants.user', 'latestMessage']);
+            }, attempts: 3);
+        } catch (UniqueConstraintViolationException $e) {
+            // Lost a race creating the conversation for this visit — the
+            // conversations.visit_id unique index rejected the duplicate, so
+            // return the conversation the winning request created.
+            if (empty($data['visit_id'])) {
+                throw $e;
             }
 
-            $conversation = Conversation::create([
-                'visit_id' => $visitId,
-                'market_activity_id' => $marketActivityId,
-            ]);
+            $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
 
-            $conversation->participants()->createMany([
-                ['user_id' => $user->id],
-                ['user_id' => $otherUserId],
-            ]);
-
-            return $conversation->load(['participants.user', 'latestMessage']);
-        }, attempts: 3);
+            return Conversation::where('visit_id', $visit->id)
+                ->firstOrFail()
+                ->load(['participants.user', 'latestMessage']);
+        }
     }
 
     /**

@@ -10,7 +10,9 @@ use App\Models\Plan;
 use App\Models\PromotionalCampaign;
 use App\Models\User;
 use App\Models\UserGrant;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 /**
@@ -118,27 +120,37 @@ class GrantService
 
         $now = Carbon::now();
 
-        $inviterGrant = UserGrant::create([
-            'user_id' => $inviter->id,
-            'plan_id' => $campaign->plan_id,
-            'campaign_id' => $campaign->id,
-            'source' => GrantSource::REFERRAL,
-            'granted_at' => $now,
-            'expires_at' => $now->clone()->addDays($daysInviter),
-            'referred_user_id' => $invitee->id,
-        ]);
+        // The existence checks above are the fast path; the referral partial
+        // unique indexes are the race backstop. If a concurrent delivery of the
+        // same pair beat us here, one of the inserts violates its index — roll
+        // back both halves and report the pair as already issued.
+        try {
+            return DB::transaction(function () use ($inviter, $invitee, $campaign, $now, $daysInviter, $daysInvitee): array {
+                $inviterGrant = UserGrant::create([
+                    'user_id' => $inviter->id,
+                    'plan_id' => $campaign->plan_id,
+                    'campaign_id' => $campaign->id,
+                    'source' => GrantSource::REFERRAL,
+                    'granted_at' => $now,
+                    'expires_at' => $now->clone()->addDays($daysInviter),
+                    'referred_user_id' => $invitee->id,
+                ]);
 
-        $inviteeGrant = UserGrant::create([
-            'user_id' => $invitee->id,
-            'plan_id' => $campaign->plan_id,
-            'campaign_id' => $campaign->id,
-            'source' => GrantSource::REFERRAL,
-            'granted_at' => $now,
-            'expires_at' => $now->clone()->addDays($daysInvitee),
-            'inviter_id' => $inviter->id,
-        ]);
+                $inviteeGrant = UserGrant::create([
+                    'user_id' => $invitee->id,
+                    'plan_id' => $campaign->plan_id,
+                    'campaign_id' => $campaign->id,
+                    'source' => GrantSource::REFERRAL,
+                    'granted_at' => $now,
+                    'expires_at' => $now->clone()->addDays($daysInvitee),
+                    'inviter_id' => $inviter->id,
+                ]);
 
-        return [$inviterGrant, $inviteeGrant];
+                return [$inviterGrant, $inviteeGrant];
+            });
+        } catch (UniqueConstraintViolationException) {
+            return [null, null];
+        }
     }
 
     /**
@@ -184,14 +196,24 @@ class GrantService
         $expiresAt = $this->resolveExpiry($campaign, $now);
         $source = $this->resolveSource($campaign);
 
-        return UserGrant::create([
-            'user_id' => $user->id,
-            'plan_id' => $campaign->plan_id,
-            'campaign_id' => $campaign->id,
-            'source' => $source,
-            'granted_at' => $now,
-            'expires_at' => $expiresAt,
-        ]);
+        // The existence check above is the fast path; the (user_id, campaign_id)
+        // partial unique index is the race backstop. A concurrent delivery of the
+        // same trigger loses the insert and returns the winning row.
+        try {
+            return UserGrant::create([
+                'user_id' => $user->id,
+                'plan_id' => $campaign->plan_id,
+                'campaign_id' => $campaign->id,
+                'source' => $source,
+                'granted_at' => $now,
+                'expires_at' => $expiresAt,
+            ]);
+        } catch (UniqueConstraintViolationException) {
+            return UserGrant::query()
+                ->where('user_id', $user->id)
+                ->where('campaign_id', $campaign->id)
+                ->firstOrFail();
+        }
     }
 
     private function resolveExpiry(PromotionalCampaign $campaign, Carbon $now): Carbon
