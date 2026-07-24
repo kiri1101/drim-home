@@ -4,6 +4,37 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-24] Security — profile moderation status is no longer mass-assignable (audit #22)
+
+### TL;DR
+
+`profiles.status` and `profiles.country_id` are removed from the model's mass-assignable set. No migrations, no env vars, no API contract change.
+
+### What was at risk
+
+**Nothing was exploitable in the shipped API.** `UpdateProfileRequest` never accepted either key, so `validated()` never carried them into `fill()`. This closes a *latent* privilege-escalation surface: with the columns mass-assignable, any future code path that filled a Profile from less-filtered input would have let a user set their own `status` back to `ACTIVE` and self-lift a suspension, or change `country_id` to move between listing geo-fence scopes.
+
+Rated low precisely because it required a future mistake to become real. It's worth fixing now because the mistake it invites is silent.
+
+### Client impact
+
+None. No endpoint accepted these fields before, and none does now.
+
+### Operational note
+
+The two columns are now written only through explicit privileged paths:
+
+- `UserModerationService::suspend()` / `reactivate()` — the admin moderation endpoints
+- `AuthService::register()` and `SocialAuthService` — account creation
+
+If a future admin tool or data importer needs to set either column, it must use `forceFill`/`forceCreate` deliberately rather than relying on mass assignment. That is the point of the change.
+
+### Deploy steps
+
+Code only. No migrations, no env vars.
+
+---
+
 ## [2026-07-24] Security — typing indicator now requires participation (audit #20 / #21)
 
 ### TL;DR

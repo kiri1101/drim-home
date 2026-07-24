@@ -4,6 +4,44 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-24] Wave 2 · #22 [SEC-11] — `Profile.status` + `country_id` were mass-assignable
+
+**Commit:** `c9e1bac`. **Scope:** `Profile` model attribute, 3 service writers, 1 new test file, 6 fixture updates.
+
+### Why this existed as a problem
+
+`profiles.status` drives suspension (`EnsureActiveAccount` / `User::isSuspended`) and `country_id` drives the listing geo-fence. Both sat in the `#[Fillable]` attribute, shielded only by `UpdateProfileRequest` omitting them from its rules. Not exploitable through the profile endpoint as written — but there was **no model-level guard**, so any future path filling a Profile with less-filtered data (`update($request->all())`, a bulk importer, an admin form reusing the model) would let a user self-lift a suspension or move themselves between country scopes.
+
+### The part the finding understated
+
+Two docblocks already asserted the guard existed:
+
+| Location | Claim |
+|---|---|
+| `ProfileService::update` | "status, country, and referral_code are intentionally excluded from the Fillable set" |
+| `UpdateProfileRequest` | "status, country_id and referral_code are deliberately absent" |
+
+The attribute listed **both**. Only `referral_code` was genuinely excluded. So the intent had been written down and never implemented, and the comments actively misled anyone auditing the model — the failure mode where documentation makes a gap *harder* to spot than silence would. Both statements are now true.
+
+### What shipped
+
+Removed `status` and `country_id` from `#[Fillable]`, and made the four legitimate writers force-write explicitly:
+
+- `UserModerationService::suspend` / `reactivate` → `forceFill([...])->save()`
+- `AuthService::register` and `SocialAuthService` → `forceCreate([...])`
+
+Every value at those sites is server-derived and never request-shaped, so an explicit unguarded write is the honest expression of intent. Model factories needed no change — Laravel runs them inside `Model::unguarded()`.
+
+### Tests
+
+TDD, red verified first: *"Failed asserting that `ProfileStatus` SUSPENDED is null"* proved `status` was mass-assignable. New `tests/Feature/Security/MassAssignmentTest.php`, 6 tests — three asserting the guard at model level (independent of any form request), one end-to-end via `PATCH /profile`, two regression-guarding the moderation and registration writers.
+
+Six existing fixtures across three admin test files used `profile->update(['status' => …])` as *setup*; they now use the same `forceFill` path. Their assertions are untouched — only the privileged-write mechanism changed.
+
+**601 passed (1623 assertions)**, Pint clean repo-wide.
+
+---
+
 ## [2026-07-24] Wave 2 · #20 [SEC-10] + #21 [QUAL-15] — typing broadcast had no participation check
 
 **Commit:** `bb849e6`. **Scope:** `ConversationController::typing` → new `ChatService::broadcastTyping`. Closes two issues — the same defect filed from both the security and quality passes.
