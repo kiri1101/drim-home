@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Chat;
 
-use App\Events\Chat\TypingStarted;
-use App\Events\Chat\TypingStopped;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Chat\CreateConversationRequest;
 use App\Http\Requests\Chat\ListConversationsRequest;
@@ -74,14 +72,11 @@ class ConversationController extends Controller
      */
     public function typing(Conversation $conversation): JsonResponse
     {
-        $user = request()->user();
-        $started = request()->boolean('started', true);
-
-        if ($started) {
-            event(new TypingStarted($conversation, $user));
-        } else {
-            event(new TypingStopped($conversation, $user));
-        }
+        $this->chatService->broadcastTyping(
+            $conversation,
+            request()->user(),
+            request()->boolean('started', true),
+        );
 
         return response()->json(['status' => 'ok']);
     }
