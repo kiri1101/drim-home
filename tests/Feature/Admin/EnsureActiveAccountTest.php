@@ -23,7 +23,7 @@ it('lets an active account through authenticated routes', function () {
 
 it('blocks a suspended account from every authenticated route', function () {
     $user = User::factory()->create();
-    $user->profile->update(['status' => ProfileStatus::SUSPENDED]);
+    $user->profile->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
 
     $this->actingAs($user)
         ->getJson('/api/v1/auth/me')
@@ -33,7 +33,7 @@ it('blocks a suspended account from every authenticated route', function () {
 
 it('blocks a suspended account even on the notifications endpoint', function () {
     $user = User::factory()->create();
-    $user->profile->update(['status' => ProfileStatus::SUSPENDED]);
+    $user->profile->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
 
     $this->actingAs($user)
         ->getJson('/api/v1/notifications')
@@ -45,6 +45,6 @@ it('exposes isSuspended on the user model', function () {
     $user = User::factory()->create();
     expect($user->isSuspended())->toBeFalse();
 
-    $user->profile->update(['status' => ProfileStatus::SUSPENDED]);
+    $user->profile->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
     expect($user->fresh()->isSuspended())->toBeTrue();
 });

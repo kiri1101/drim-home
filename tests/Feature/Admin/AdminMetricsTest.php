@@ -57,7 +57,7 @@ it('aggregates the dashboard metrics accurately', function () {
 
     // One suspended account.
     $suspended = User::factory()->create();
-    $suspended->profile->update(['status' => ProfileStatus::SUSPENDED]);
+    $suspended->profile->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
 
     // Moderation queues.
     IdentityVerification::factory()->pending()->create();

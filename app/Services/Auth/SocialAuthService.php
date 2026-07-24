@@ -151,7 +151,9 @@ class SocialAuthService
 
         $user->assignRole(UserRole::Renter->value);
 
-        $user->profile()->create([
+        // forceCreate: country_id and status are not mass-assignable (SEC-11).
+        // Every value here is server-derived, never request-shaped.
+        $user->profile()->forceCreate([
             'country_id' => $country->id,
             'active_name' => ProfileActiveName::PERSONAL,
             'status' => ProfileStatus::ACTIVE,

@@ -59,7 +59,9 @@ class AuthService
             $roleName = $data['role'] ?? UserRole::Renter->value;
             $user->assignRole($roleName);
 
-            $user->profile()->create([
+            // forceCreate: country_id and status are not mass-assignable (SEC-11).
+            // Every value here is server-derived, never request-shaped.
+            $user->profile()->forceCreate([
                 'country_id' => $inference->country->id,
                 'active_name' => ProfileActiveName::PERSONAL,
                 'status' => ProfileStatus::ACTIVE,

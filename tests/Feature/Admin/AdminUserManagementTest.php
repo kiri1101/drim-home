@@ -64,7 +64,7 @@ it('filters users by role', function () {
 it('filters users by suspended status', function () {
     $admin = User::factory()->withRole('admin')->create();
     $suspended = User::factory()->create();
-    $suspended->profile->update(['status' => ProfileStatus::SUSPENDED]);
+    $suspended->profile->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
 
     $this->actingAs($admin)
         ->getJson('/api/v1/admin/users?status=suspended')
@@ -117,7 +117,7 @@ it('refuses to let an admin suspend themselves', function () {
 it('reactivates a suspended user', function () {
     $admin = User::factory()->withRole('admin')->create();
     $target = User::factory()->create();
-    $target->profile->update(['status' => ProfileStatus::SUSPENDED]);
+    $target->profile->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
 
     $this->actingAs($admin)
         ->postJson("/api/v1/admin/users/{$target->uuid}/reactivate")

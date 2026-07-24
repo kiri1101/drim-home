@@ -31,7 +31,9 @@ class UserModerationService
             throw new AdminGuardException('You cannot suspend your own account.', 'CANNOT_SUSPEND_SELF');
         }
 
-        $target->profile?->update(['status' => ProfileStatus::SUSPENDED]);
+        // forceFill: status is not mass-assignable (SEC-11). This service is the
+        // authorized writer, so the privileged write is explicit here.
+        $target->profile?->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
         $target->tokens()->delete();
 
         $this->audit->record(
@@ -49,7 +51,7 @@ class UserModerationService
      */
     public function reactivate(User $target, User $admin): User
     {
-        $target->profile?->update(['status' => ProfileStatus::ACTIVE]);
+        $target->profile?->forceFill(['status' => ProfileStatus::ACTIVE])->save();
 
         $this->audit->record($admin, AdminActionType::UserReactivated->value, $target);
 
