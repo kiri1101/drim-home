@@ -4,6 +4,48 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-24] Wave 2 · #19 [QUAL-1] — IDOR in `createConversation`
+
+**Commit:** `818d571`. **Scope:** `ChatService::createConversation` + `ConversationTest`. Closes the only `sev:high` **security** finding open from the 2026-07 audit.
+
+### Why this existed as a problem
+
+`createConversation`'s `visit_id` branch ran its duplicate-conversation short-circuit **before** the "are you a party to this visit?" guard:
+
+```php
+$existing = Conversation::where('visit_id', $visit->id)->first();
+if ($existing) {
+    return $existing->load(['participants.user', 'latestMessage']); // ← returned first
+}
+if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) { … }  // ← checked second
+```
+
+So when a conversation already existed for a visit, any authenticated user holding that visit UUID received the conversation **with both parties' user objects and the newest message body** eager-loaded. `POST /conversations` has no policy, so the service was the only gate.
+
+The leak was bounded — follow-on message reads are still blocked by `ensureParticipant`, so what escaped was the conversation envelope, not the thread. But it was a real IDOR, and the `market_activity_id` branch was never affected because its existence check is already scoped by participation. That asymmetry is what made the bug visible to the audit.
+
+### What shipped
+
+The party check moved above the short-circuit. Only the renter or agent now reach the lookup. One-line reorder; no signature, contract or response-shape change.
+
+### Load-bearing decision — half the audit recommendation was deliberately skipped
+
+The audit recommended *two* changes: reorder **and** scope the visit lookup with `whereHas('participants', user_id = $user->id)` to mirror the listing branch. Only the reorder shipped.
+
+Once the party check runs first, the only callers reaching the lookup are the renter and agent — exactly the people entitled to the conversation — so the scoping buys no security. It would, however, introduce a failure mode: `ConversationParticipant` uses `SoftDeletes`, so a party whose participant row had been trashed would get `$existing = null`, fall through to `create`, trip the Wave-1 `conversations_visit_unique` index, and receive their result via the `UniqueConstraintViolationException` catch block. Routing a normal read path through an exception is worse than the redundancy is worth.
+
+### Tests
+
+TDD, red verified first — before the fix the outsider received **201 with the full envelope**, not a 403. Three tests in `tests/Feature/Chat/ConversationTest.php`:
+
+- a non-party is refused an existing visit conversation (the IDOR itself)
+- a non-party is refused before any conversation exists (previously-correct path, pinned)
+- the other party still receives the existing conversation and no second row is created (guards the reorder)
+
+**590 passed (1600 assertions)**, Pint clean repo-wide.
+
+---
+
 ## [2026-07-24] Merge train unblocked + CI trigger hardening
 
 **Commits:** merges `b982189` (#62), `0f5b72f` (#63), `c1ced5b` (#64); this entry on `chore/ci-hardening`. **Scope:** CI workflow triggers + action versions; no application logic changed.

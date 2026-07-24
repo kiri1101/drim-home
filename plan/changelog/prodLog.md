@@ -4,6 +4,32 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-24] Security — IDOR fix in conversation creation (audit #19 / QUAL-1)
+
+### TL;DR
+
+`POST /conversations` no longer discloses an existing visit conversation to users who aren't a party to that visit. No migrations, no env vars, no response-shape change.
+
+### What was exposed
+
+When a conversation already existed for a visit, any **authenticated** user who supplied that visit's UUID received the conversation object with both participants' user data and the latest message body. Preconditions and bounds:
+
+- Required a valid session **and** knowledge of a non-enumerable visit UUID — not a public or unauthenticated hole.
+- Disclosed the conversation **envelope** only: participant identities plus the newest message. Reading the thread was still blocked by the participant check on the messages endpoint.
+- Only the `visit_id` path was affected. The `market_activity_id` path was always scoped correctly.
+
+Since the embedded users are serialised with `PublicUserResource` (the 2026-05-25 PII change), the exposed user objects carry no email or phone.
+
+### Client impact
+
+A non-party calling `POST /conversations` with someone else's `visit_id` now receives **403** instead of 201. Legitimate parties are unaffected: both renter and agent still get the existing conversation returned when one exists, and no duplicate row is created.
+
+### Deploy steps
+
+Code only. No migrations, no env vars.
+
+---
+
 ## [2026-07-07] Wave 1 — concurrency / data-integrity backstops
 
 *(merged to `main` 2026-07-24 as `c1ced5b`; PR #64)*
