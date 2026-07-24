@@ -69,6 +69,60 @@ it('cannot create conversation on own listing', function () {
         ->assertJsonPath('code', 'CANNOT_MESSAGE_OWN_LISTING');
 });
 
+// ── IDOR regression: audit finding QUAL-1 (#19) ──────────────────
+//
+// The duplicate-conversation short-circuit in the visit_id branch used to run
+// before the "are you a party to this visit?" guard, so any authenticated user
+// holding a visit UUID whose conversation already existed received the whole
+// envelope — both participants' user objects plus the latest message.
+
+it('does not leak an existing visit conversation to a non-party', function () {
+    $renter = User::factory()->create();
+    $agent = User::factory()->create();
+    $outsider = User::factory()->create();
+    $visit = Visit::factory()->create(['renter_id' => $renter->id, 'agent_id' => $agent->id]);
+
+    // The conversation must already exist — that is the vulnerable branch.
+    $this->actingAs($renter)->postJson('/api/v1/conversations', ['visit_id' => $visit->uuid])
+        ->assertCreated();
+
+    $response = $this->actingAs($outsider)->postJson('/api/v1/conversations', [
+        'visit_id' => $visit->uuid,
+    ]);
+
+    $response->assertForbidden();
+    expect($response->json('data'))->toBeNull();
+});
+
+it('rejects a non-party before any visit conversation exists', function () {
+    $renter = User::factory()->create();
+    $agent = User::factory()->create();
+    $outsider = User::factory()->create();
+    $visit = Visit::factory()->create(['renter_id' => $renter->id, 'agent_id' => $agent->id]);
+
+    $this->actingAs($outsider)->postJson('/api/v1/conversations', ['visit_id' => $visit->uuid])
+        ->assertForbidden();
+
+    $this->assertDatabaseCount('conversations', 0);
+});
+
+it('still returns the existing visit conversation to the other party', function () {
+    $renter = User::factory()->create();
+    $agent = User::factory()->create();
+    $visit = Visit::factory()->create(['renter_id' => $renter->id, 'agent_id' => $agent->id]);
+
+    $this->actingAs($renter)->postJson('/api/v1/conversations', ['visit_id' => $visit->uuid])
+        ->assertCreated();
+
+    // The agent is a party and a participant: they get the same conversation back,
+    // and no second row is created.
+    $this->actingAs($agent)->postJson('/api/v1/conversations', ['visit_id' => $visit->uuid])
+        ->assertSuccessful()
+        ->assertJsonPath('data.participants', fn ($p) => count($p) === 2);
+
+    $this->assertDatabaseCount('conversations', 1);
+});
+
 // ── Listing ─────────────────────────────────────────────────────
 
 it('lists only conversations the user participates in', function () {

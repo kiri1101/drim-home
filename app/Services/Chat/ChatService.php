@@ -42,14 +42,18 @@ class ChatService
                 if (! empty($data['visit_id'])) {
                     $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
 
+                    // Authorize before the duplicate short-circuit below. That branch
+                    // returns the conversation with participants.user + latestMessage
+                    // eager-loaded, so running it first handed the whole envelope to
+                    // anyone holding the visit UUID (audit QUAL-1).
+                    if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
+                        throw new AuthorizationException('You are not a party to this visit.');
+                    }
+
                     // Prevent duplicate conversation for same visit
                     $existing = Conversation::where('visit_id', $visit->id)->first();
                     if ($existing) {
                         return $existing->load(['participants.user', 'latestMessage']);
-                    }
-
-                    if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
-                        throw new AuthorizationException('You are not a party to this visit.');
                     }
 
                     $visitId = $visit->id;
