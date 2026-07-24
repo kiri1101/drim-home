@@ -17,8 +17,12 @@ on:
 env:
   APP_ENV: testing
 
+# `edited` runs must not share a concurrency group with real verification runs.
+# Concurrency is evaluated at the run level, BEFORE the job-level `if` below — so a
+# title edit made while CI is in flight would cancel the real run and leave the PR
+# showing `skipped` checks that verified nothing.
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.ref }}-${{ github.event.action == 'edited' && 'meta' || 'verify' }}
   cancel-in-progress: true
 
 jobs:
