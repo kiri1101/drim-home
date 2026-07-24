@@ -4,6 +4,30 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-24] Security — typing indicator now requires participation (audit #20 / #21)
+
+### TL;DR
+
+`POST /conversations/{conversation}/typing` now returns **403** for callers who aren't participants in that conversation. No migrations, no env vars, no route or response-shape change.
+
+### What was exposed
+
+A non-participant could fire a typing indicator into a conversation they had no part in. Bounds:
+
+- **No data disclosure.** The endpoint returns `{"status":"ok"}` and nothing else; broadcast *delivery* was already gated by `routes/channels.php`, so only genuine participants ever received the event.
+- What it did allow: spoofing a "someone is typing" indicator at real participants, and using the response to confirm a conversation UUID exists (an existence oracle).
+- Required authentication and a valid conversation UUID.
+
+### Client impact
+
+Legitimate clients are unaffected — participants still get `{"status":"ok"}` for both the `started=true` (default) and `started=false` calls. Only non-participants see the new 403. Note this also now applies to a user who has **left** a conversation: their soft-deleted participant row means `ensureParticipant` refuses them, consistent with every other conversation endpoint.
+
+### Deploy steps
+
+Code only. No migrations, no env vars.
+
+---
+
 ## [2026-07-24] Security — IDOR fix in conversation creation (audit #19 / QUAL-1)
 
 ### TL;DR

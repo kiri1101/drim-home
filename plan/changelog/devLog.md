@@ -4,6 +4,36 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-24] Wave 2 · #20 [SEC-10] + #21 [QUAL-15] — typing broadcast had no participation check
+
+**Commit:** `bb849e6`. **Scope:** `ConversationController::typing` → new `ChatService::broadcastTyping`. Closes two issues — the same defect filed from both the security and quality passes.
+
+### Why this existed as a problem
+
+`typing()` fired `TypingStarted`/`TypingStopped` directly, with no participation check, while `show`/`markRead`/`listMessages` all route through `ChatService::ensureParticipant`. A non-participant could therefore spoof a typing indicator at real participants and confirm that a given conversation UUID existed.
+
+Rated **low** by the audit for good reason: no data is disclosed, and `routes/channels.php` still gates who actually *receives* the broadcast. The leak is an existence oracle plus a nuisance write.
+
+### Load-bearing decision — the audit's literal fix wasn't reachable
+
+Both issues recommend "call `ChatService::ensureParticipant()` at the top of `typing()`". That method is **private**, and the 2026-05 audit deliberately tightened exactly this kind of encapsulation (the D3 item). Widening it to public to satisfy one caller would undo that work.
+
+The real defect underneath is architectural: `typing()` reached *around* the service to fire events itself, while every sibling action delegates. So the broadcast moved into `ChatService::broadcastTyping(Conversation, User, bool)`, which calls `ensureParticipant` first. That closes the authorization hole and the inconsistency in one move — no visibility change, no route change, no response-shape change. The controller's now-unused `TypingStarted`/`TypingStopped` imports went with it.
+
+### Tests
+
+TDD, red verified first — all three non-participant cases returned **200** before the fix. Five tests in `tests/Feature/Chat/ChatBroadcastTest.php` (which previously had no typing coverage at all):
+
+- participant dispatches `TypingStarted`
+- participant dispatches `TypingStopped` when `started=false`
+- non-participant is refused and **neither** event is dispatched
+- non-participant cannot spoof `typing-stopped` either (the `started=false` arm needs its own guard proof)
+- a participant who left — soft-deleted row — is refused, pinning `ensureParticipant`'s `whereNull('deleted_at')`
+
+**595 passed (1611 assertions)**, Pint clean repo-wide.
+
+---
+
 ## [2026-07-24] Wave 2 · #19 [QUAL-1] — IDOR in `createConversation`
 
 **Commit:** `818d571`. **Scope:** `ChatService::createConversation` + `ConversationTest`. Closes the only `sev:high` **security** finding open from the 2026-07 audit.
