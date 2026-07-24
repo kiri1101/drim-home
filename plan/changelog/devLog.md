@@ -4,6 +4,59 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-24] Wave 2 · #23 [SEC-9] + #24 [SEC-12] — login timing leak + brute-force budget
+
+**Commit:** `c381e57`. **Scope:** `AuthService::login`, two new named limiters, auth route split, 1 new test file. Closes two findings on the same code path.
+
+### #23 — why the timing leak existed
+
+```php
+$user = User::where('email', $email)->first();
+if (! $user || ! Hash::check($password, $user->password ?? '')) { … }
+```
+
+`||` short-circuits. When the email didn't exist, `! $user` was already true and the deliberately-slow bcrypt compare **never ran** — so unregistered addresses answered measurably faster than real ones. Same JSON body, same status; only the clock differed. That's enough to enumerate which emails hold accounts.
+
+Two subtleties the naive fix misses:
+
+1. **`?? ''` is not a fix.** `password_verify()` rejects an empty or malformed hash immediately without doing any work, so comparing against `''` is just as fast as skipping. The fallback has to be a *real* digest.
+2. **Social-only accounts leaked the same way.** `User.password` is `string|null`, and those rows hit the same `?? ''` path. The fallback covers them.
+
+The fix reads the comparison target into a variable *before* the boolean test, so `Hash::check` always runs against a real cost-12 digest.
+
+### Why the placeholder digest is a constant, not `Hash::make()`
+
+The work factor is baked into a bcrypt string, and `password_verify` reads cost from the hash rather than from config. A constant therefore costs the same everywhere, while `BCRYPT_ROUNDS` differs by environment (**12** in `.env.example`, **4** in `phpunit.xml` for speed). Generating it at runtime would make the placeholder path cheaper than the real path in any environment whose rounds are lower than the stored users' — re-opening a smaller version of the same leak. The constant's docblock says to regenerate it if 12 ever moves.
+
+### #24 — the three-layer budget
+
+The auth group shared one `throttle:10,1` keyed by IP. ~600/hr permitted slow credential stuffing, and distributed sources bypassed it entirely.
+
+| Layer | Limit | Catches |
+|---|---|---|
+| `login` — per (email + IP) | 5/min | ordinary brute force; no human makes 5 attempts a minute on one account from one device |
+| `login` — per IP | 20/min | spraying *many* accounts from one source, which the first layer misses (each email gets its own bucket) |
+| per-account counter (in `AuthService`) | 10 failures / 15 min | distributed attack on **one** account — the only layer that sees it, since every such request lands in a different per-IP bucket |
+| `register` | 5/min per IP | bulk signup, on its own budget so tightening login doesn't constrain it |
+
+Numbers confirmed with the user.
+
+### Load-bearing decision — the per-account layer is a real tradeoff
+
+Counting failures per email is the *only* way to see a distributed attack on a single account. It also means an attacker can burn a targeted account's budget with wrong passwords and slow that user for up to 15 minutes.
+
+Chosen deliberately, with the user, and softened three ways: **only failures count** (a success calls `RateLimiter::clear`, so a legitimate user never spends their own budget); it's a **backoff not a lockout** (429 carrying the seconds remaining, via `auth.throttle`); and **10 failures is far above** realistic human error. The alternative — omitting the layer — leaves exactly the gap the finding names.
+
+### Tests
+
+TDD, red verified first. 9 tests in `tests/Feature/Security/LoginHardeningTest.php`.
+
+Worth noting how the hash tests are written: an initial version asserted only that `Hash::check` *was called*, and it **passed before the fix** — because for an existing user `Hash::check` always ran, just with `''`. Strengthened to assert the compare receives a real bcrypt digest (`str_starts_with($hash, '$2y$')`), which made it genuinely red. Asserting the call alone would have been a test that proved nothing.
+
+**610 passed (1661 assertions)**, Pint clean repo-wide.
+
+---
+
 ## [2026-07-24] Wave 2 · #22 [SEC-11] — `Profile.status` + `country_id` were mass-assignable
 
 **Commit:** `c9e1bac`. **Scope:** `Profile` model attribute, 3 service writers, 1 new test file, 6 fixture updates.

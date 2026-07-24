@@ -14,6 +14,8 @@ use App\Services\Country\CountryInferenceService;
 use App\Services\Subscription\GrantService;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 
@@ -22,10 +24,45 @@ use Laravel\Sanctum\PersonalAccessToken;
  */
 class AuthService
 {
+    /**
+     * A valid bcrypt digest of a random string nobody holds, used as the
+     * comparison target when no real password is available (unknown email, or a
+     * social-only account). It exists purely so the compare costs the same as a
+     * real one — see the constant-work note in login() (audit SEC-9).
+     *
+     * The work factor is baked into the digest, so password_verify() ignores
+     * config and always spends cost-12 effort here. Regenerate this if
+     * BCRYPT_ROUNDS moves away from 12, or the two paths diverge in cost again.
+     */
+    private const UNUSABLE_PASSWORD_HASH = '$2y$12$tFPZHk1LXcledUWCuqDYrOxN1S//vKWDMoAzJudLm4mjlKoUsFtj6';
+
+    /**
+     * Per-account failed-login budget (audit SEC-12). Keyed on the email alone,
+     * so it still bites when an attacker spreads attempts across many IPs — the
+     * case the per-IP limiter cannot see. Only failures count and a success
+     * clears the counter, so a legitimate user never spends their own budget.
+     *
+     * The tradeoff is deliberate: an attacker can slow a targeted account for up
+     * to the decay window. It is a backoff, not a lockout, and the threshold is
+     * set well above realistic human error.
+     */
+    private const MAX_FAILED_LOGINS = 10;
+
+    private const FAILED_LOGIN_DECAY_SECONDS = 900;
+
     public function __construct(
         private CountryInferenceService $countryInference,
         private GrantService $grantService,
     ) {}
+
+    /**
+     * Rate-limiter key for an account's failed logins. Lower-cased so casing
+     * variants of the same address share one budget.
+     */
+    private static function failedLoginKey(string $email): string
+    {
+        return 'login-failures:'.Str::lower($email);
+    }
 
     /**
      * Register a new user with role and profile.
@@ -102,13 +139,34 @@ class AuthService
      */
     public function login(string $email, string $password, ?string $deviceName = null, ?string $userAgent = null): array
     {
+        $failureKey = self::failedLoginKey($email);
+
+        if (RateLimiter::tooManyAttempts($failureKey, self::MAX_FAILED_LOGINS)) {
+            throw ValidationException::withMessages([
+                'email' => [__('auth.throttle', ['seconds' => RateLimiter::availableIn($failureKey)])],
+            ])->status(429);
+        }
+
         $user = User::where('email', $email)->first();
 
-        if (! $user || ! Hash::check($password, $user->password ?? '')) {
+        // Constant-work compare (audit SEC-9). Reading `$user->password ?? ...`
+        // into a variable BEFORE the boolean test is load-bearing: `! $user || !
+        // Hash::check(...)` short-circuits, so an unknown email skipped bcrypt
+        // entirely and answered measurably faster than a real one. The fallback
+        // covers social-only accounts too — their password is null, and
+        // password_verify() rejects an empty hash without doing any work.
+        $hash = $user?->password ?? self::UNUSABLE_PASSWORD_HASH;
+        $passwordMatches = Hash::check($password, $hash);
+
+        if (! $user || ! $passwordMatches) {
+            RateLimiter::hit($failureKey, self::FAILED_LOGIN_DECAY_SECONDS);
+
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
         }
+
+        RateLimiter::clear($failureKey);
 
         $token = $this->issueToken($user, $deviceName, $userAgent, detectNewDevice: true);
 

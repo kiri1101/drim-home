@@ -4,6 +4,44 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-24] Security — login hardening: timing leak closed, brute-force budgets added (audit #23 / #24)
+
+### TL;DR
+
+Login no longer reveals whether an email is registered via response timing, and authentication now has real brute-force budgets. **New 429 responses on `/auth/login` and `/auth/register`.** No migrations, no env vars.
+
+### ⚠️ Client impact — new 429s clients must handle
+
+| Endpoint | Limit | Response |
+|---|---|---|
+| `POST /auth/login` | 5/min per (email + IP) | 429 + `Retry-After` |
+| `POST /auth/login` | 20/min per IP | 429 + `Retry-After` |
+| `POST /auth/login` | 10 **failed** attempts per 15 min per account | 422-shaped validation error with status **429**, message carries the seconds remaining |
+| `POST /auth/register` | 5/min per IP | 429 + `Retry-After` |
+
+The per-account limit returns a validation-shaped body (`errors.email`) with a **429** status, not the standard throttle body — it comes from `ValidationException::withMessages(...)->status(429)`. Clients should surface the message text, which already contains the wait time.
+
+Previously the whole auth group shared one 10/min per-IP limit, so any client that retried login aggressively will now hit a tighter cap.
+
+### What was fixed
+
+- **Timing enumeration** — an unknown email skipped the bcrypt compare entirely and answered faster than a registered one, letting an attacker enumerate accounts despite identical response bodies. Login now always performs a full-cost hash comparison. Social-only accounts (no password set) leaked the same way and are covered.
+- **Brute force** — the old per-IP-only cap permitted ~600 attempts/hour and was bypassed entirely by distributed sources.
+
+### Operational note — a targeted account can be slowed
+
+The per-account counter is what stops credential stuffing spread across many IPs. The tradeoff: someone who knows a user's email can spend that account's 10-failure budget and delay the real user by up to 15 minutes.
+
+It is a **backoff, not a lockout** — it expires on its own, requires no admin action, and a successful login clears the counter immediately. If support reports a user locked out with the correct password, the cause is an exhausted budget; it clears within 15 minutes. Tune via `MAX_FAILED_LOGINS` / `FAILED_LOGIN_DECAY_SECONDS` in `AuthService`.
+
+Counters are cache-backed. Production already uses a shared cache store, so budgets apply across app instances.
+
+### Deploy steps
+
+Code only. No migrations, no env vars.
+
+---
+
 ## [2026-07-24] Security — profile moderation status is no longer mass-assignable (audit #22)
 
 ### TL;DR

@@ -48,12 +48,16 @@ Route::get('/timezone', fn () => response()->json([
 */
 Route::prefix('v1')->group(function () {
 
-    // Auth routes (public, rate-limited)
-    Route::prefix('auth')->middleware('throttle:10,1')->group(function () {
-        Route::post('/register', [AuthController::class, 'register']);
-        Route::post('/login', [AuthController::class, 'login']);
-        Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect']);
-        Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback']);
+    // Auth routes (public, rate-limited). Login and register carry their own
+    // named limiters rather than the old shared throttle:10,1 — credential
+    // stuffing and bulk signup are different threats with different budgets
+    // (audit SEC-12). Login layers a per-account failed-attempt counter on top,
+    // inside AuthService, so distributed attacks on one account are also capped.
+    Route::prefix('auth')->group(function () {
+        Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
+        Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+        Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect'])->middleware('throttle:10,1');
+        Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback'])->middleware('throttle:10,1');
     });
 
     // CinetPay payment notification webhook (public — signature verified inside)
