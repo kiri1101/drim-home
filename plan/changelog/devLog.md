@@ -4,6 +4,98 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-24] Merge train unblocked + CI trigger hardening
+
+**Commits:** merges `b982189` (#62), `0f5b72f` (#63), `c1ced5b` (#64); this entry on `chore/ci-hardening`. **Scope:** CI workflow triggers + action versions; no application logic changed.
+
+### Why this existed as a problem
+
+Three finished PRs (#62 audit docs, #63 Wave 0, #64 Wave 1) had been sitting open for ~2 months with **zero CI runs between 2026-05-25 and 2026-07-24**. Root cause: all three were opened against `feature/profile-update` as their base, but `.github/workflows/tests.yml` triggered on `pull_request: branches: [main]`.
+
+The failure mode is unusually quiet — a base-branch filter that doesn't match produces **no check runs at all**: no red X, no "pending", just an empty `statusCheckRollup`. Nothing on the PR page indicates verification was skipped, so "Waves 0 and 1 are done and green" was true locally and entirely unverified in CI.
+
+Compounding it: `feature/profile-update` had already been merged to `main` via PR #1 back on 2026-05-25, then kept collecting 4 doc commits that never returned to `main`. So the whole stack was built on a merged, diverged branch. Wave 0 and Wave 1 were also **siblings, not stacked** — Wave 1 had never been tested against Wave 0's upgraded dependency tree.
+
+### What shipped
+
+**Untangling (no history rewrite).** A rebase was considered and rejected: `git merge-tree --write-tree` proved all three branches merged into `main` cleanly, so retarget-and-merge reached the same end state without rewriting 6 commit SHAs or force-pushing. Merging #62 first put the shared base into `main`, which collapsed #63 and #64 to exactly one unique commit each.
+
+Ordering mattered: because GitHub Actions checks out `refs/pull/N/merge` (the *result* of merging head into base), landing Wave 0 first meant CI on #64 exercised Wave 1 against the upgraded dependencies — closing the untested-combination gap for free.
+
+Retargeting alone did not wake CI. `on: pull_request:` with no `types:` key defaults to `[opened, synchronize, reopened]`, and changing a base fires `edited`, which isn't in that set. `gh pr close && gh pr reopen` triggered runs without an empty commit.
+
+**Workflow hardening** (`.github/workflows/tests.yml`):
+
+- Dropped the `branches: [main]` filter from `pull_request` so **every** PR gets CI regardless of base. This is the actual fix — no PR can silently skip verification again.
+- `actions/checkout@v4` → `@v7` and `ramsey/composer-install@v3` → `@v4`. Both were pinned to Node 20, which GitHub force-migrated to Node 24 on 2026-06-02 — every run since had been emitting deprecation annotations. `composer-install@v4` is the fix for the transitive `actions/cache` half of that annotation (v4.0.0 bumps it to cache v5). Verified: the annotation is present on the last `main` run and absent on this branch's.
+
+### Tried and reverted — `edited` re-trigger
+
+An `edited` trigger was added so that retargeting a PR would re-verify it, then removed after testing on PR #65 exposed two problems:
+
+1. `edited` also fires on title/body edits, so it needs a job-level `if` to avoid burning a full run on every description tweak. That guard works — both jobs skip, no compute — **but a skipped job still publishes a check run under the same name**, and GitHub shows the latest check run per name. The skipped `tests`/`lint` overwrote the real green ones, so the PR displayed "skipping" for checks that had genuinely passed. Strictly worse than the problem it solved.
+2. Concurrency is evaluated at the *run* level, before the job-level `if`. Sharing `ci-${{ github.ref }}` with `cancel-in-progress: true` meant a mid-run title edit cancelled the real verification. Isolating the group fixed that specific interaction, but problem 1 is unfixable at the job level, so both changes were dropped.
+
+**Residual gap, accepted and documented in the workflow:** retargeting a PR leaves checks describing the old merge result. After a base change, push a commit or `gh pr close <N> && gh pr reopen <N>`. Since no PR can now skip CI at open time, this is a much narrower window than the one that caused the incident.
+
+### Result
+
+- All three PRs merged; **zero open PRs**; `main` green at `c1ced5b` with **587 passed / 1591 assertions**, lint clean.
+- Four fully-merged branches deleted from the remote, including the `feature/profile-update` trap.
+- Local `main` was also found stale at `784b10d` with **no upstream tracking** — reset to track `origin/main`.
+
+### Process lesson carried forward
+
+Never trust "tests green" on a PR without confirming `gh pr checks <N>` actually reports something, and confirm `baseRefName` is `main` when opening a PR. Recorded in memory `[[project_ci_pr_base_trap]]`.
+
+---
+
+## [2026-07-07] Wave 1 — concurrency / data-integrity backstops (audit #10–#18)
+
+**Commit:** `b335c38` (PR #64, merged `c1ced5b` on 2026-07-24). **Scope:** 7 service classes + 1 migration + 1 test file.
+
+### Why this existed as a problem
+
+The 2026-07 audit's second-ranked risk was a **recurring check-then-act pattern**: nine separate places read a row, decided an action was legal, then wrote — with no lock and no database constraint in between. Under concurrent requests each of those windows is exploitable, and several are economic: QUAL-2 duplicate grant issuance, QUAL-4 two accounts KYC-verifying on one identity, QUAL-5 a `DISPUTED → COMPLETED` TOCTOU, QUAL-6 a last-admin race that could strip every admin, QUAL-3 booking double-submit.
+
+### What shipped
+
+One migration (`2026_07_07_120000_add_wave1_concurrency_constraints.php`) adding **7 PostgreSQL partial unique indexes** — grants ×3, KYC, booking, media, conversation — as the database-level backstop, plus race-safe service code above them: transactional issuance with catch-unique-violation, a post-lock status re-check in `confirm()` blocking `DISPUTED → COMPLETED`, an admin-set lock in `stripRole`, and a renter-row lock in `book()`.
+
+Key design decision: the referral grant indexes are **role-scoped** (`inviter_id` vs `referred_user_id`) because a naïve `(user_id, campaign_id)` unique would break inviters who legitimately refer multiple people.
+
+### Tests
+
+10 new regression tests in `tests/Feature/Concurrency/Wave1ConstraintsTest.php`. **587 total, all green** (verified in CI 2026-07-24), Pint clean. All 9 issues closed; epic #61 at 17/59.
+
+### ⚠️ Maintenance coupling
+
+The partial indexes embed enum **string values** in raw SQL and Postgres knows nothing about the PHP enums. Most fragile: `visits_renter_listing_active_unique` on `(renter_id, market_activity_id) WHERE status NOT IN ('cancelled','completed','expired')`, which mirrors `VisitService::assertBookable`. **A new terminal `VisitStatus` must be added to both the index (new migration) and `assertBookable`'s `whereNotIn`**, or renters get wrongly blocked from re-booking. Same coupling for `user_grants` (`source <> 'referral'`) and `identity_verifications` (`status = 'approved'`). See memory `[[project_visits_active_index_invariant]]`.
+
+---
+
+## [2026-07-07] Wave 0 — dependency refresh (audit #2–#9)
+
+**Commit:** `ffab170` (PR #63, merged `0f5b72f` on 2026-07-24). **Scope:** `composer.json` + `composer.lock` only.
+
+### Why this existed as a problem
+
+The audit's top-ranked risk: `composer audit` reported **24 advisories across 12 packages**, including a `dedoc/scramble` RCE (`CVE-2026-44262`, installed 0.13.17) and a pre-auth Laravel CRLF issue (`CVE-2026-48019`, framework 13.3.0). Two dependencies were also pinned with wildcard `*` constraints, so the installed versions weren't reproducible.
+
+### What shipped
+
+One batched `composer update` — framework 13.3 → 13.19, symfony 8.0 → 8.1, plus guzzle/psr7, phpseclib and scramble — and the two `*` constraints pinned.
+
+### Result
+
+**`composer audit`: 24 advisories → 0.** 577 tests green, no application code touched.
+
+### Friction worth remembering
+
+`composer install` repeatedly hit Windows Defender / Search-Indexer file locks on `vendor/`. Recovered by retrying until it converged; the permanent fix is a Defender exclusion for `D:\laragon` (needs an elevated shell). See memory `[[project_windows_composer_lock]]`.
+
+---
+
 ## [2026-05-25] CI green — fix first PR #1 run (env boot + repo-wide Pint)
 
 **Commits:** `4c47c1c` (env), `0fae21b` (Pint). **Scope:** make the new CI workflow actually pass on PR #1; no application logic changed.

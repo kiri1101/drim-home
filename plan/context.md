@@ -2367,3 +2367,61 @@ Audit is fully complete (above). Findings were filed as **GitHub issues #2–#60
 ### ⚠️ Design note — Wave-1 partial indexes hardcode enum strings (keep in sync)
 
 The Wave-1 migration's partial unique indexes embed enum **string values** in raw SQL, and Postgres has no knowledge of the PHP enums. Most likely to bite: `visits_renter_listing_active_unique` on `(renter_id, market_activity_id) WHERE status NOT IN ('cancelled','completed','expired')` — the "active" set is the complement (pending/scheduled/disputed) and mirrors `VisitService::assertBookable`. **If a new `VisitStatus` is added and it is terminal, it must be added to BOTH that index's `WHERE NOT IN` (new migration) AND `assertBookable`'s `whereNotIn`**, or renters get wrongly blocked from re-booking. Same coupling for the `user_grants` (`source <> 'referral'`) and `identity_verifications` (`status = 'approved'`) indexes vs their enums. Captured in memory [[project_visits_active_index_invariant]]. Not yet an in-code comment near the enums — candidate follow-up.
+
+---
+
+## 2026-07-24 — Merge train unblocked (Waves 0 & 1 merged to `main`) + CI hardening
+
+Picked up a status review that surfaced a silent, two-month verification gap. Three finished PRs — **#62** (audit docs), **#63** (Wave 0), **#64** (Wave 1) — had been open since 2026-07-07 with **zero CI runs**, because all three targeted `feature/profile-update` as their base while the workflow only triggered on `pull_request: branches: [main]`.
+
+### Why it was invisible
+
+A base-branch filter that doesn't match produces **no check runs at all** — not a failure, not "pending", just an empty `statusCheckRollup`. Nothing on the PR page signals that verification was skipped. "Waves 0 and 1 done, 587 tests green" was true *locally* and had never been reproduced in CI.
+
+Compounding factors:
+- `feature/profile-update` had already merged to `main` via PR #1 on 2026-05-25, then collected 4 more doc commits that never returned to `main` — so the stack sat on a merged, diverged branch.
+- Wave 0 and Wave 1 were **siblings, not stacked**: Wave 1 had never been exercised against Wave 0's upgraded dependency tree.
+- Local `main` was stale at `784b10d` **with no upstream tracking** at all.
+
+### How it was fixed (no history rewrite)
+
+A rebase was considered and **rejected**: `git merge-tree --write-tree` proved all three branches merged into `main` conflict-free, so retarget-and-merge reached the identical end state without rewriting 6 SHAs or force-pushing — and without orphaning the base the other two branches sat on.
+
+Order was load-bearing. Merging #62 first pulled the shared base into `main`, collapsing #63 and #64 to one unique commit each. Then Wave 0 before Wave 1: because Actions checks out `refs/pull/N/merge` (the *result* of merging head into base), CI on #64 automatically exercised Wave 1 **against** the upgraded dependencies — closing the untested-combination gap for free.
+
+Retargeting alone did **not** wake CI: `on: pull_request:` with no `types:` defaults to `[opened, synchronize, reopened]`, and a base change fires `edited`. `gh pr close && gh pr reopen` triggered runs with no empty commit and no rewrite.
+
+### Result
+
+| PR | Merge | CI |
+|---|---|---|
+| #62 audit docs | `b982189` | lint 30s / tests 3m9s — 577 passed |
+| #63 Wave 0 | `0f5b72f` | lint 29s / tests 2m32s — 577 passed |
+| #64 Wave 1 | `c1ced5b` | lint 32s / tests 2m31s — **587 passed / 1591 assertions** |
+
+`main` post-merge run green at **587 passed**. Zero open PRs. All four merged branches deleted from the remote, including the `feature/profile-update` trap. Local `main` now tracks `origin/main`.
+
+### CI hardening (branch `chore/ci-hardening`)
+
+- Dropped `branches: [main]` from the `pull_request` trigger — **every** PR now gets CI regardless of base. This is the real fix.
+- `actions/checkout@v4` → `@v7`, `ramsey/composer-install@v3` → `@v4`. Both were on Node 20, force-migrated by GitHub to Node 24 on **2026-06-02** — the dated follow-up logged back on 2026-05-25 had come due and every run since was emitting deprecation annotations. `composer-install@v4` covers the transitive `actions/cache` half. Verified by comparing annotations: present on the last `main` run, absent after the bump.
+
+#### Tried and reverted — an `edited` re-trigger for retargets
+
+Worth recording because the reasoning is non-obvious. Adding `edited` to `types` would make a retarget re-verify the PR. Testing it on PR #65 killed the idea:
+
+- `edited` fires on **any** PR edit including title/body, so it needs a job-level `if` to avoid a full run per description tweak. The guard works (both jobs skip, zero compute) — **but a skipped job still publishes a check run under the same name**, and GitHub surfaces the latest check run per name. The skipped `tests`/`lint` overwrote the real green ones and the PR displayed "skipping" for checks that had actually passed. That is the *same* misleading-signal failure mode as the original incident, so the cure was worse than the disease.
+- Separately, concurrency is evaluated at the run level *before* the job `if`, so with a shared group and `cancel-in-progress` a mid-run title edit cancelled the real verification. Isolating the group fixed that, but couldn't fix the check-run masking.
+
+**Residual gap accepted:** retargeting leaves checks describing the old merge result — after a base change, push a commit or close/reopen the PR. Documented in the workflow header. Much narrower than the original hole, since no PR can skip CI at open time any more.
+- Backfilled the **devLog + prodLog entries for Waves 0 and 1**, which had only ever been recorded here in context.md.
+
+### ⚠️ Surfaced while writing prodLog — Wave-1 migration is not production-safe as written
+
+`2026_07_07_120000_add_wave1_concurrency_constraints.php` issues plain `CREATE UNIQUE INDEX` with **no pre-deduplication pass** and **without `CONCURRENTLY`**. On a populated database: any pre-existing violating rows make the statement fail and abort the migration partway (some indexes created, some not), and each build takes an `ACCESS EXCLUSIVE` lock blocking writes. Harmless on today's unlaunched DB; a landmine at launch. Recorded in prodLog with the pre-deploy duplicate check. **Candidate follow-up before first production deploy.**
+
+### Backlog state
+
+Epic #61 at **17/59**; 43 issues open. Waves remaining: **2** authz+hardening (#19–#28 — includes **#19 QUAL-1**, the IDOR in `ChatService::createConversation` and the only open `sev:high` security finding), **3** performance (#29–#38, incl. HIGH-1 N+1 and HIGH-2 missing composite index), **4** dead-code/docs (#39–#60). Frontend still unstarted and still blocked on the two Nuxt project folders.
+
+New memory: `[[project_ci_pr_base_trap]]`.
