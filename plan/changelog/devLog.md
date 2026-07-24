@@ -27,8 +27,16 @@ Retargeting alone did not wake CI. `on: pull_request:` with no `types:` key defa
 **Workflow hardening** (`.github/workflows/tests.yml`):
 
 - Dropped the `branches: [main]` filter from `pull_request` so **every** PR gets CI regardless of base. This is the actual fix — no PR can silently skip verification again.
-- Added `edited` to `types`, so retargeting a PR re-runs the checks instead of leaving stale ones that describe a merge result which no longer exists. Guarded with `if: github.event.action != 'edited' || github.event.changes.base != null` on both jobs, so title/body edits don't burn a 3-minute run.
-- `actions/checkout@v4` → `@v7` and `ramsey/composer-install@v3` → `@v4`. Both were pinned to Node 20, which GitHub force-migrated to Node 24 on 2026-06-02 — every run since had been emitting deprecation annotations. `composer-install@v4` is the fix for the transitive `actions/cache` half of that annotation (v4.0.0 bumps it to cache v5).
+- `actions/checkout@v4` → `@v7` and `ramsey/composer-install@v3` → `@v4`. Both were pinned to Node 20, which GitHub force-migrated to Node 24 on 2026-06-02 — every run since had been emitting deprecation annotations. `composer-install@v4` is the fix for the transitive `actions/cache` half of that annotation (v4.0.0 bumps it to cache v5). Verified: the annotation is present on the last `main` run and absent on this branch's.
+
+### Tried and reverted — `edited` re-trigger
+
+An `edited` trigger was added so that retargeting a PR would re-verify it, then removed after testing on PR #65 exposed two problems:
+
+1. `edited` also fires on title/body edits, so it needs a job-level `if` to avoid burning a full run on every description tweak. That guard works — both jobs skip, no compute — **but a skipped job still publishes a check run under the same name**, and GitHub shows the latest check run per name. The skipped `tests`/`lint` overwrote the real green ones, so the PR displayed "skipping" for checks that had genuinely passed. Strictly worse than the problem it solved.
+2. Concurrency is evaluated at the *run* level, before the job-level `if`. Sharing `ci-${{ github.ref }}` with `cancel-in-progress: true` meant a mid-run title edit cancelled the real verification. Isolating the group fixed that specific interaction, but problem 1 is unfixable at the job level, so both changes were dropped.
+
+**Residual gap, accepted and documented in the workflow:** retargeting a PR leaves checks describing the old merge result. After a base change, push a commit or `gh pr close <N> && gh pr reopen <N>`. Since no PR can now skip CI at open time, this is a much narrower window than the one that caused the incident.
 
 ### Result
 

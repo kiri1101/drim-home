@@ -2404,8 +2404,16 @@ Retargeting alone did **not** wake CI: `on: pull_request:` with no `types:` defa
 ### CI hardening (branch `chore/ci-hardening`)
 
 - Dropped `branches: [main]` from the `pull_request` trigger — **every** PR now gets CI regardless of base. This is the real fix.
-- Added `edited` to `types` so a retarget re-runs checks rather than leaving stale ones describing a merge result that no longer exists; guarded by `if: github.event.action != 'edited' || github.event.changes.base != null` so title/body edits don't burn a run.
-- `actions/checkout@v4` → `@v7`, `ramsey/composer-install@v3` → `@v4`. Both were on Node 20, force-migrated by GitHub to Node 24 on **2026-06-02** — the dated follow-up logged back on 2026-05-25 had come due and every run since was emitting deprecation annotations. `composer-install@v4` covers the transitive `actions/cache` half.
+- `actions/checkout@v4` → `@v7`, `ramsey/composer-install@v3` → `@v4`. Both were on Node 20, force-migrated by GitHub to Node 24 on **2026-06-02** — the dated follow-up logged back on 2026-05-25 had come due and every run since was emitting deprecation annotations. `composer-install@v4` covers the transitive `actions/cache` half. Verified by comparing annotations: present on the last `main` run, absent after the bump.
+
+#### Tried and reverted — an `edited` re-trigger for retargets
+
+Worth recording because the reasoning is non-obvious. Adding `edited` to `types` would make a retarget re-verify the PR. Testing it on PR #65 killed the idea:
+
+- `edited` fires on **any** PR edit including title/body, so it needs a job-level `if` to avoid a full run per description tweak. The guard works (both jobs skip, zero compute) — **but a skipped job still publishes a check run under the same name**, and GitHub surfaces the latest check run per name. The skipped `tests`/`lint` overwrote the real green ones and the PR displayed "skipping" for checks that had actually passed. That is the *same* misleading-signal failure mode as the original incident, so the cure was worse than the disease.
+- Separately, concurrency is evaluated at the run level *before* the job `if`, so with a shared group and `cancel-in-progress` a mid-run title edit cancelled the real verification. Isolating the group fixed that, but couldn't fix the check-run masking.
+
+**Residual gap accepted:** retargeting leaves checks describing the old merge result — after a base change, push a commit or close/reopen the PR. Documented in the workflow header. Much narrower than the original hole, since no PR can skip CI at open time any more.
 - Backfilled the **devLog + prodLog entries for Waves 0 and 1**, which had only ever been recorded here in context.md.
 
 ### ⚠️ Surfaced while writing prodLog — Wave-1 migration is not production-safe as written
