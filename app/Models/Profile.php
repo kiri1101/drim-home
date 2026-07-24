@@ -40,16 +40,24 @@ use Illuminate\Support\Str;
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
+/**
+ * `status`, `country_id` and `referral_code` are deliberately absent from the
+ * mass-assignable set (audit SEC-11). `status` drives suspension via
+ * EnsureActiveAccount / User::isSuspended and `country_id` drives the listing
+ * geo-fence, so neither may be reachable from request-shaped input — relying on
+ * a form request to omit them leaves no guard for any future path that fills a
+ * Profile with less-filtered data. Both are written server-side only:
+ * UserModerationService (suspend/reactivate) and the two registration flows,
+ * each via an explicit force-write.
+ */
 #[
     Fillable([
-        'country_id',
         'username',
         'business_name',
         'business_mailing_address',
         'business_phone',
         'business_phone_code',
         'active_name',
-        'status',
         'agency_name',
         'zone_coverage',
         'years_experience',
