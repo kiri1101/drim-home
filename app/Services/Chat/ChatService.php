@@ -8,6 +8,8 @@ use App\Enums\MessageType;
 use App\Events\Chat\MessageDeleted;
 use App\Events\Chat\MessageEdited;
 use App\Events\Chat\MessageSent;
+use App\Events\Chat\TypingStarted;
+use App\Events\Chat\TypingStopped;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Conversation;
 use App\Models\ConversationParticipant;
@@ -140,6 +142,23 @@ class ChatService
         $participant->update(['last_read_at' => now()]);
 
         return $participant;
+    }
+
+    /**
+     * Broadcast a typing indicator to the conversation.
+     *
+     * Lives here rather than in the controller so it passes through the same
+     * ensureParticipant() gate as every other conversation action; firing the
+     * events directly let a non-participant spoof a typing indicator at real
+     * participants and confirm a conversation UUID existed (audit SEC-10/QUAL-15).
+     */
+    public function broadcastTyping(Conversation $conversation, User $user, bool $started): void
+    {
+        $this->ensureParticipant($conversation, $user);
+
+        event($started
+            ? new TypingStarted($conversation, $user)
+            : new TypingStopped($conversation, $user));
     }
 
     /**
