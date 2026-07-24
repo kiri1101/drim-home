@@ -2425,3 +2425,54 @@ Worth recording because the reasoning is non-obvious. Adding `edited` to `types`
 Epic #61 at **17/59**; 43 issues open. Waves remaining: **2** authz+hardening (#19–#28 — includes **#19 QUAL-1**, the IDOR in `ChatService::createConversation` and the only open `sev:high` security finding), **3** performance (#29–#38, incl. HIGH-1 N+1 and HIGH-2 missing composite index), **4** dead-code/docs (#39–#60). Frontend still unstarted and still blocked on the two Nuxt project folders.
 
 New memory: `[[project_ci_pr_base_trap]]`.
+
+---
+
+## 2026-07-24 — Wave 2 begun: #19, #20, #21 shipped (chat authorization)
+
+Three findings closed, two PRs, both merged with CI green. Epic #61 moves **17/59 → 20/59**; 40 issues open. `main` tip `a1c90e1`, **595 tests / 1611 assertions**.
+
+### #19 [QUAL-1] — IDOR in `createConversation` (`818d571`, PR #66, merge `3f88ddd`)
+
+The only `sev:high` **security** finding in the backlog. The `visit_id` branch ran its duplicate-conversation short-circuit *before* the party check, so when a conversation already existed any authenticated caller holding the visit UUID received it with `participants.user` + `latestMessage` eager-loaded. `POST /conversations` has no policy, so the service was the only gate. The leak was bounded to the envelope — `ensureParticipant` still blocked the thread — but it was a real IDOR. The `market_activity_id` branch was never affected because its existence check is already participation-scoped; that asymmetry is what exposed it.
+
+**Fix:** move the party check above the short-circuit. One-line reorder.
+
+**Deliberately shipped only half the audit's recommendation.** It also advised scoping the visit lookup with `whereHas('participants', user_id)`. With the party check first, the only callers reaching the lookup are the renter and agent — exactly who is entitled to the conversation — so the scoping buys no security. It *would* add a failure mode: `ConversationParticipant` soft-deletes, so a party whose participant row was trashed would get `$existing = null`, fall through to `create`, trip the Wave-1 `conversations_visit_unique` index, and receive their result via the `UniqueConstraintViolationException` catch block. Routing a normal read through an exception is worse than the redundancy is worth.
+
+### #20 [SEC-10] + #21 [QUAL-15] — typing broadcast unauthorized (`bb849e6`, PR #67, merge `a1c90e1`)
+
+One defect filed from both the security and quality passes. `ConversationController::typing()` fired `TypingStarted`/`TypingStopped` with no participation check while every sibling action routes through `ChatService::ensureParticipant` — allowing indicator spoofing at real participants plus a conversation-existence oracle. Correctly rated low: no data disclosure, and `routes/channels.php` always gated delivery.
+
+**The audit's literal fix was unreachable** — it says "call `ChatService::ensureParticipant()` at the top of `typing()`", but that method is **private**, and the 2026-05 D3 item deliberately made it so. Widening it for one caller would undo that work.
+
+The real defect underneath was architectural: `typing()` reached *around* the service to fire events itself. Moved the broadcast into `ChatService::broadcastTyping(Conversation, User, bool)`, which calls `ensureParticipant` first — closing the authz hole and the inconsistency together, with no visibility, route, or response-shape change.
+
+**Small behaviour clarification:** a user who *left* a conversation (soft-deleted participant row) now gets 403 on `/typing`, consistent with every other conversation endpoint. Pinned by test and noted in prodLog.
+
+### Process notes
+
+- **TDD throughout, red verified before any production code.** #19's outsider received **201 with the full envelope**; all three of #20/#21's non-participant cases returned **200**. 8 tests added total (3 + 5); `ChatBroadcastTest` previously had no typing coverage at all.
+- **`Closes #20 and #21` only auto-closed #20.** GitHub binds the closing keyword to the next number only — it needs `Closes #20, closes #21`. #21 was closed by hand with a cross-reference. Relevant again for Wave 4, which has the #40/#41/#42 triple.
+- The hardened CI trigger was confirmed working: both PRs got checks reported at open time, on a non-`main`-filtered `pull_request` event.
+
+### Wave 2 remaining — #22–#28
+
+`#22` `Profile.fillable` mass-assignment · `#23` login timing enumeration · `#24` per-IP-only brute force · `#25` self-service agent role · `#26` wildcard Sanctum abilities · `#27` CORS wildcards · `#28` `APP_DEBUG=true` in `.env.example`.
+
+The two genuine code changes are **#22** and **#24** (which pairs naturally with #23 — same auth path). #26–#28 are config hardening and could land as one commit.
+
+---
+
+## 2026-07-24 — Correction: the frontend is NOT unstarted
+
+An earlier status summary in this session said the frontend was "still blocked on the two Nuxt project folders". **That was wrong** — it came from reading the 2026-05-25 entries above, which were written mid-decision and never updated. Verified against the filesystem today:
+
+- **`www/drim-home-fo`** — Nuxt **4.4.6**, exists, with `design/wireframes/` populated: `index.html` hub, 5 public screens (`landing`, `search`, `listing-detail`, `agent-profile`, `auth`), `renter/dashboard.html`, and 4 rejected layout explorations under `layouts/` (`compare`, `search-b-map-first`, `search-c-grid`, `search-d-sidebar`). **6 of 25 screens built**, matching `[[project_frontend_architecture]]`.
+- **`www/drim-home-fo-admin`** — Nuxt **4.4.6**, scaffolded only, no `design/` directory yet. Designed second, per the confirmed sequence.
+
+### ⚠️ Both frontend repos have `.git` but **zero commits**
+
+Every wireframe is untracked. `git status` in each shows only `??` entries. That directly contradicts the standing version-control discipline (`[[feedback_version_control]]` — use git from the start, commit after every completed task), and it means ~6 screens of design work exists only as unversioned working-tree files on one machine.
+
+**Recommended before any further frontend work:** make an initial commit in each repo. Neither has a remote, so that decision is open too.
