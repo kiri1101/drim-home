@@ -14,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -58,6 +59,8 @@ class AppServiceProvider extends ServiceProvider
      * - `webhook`: per-IP cap on the public CinetPay callback — high enough for
      *   legitimate gateway retries, low enough to blunt flooding. Signature
      *   verification still happens inside the handler.
+     * - `login` / `register`: split out of the old shared `throttle:10,1` on the
+     *   auth group (audit SEC-12). See the notes on each below.
      */
     private function configureRateLimiting(): void
     {
@@ -66,6 +69,26 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('sensitive', fn (Request $request) => Limit::perMinute(5)->by((string) ($request->user()?->id ?? $request->ip())));
 
         RateLimiter::for('webhook', fn (Request $request) => Limit::perMinute(60)->by((string) $request->ip()));
+
+        /*
+         * Two limits, both must pass:
+         *  - per (email + IP): the tight one. No human makes 5 attempts a minute
+         *    on one account from one device.
+         *  - per IP: caps spraying many accounts from a single source, which the
+         *    first limit would otherwise miss (each email gets its own bucket).
+         *
+         * Neither sees a distributed attack on ONE account — every request lands
+         * in a different bucket. That case is covered by the per-account failed
+         * -login counter in AuthService::login.
+         */
+        RateLimiter::for('login', fn (Request $request) => [
+            Limit::perMinute(5)->by(Str::lower((string) $request->input('email')).'|'.$request->ip()),
+            Limit::perMinute(20)->by((string) $request->ip()),
+        ]);
+
+        // Registration is a once-per-user action; 5/min per IP leaves room for a
+        // shared NAT or a retried form without permitting bulk account creation.
+        RateLimiter::for('register', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
     }
 
     /**
