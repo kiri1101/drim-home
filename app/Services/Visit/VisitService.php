@@ -203,6 +203,8 @@ class VisitService
 
         $query = Visit::query()->with([
             'marketActivity.property',
+            'marketActivity.currency',
+            'marketActivity.country',
             'renter' => $this->renterWithTrustSignalsEagerLoader(),
             'agent',
         ]);

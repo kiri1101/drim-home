@@ -89,7 +89,7 @@ class ListingService
 
         $query = MarketActivity::query()
             ->where('status', MarketActivityStatus::ACTIVE)
-            ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user']);
+            ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'currency', 'country']);
 
         if ($countryId !== null) {
             $query->where('country_id', $countryId);
