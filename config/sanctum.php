@@ -65,7 +65,16 @@ return [
     |
     */
 
-    'token_prefix' => env('SANCTUM_TOKEN_PREFIX', ''),
+    /*
+     * Audit SEC-14 (#26). Defaulted here rather than left to env: a hardening
+     * measure that only works when someone remembers to set a variable is a
+     * hardening measure that will be missing in production.
+     *
+     * Safe to change. Sanctum hashes the prefixed string into the stored
+     * digest and re-hashes whatever the client presents, so tokens minted
+     * under a different prefix keep authenticating.
+     */
+    'token_prefix' => env('SANCTUM_TOKEN_PREFIX', 'drymh_'),
 
     /*
     |--------------------------------------------------------------------------

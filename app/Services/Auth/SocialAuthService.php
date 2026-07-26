@@ -196,7 +196,9 @@ class SocialAuthService
 
         $user->tokens()->where('name', $name)->delete();
 
-        return $user->createToken($name)->plainTextToken;
+        // Same deliberate first-party wildcard as AuthService::issueToken,
+        // where the reasoning is written out in full (audit SEC-14).
+        return $user->createToken($name, ['*'])->plainTextToken;
     }
 
     /**

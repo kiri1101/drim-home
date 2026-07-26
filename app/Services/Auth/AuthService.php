@@ -208,7 +208,19 @@ class AuthService
 
         $user->tokens()->where('name', $name)->delete();
 
-        $token = $user->createToken($name)->plainTextToken;
+        /*
+         * Abilities are explicit rather than left to Sanctum's default (audit
+         * SEC-14). These are first-party SPA tokens: the client legitimately
+         * needs the account's whole capability set, and authorization is
+         * enforced by policies and middleware, not by abilities. Narrow this
+         * list the day a restricted or integration token exists, and gate the
+         * affected routes with Sanctum's `abilities:` middleware — a scoped
+         * ability with nothing checking it buys nothing.
+         *
+         * Tokens also carry the `sanctum.token_prefix` so a leaked one is
+         * recognisable to secret scanners.
+         */
+        $token = $user->createToken($name, ['*'])->plainTextToken;
 
         if ($isNewDevice) {
             LoginFromNewDevice::dispatch($user, $name);
