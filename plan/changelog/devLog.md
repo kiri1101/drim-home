@@ -4,6 +4,59 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-26] Wave 2 · #26 [SEC-14] + #27 [SEC-15] + #28 [SEC-16] — config hardening
+
+**Commit:** `50268ee`. **Scope:** `config/cors.php`, `config/sanctum.php`, both auth services' token mint, `VerifyProductionSafety`, `.env.example`, 3 new test files. Closes the last three config-only findings in Wave 2; **#25 remains, blocked on a product decision.**
+
+All three are `sev:info` hardening — none was exploitable as shipped. They are grouped because each one closes a gap that only opens on a *future* mistake: a token leaked into a log, a frontend that trusts a permissive preflight, an `.env.example` copied onto a server.
+
+### #26 — the useful half of the finding, and the half that would have been theatre
+
+The audit asks for two things. Only one of them does anything today.
+
+**Token prefix (shipped).** Sanctum can stamp a prefix on every issued token so secret scanners recognise one in a public repo or a log dump. It was configured as `env('SANCTUM_TOKEN_PREFIX', '')` — i.e. off unless someone remembers a variable. The default is now `drymh_` in `config/sanctum.php`, so it applies everywhere without deploy-time ceremony. **A hardening measure that depends on someone setting an env var is a hardening measure that will be missing in production.**
+
+Backward compatible, and worth knowing *why*: `generateTokenString()` prepends the prefix and `createToken` stores `hash('sha256', $plainTextToken)` — the prefix is inside the hash. `findToken()` splits the wire format on `|` and re-hashes whatever it receives. Mint and lookup therefore always agree, and tokens issued under the old empty prefix keep authenticating. Verified in vendor source before changing it, because guessing wrong here breaks every authenticated request in the application.
+
+**Ability scoping (deliberately not shipped).** Tokens are minted with wildcard abilities. Narrowing them was considered and rejected for now: **there is no `tokenCan` or `abilities:` middleware anywhere in `app/` or `routes/`**, so a scoped ability would be an unenforced string in a database column. It would look like a control and behave like a comment. The audit's own acceptance criteria says the same — "N/A for first-party flow; tracked as hardening."
+
+What shipped instead is the wildcard made *explicit* at both mint sites, with the reasoning recorded at `AuthService::issueToken`: these are first-party SPA tokens, the client legitimately needs the full capability set, and authorization is enforced by policies and middleware. The day a restricted or integration token exists, narrow the list **and** gate the routes — one without the other is not a fix.
+
+### #27 — what a wildcard CORS config actually does
+
+`allowed_methods` and `allowed_headers` were `['*']` with `supports_credentials => true`.
+
+The behaviour that matters is not what the config says but what `php-cors` emits. **Given a wildcard it does not send a `*` — it reflects back whatever the browser asked for.** Request `TRACE` and the preflight answers `Access-Control-Allow-Methods: TRACE`; request `X-Anything` and it is echoed as allowed. Bounded lists are now returned verbatim instead, so an unsupported verb or header is simply absent from the response and the browser blocks the call.
+
+Methods are the six verbs in `routes/api.php`. Headers are `Accept, Authorization, Content-Type, X-Requested-With, X-XSRF-TOKEN` — `Authorization` carries the bearer token and `application/json` is not a CORS-safelisted `Content-Type`, so omitting either would break every authenticated cross-origin request. **Consequence for the frontend: a new custom request header must be added here too, or the browser rejects it at preflight with a message that does not obviously point back to this file.**
+
+`allowed_origins` previously hardcoded `localhost:3000` and `localhost:3001` alongside `FRONTEND_URL`. Now built from `CORS_ALLOWED_ORIGINS` (comma-separated, falling back to `FRONTEND_URL`), so developer origins cannot ride into production. `supports_credentials` stays `true`: `sanctum/csrf-cookie` is in `paths` and needs it, and the dangerous pattern is credentials plus a *reflected arbitrary* origin — impossible here, since the list is explicit with no `allowed_origins_patterns`.
+
+### #28 — most of this finding was already fixed
+
+The recommendation is a deploy assertion for `APP_DEBUG=false` and a non-default Reverb secret. **`app:verify-production-safety` has asserted `APP_DEBUG` since it was written** — so the correct move was extending that command, not adding a boot-time guard that would duplicate an invariant already enforced.
+
+Two checks added:
+
+- **Reverb secret** — fails on empty or the literal `.env.example` value. This secret signs broadcast auth responses; deployed verbatim it is a publicly-known signing key.
+- **CORS origins** — fails on `*` or any loopback origin (`localhost`, `127.0.0.1`, `::1`, `*.localhost`), which is what makes #27's env-driven allow-list *enforced* rather than merely documented.
+
+`.env.example` keeps `APP_DEBUG=true`, which is correct for local and what the audit recommends. It gains a header saying it is a development template, not a production starting point, and naming the command that checks.
+
+### Tests — 16 new, and two that had to be thrown away
+
+TDD throughout, red verified before any production code: 11 genuinely failing, 3 preservation guards, 2 rewritten.
+
+**The two rewritten ones are the lesson.** The obvious assertion for #27 is "the preflight response does not contain `*`". Both wildcard tests written that way **passed against the unfixed config** — because `php-cors` reflects rather than emitting a star, so no response ever contains one. They could not have failed for any change to the code. Rewritten to assert the real property: request `TRACE`, assert it is *not* in `Access-Control-Allow-Methods`; request `x-smuggled-header`, assert it is not echoed. Both then failed correctly. Same trap as the `Hash::check` assertion in #23 two days earlier — an assertion that is green over a live bug is worse than no test, because it stops the next reader looking.
+
+One more that failed for a useful reason: the preservation test pinned `http://localhost:3000` as the allowed origin and broke once origins became env-driven, since this machine's `.env` sets `FRONTEND_URL=https://drim-home.test`. It would have passed in CI (where `.env` comes from `.env.example`) and failed on every developer machine. The test now pins `cors.allowed_origins` in a `beforeEach` instead of inheriting ambient environment.
+
+That fix surfaced a `php-cors` behaviour worth recording: **with exactly one allowed origin it echoes that origin unconditionally, without comparing it to the request's `Origin`**, leaving enforcement to the browser. Spec-correct, but it means a single-origin allow-list cannot demonstrate a refusal in a test — hence two origins in the fixture.
+
+**626 passed (1698 assertions)**, Pint clean repo-wide.
+
+---
+
 ## [2026-07-24] Wave 2 · #23 [SEC-9] + #24 [SEC-12] — login timing leak + brute-force budget
 
 **Commit:** `c381e57`. **Scope:** `AuthService::login`, two new named limiters, auth route split, 1 new test file. Closes two findings on the same code path.
