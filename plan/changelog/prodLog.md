@@ -4,6 +4,55 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-26] Security — CORS tightened, tokens prefixed, deploy guard extended (audit #26 / #27 / #28)
+
+### TL;DR
+
+**One new env var is effectively required: `CORS_ALLOWED_ORIGINS`.** No migrations. The deploy guard now fails on two more conditions, so a deploy that previously passed may now be blocked — deliberately.
+
+### ⚠️ Action required before the next deploy
+
+| Variable | Required | Notes |
+|---|---|---|
+| `CORS_ALLOWED_ORIGINS` | Strongly recommended | Comma-separated real frontend origins, e.g. `https://app.drymhome.com,https://admin.drymhome.com`. Falls back to `FRONTEND_URL` if unset. **The deploy guard rejects `localhost`, `127.0.0.1`, `::1` and `*` here.** |
+| `REVERB_APP_SECRET` | **Yes** | Must not be the `.env.example` placeholder `drim-home-secret`, and must not be empty. Generate with `php -r "echo bin2hex(random_bytes(32));"`. **The deploy guard now blocks on this.** |
+| `SANCTUM_TOKEN_PREFIX` | No | Defaults to `drymh_` in config. Override only to re-brand. |
+
+Run `php artisan app:verify-production-safety` before deploying — it now performs five checks and exits non-zero on any failure.
+
+### Client impact — CORS is no longer permissive
+
+`allowed_methods` and `allowed_headers` were wildcards, which made the API echo back whatever the browser requested. They are now fixed lists:
+
+- **Methods:** `GET, HEAD, POST, PUT, PATCH, DELETE`
+- **Headers:** `Accept, Authorization, Content-Type, X-Requested-With, X-XSRF-TOKEN`
+
+**If the frontend ever sends a request header outside that list, the browser will block the call at preflight.** The resulting console error does not point back at the backend, so this is worth remembering when adding tracing, locale or feature-flag headers — the header must be added to `config/cors.php` as well.
+
+Origins are now env-driven. `http://localhost:3001` is no longer allowed by default; developers who need it should set `CORS_ALLOWED_ORIGINS` locally (`.env.example` ships both localhost ports).
+
+### Tokens now carry a prefix
+
+Every newly issued Sanctum token starts with `drymh_` after the `<id>|` separator, so a leaked token is recognisable to secret scanners.
+
+**No client change and no forced re-login.** The prefix is hashed into the stored digest and re-hashed on lookup, so tokens issued before this change keep working. Clients must continue to treat the token as an opaque string — do not parse or validate the prefix.
+
+Abilities remain wildcard, deliberately: these are first-party SPA tokens and authorization is enforced by policies and middleware. Nothing to change client-side.
+
+### What was actually at risk
+
+Nothing exploitable in the shipped system. All three findings are `sev:info` and close hazards that require a *future* mistake to become real:
+
+- A token pasted into a log, a support ticket or a public repo was indistinguishable from any other random string — no scanner could flag it.
+- A credentialed CORS surface advertised verbs and headers the API does not serve, and hardcoded developer origins sat in a file that ships to production.
+- `.env.example` carries a publicly-known Reverb signing secret; deployed verbatim, broadcast auth responses could be forged.
+
+### Deploy steps
+
+Code only. No migrations. Set `CORS_ALLOWED_ORIGINS` and a real `REVERB_APP_SECRET`, then run `php artisan app:verify-production-safety` and confirm it exits `0`.
+
+---
+
 ## [2026-07-24] Security — login hardening: timing leak closed, brute-force budgets added (audit #23 / #24)
 
 ### TL;DR
