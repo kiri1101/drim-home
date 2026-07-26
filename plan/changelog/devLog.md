@@ -4,6 +4,42 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-26] Epic #83 · Slice 3 (#79) — agent registration + publishing gate. **Closes audit #25 [SEC-13].**
+
+**Scope:** `profiles.publishing_enabled_at` migration, `RegisterAgentRequest`, `AuthController::registerAgent`, `EnsureAgentApproved` middleware, `MarketActivityPolicy::publish`, `AuthService::register` signature, `RegisterRequest`. Suite **672 → 681 tests / 1838 → 1863 assertions**.
+
+### The defect, restated
+
+`RegisterRequest` accepted `"role": "agent"` on a public unauthenticated endpoint, and the publish route was gated on `role:agent` alone. So a stranger could self-declare as an agent and put live listings in front of renters — who are themselves KYC-gated to *book*. The platform demanded ID from the victim and not from the perpetrator, and under Pure SaaS the visit fee is cash, agent-to-renter, with no escrow to reverse.
+
+### Gate the capability, not the role
+
+The role stays a UX label granted at signup; **publishing** is what requires clearance. The rejected alternative — grant the agent role only after verification — was worse in two ways: it made onboarding wait on a human review queue before an agent could do anything at all, and it could not express "verified agent, publishing frozen pending an investigation", which is the case that actually matters once someone is already inside.
+
+### The role is now a typed parameter, not payload
+
+`AuthService::register()` takes `UserRole $role` (default Renter) plus a `$profileAttributes` array. `$data['role']` is gone entirely. The point is structural: the route decides the role, and a route cannot be forged. A `role` key posted to either endpoint is now inert — covered by a test on both.
+
+### Two gates, deliberately
+
+`agent.approved` middleware sits on the publish route, where it is **visible at the route table**, and returns `403 AGENT_NOT_APPROVED` so a client can render something useful. `MarketActivityPolicy::publish` *also* checks the clearance, so any future call site reaching `authorize('publish', …)` inherits the rule. That duplication is the point: #25 happened because a route group looked sufficient and was not.
+
+**The invariant to carry forward:** `role:agent` no longer implies vetted, so every future agent capability that reaches renters must check the publishing right — not just the role.
+
+### Only the publish route is gated
+
+Properties, draft listings and media stay open to any agent, so a new signup builds inventory while their identity sits in the review queue. That is the whole benefit of gating the capability rather than the role, and gating the group would have thrown it away.
+
+### `publishing_enabled_at` is a timestamp, not a boolean
+
+It records *when* clearance was given, which a flag cannot, and matches how this schema already models state (`profile_completed_at`, `reviewed_at`, `cooldown_until`). The reason for a later revocation goes to `admin_audit_logs`, which already accepts one and is already append-only — so no second column. Not mass-assignable, per the SEC-11 rule for capability-gating columns.
+
+### ⚠️ Deferred to slice 4: what happens to live listings when publishing is revoked
+
+Revocation lands with the admin endpoints in #80. Today, gating `publish` alone means a revoked agent's **already-active listings stay live and remain editable** — `update` is not gated, because an unapproved agent only ever has drafts. Once revocation exists that stops being true, and the answer (auto-archive? freeze edits? leave live pending review?) is a product decision that belongs with the endpoint that creates the situation.
+
+---
+
 ## [2026-07-26] Epic #83 · Slice 2b (#78) — safe email change
 
 **Scope:** `users.pending_email` migration, `EmailChangeService`, `ChangeEmailRequest`, `EmailChangeController`, 2 notifications, 3 routes. Suite **660 → 672 tests / 1788 → 1838 assertions**.

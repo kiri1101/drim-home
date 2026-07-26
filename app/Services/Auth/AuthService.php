@@ -71,11 +71,22 @@ class AuthService
      * resolved from the request IP (the lowest-confidence signal). Explicit
      * and phone-derived answers don't trigger the confirmation UX.
      *
-     * @param  array{first_name: string, last_name: string, email: string, password: string, phone?: string|null, phone_code?: string|null, role?: string|null, country_iso_code?: string|null, device_name?: string|null, referral_code?: string|null}  $data
+     * The role is a typed parameter supplied by the controller, never read from
+     * `$data`. Audit #25 [SEC-13] existed precisely because it *was* request-shaped:
+     * a public endpoint let any caller self-declare `"role": "agent"`. Keeping it
+     * out of the payload means the route decides, and a route cannot be forged.
+     *
+     * @param  array{first_name: string, last_name: string, email: string, password: string, phone?: string|null, phone_code?: string|null, country_iso_code?: string|null, device_name?: string|null, referral_code?: string|null}  $data
+     * @param  array<string, mixed>  $profileAttributes  extra profile columns for role-specific signup (e.g. an agent's agency)
      * @return array{user: User, token: string, requires_country_confirmation: bool}
      */
-    public function register(array $data, ?string $userAgent = null, ?string $ip = null): array
-    {
+    public function register(
+        array $data,
+        ?string $userAgent = null,
+        ?string $ip = null,
+        UserRole $role = UserRole::Renter,
+        array $profileAttributes = [],
+    ): array {
         $inference = $this->countryInference->infer(
             $data['country_iso_code'] ?? null,
             $data['phone'] ?? null,
@@ -83,7 +94,7 @@ class AuthService
             $ip,
         );
 
-        return DB::transaction(function () use ($data, $userAgent, $inference): array {
+        return DB::transaction(function () use ($data, $userAgent, $inference, $role, $profileAttributes): array {
             $user = User::create([
                 'first_name' => $data['first_name'],
                 'last_name' => $data['last_name'],
@@ -93,12 +104,16 @@ class AuthService
                 'phone_code' => $data['phone_code'] ?? null,
             ]);
 
-            $roleName = $data['role'] ?? UserRole::Renter->value;
-            $user->assignRole($roleName);
+            $user->assignRole($role->value);
 
             // forceCreate: country_id and status are not mass-assignable (SEC-11).
             // Every value here is server-derived, never request-shaped.
+            //
+            // publishing_enabled_at is intentionally absent, so it starts null: a
+            // new agent can build inventory but reach no renter until an admin
+            // approves their identity.
             $user->profile()->forceCreate([
+                ...$profileAttributes,
                 'country_id' => $inference->country->id,
                 'active_name' => ProfileActiveName::PERSONAL,
                 'status' => ProfileStatus::ACTIVE,

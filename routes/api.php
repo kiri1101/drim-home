@@ -56,7 +56,10 @@ Route::prefix('v1')->group(function () {
     // (audit SEC-12). Login layers a per-account failed-attempt counter on top,
     // inside AuthService, so distributed attacks on one account are also capped.
     Route::prefix('auth')->group(function () {
+        // Renter signup. The `role` field is gone — agents use their own route, so
+        // the endpoint decides the role rather than the payload (audit #25).
         Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
+        Route::post('/register/agent', [AuthController::class, 'registerAgent'])->middleware('throttle:register');
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
         Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect'])->middleware('throttle:10,1');
         Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback'])->middleware('throttle:10,1');
@@ -148,7 +151,14 @@ Route::prefix('v1')->group(function () {
             Route::get('/my-listings', [ListingController::class, 'myListings']);
             Route::post('/listings', [ListingController::class, 'store']);
             Route::put('/listings/{listing}', [ListingController::class, 'update']);
-            Route::post('/listings/{listing}/publish', [ListingController::class, 'publish']);
+            /*
+             * The one agent action that reaches renters, so the one that needs
+             * clearance (audit #25). Everything else in this group — properties,
+             * draft listings, media — stays open to any agent, so a new signup can
+             * build their inventory while their identity sits in the review queue.
+             */
+            Route::post('/listings/{listing}/publish', [ListingController::class, 'publish'])
+                ->middleware('agent.approved');
             Route::post('/listings/{listing}/archive', [ListingController::class, 'archive']);
             Route::delete('/listings/{listing}', [ListingController::class, 'destroy']);
 

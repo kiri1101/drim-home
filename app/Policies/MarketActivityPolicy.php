@@ -19,9 +19,16 @@ class MarketActivityPolicy
         return $user->id === $listing->user_id;
     }
 
+    /**
+     * Ownership *and* clearance to publish. The `agent.approved` middleware on the
+     * route gives the caller a specific error code; this is the backstop, so any
+     * future call site reaching `authorize('publish', …)` inherits the rule even
+     * if someone forgets the middleware — the failure mode that produced #25.
+     */
     public function publish(User $user, MarketActivity $listing): bool
     {
-        return $user->id === $listing->user_id;
+        return $user->id === $listing->user_id
+            && $user->profile?->publishing_enabled_at !== null;
     }
 
     public function archive(User $user, MarketActivity $listing): bool

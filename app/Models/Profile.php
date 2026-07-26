@@ -31,6 +31,7 @@ use Illuminate\Support\Str;
  * @property string|null $agency_name
  * @property array|null $zone_coverage
  * @property int|null $years_experience
+ * @property Carbon|null $publishing_enabled_at when this agent was cleared to publish; null means they cannot. Never mass-assignable (SEC-11)
  * @property string|null $bio
  * @property string|null $avatar_url
  * @property Carbon|null $profile_completed_at
@@ -106,6 +107,7 @@ class Profile extends Model
             'active_name' => ProfileActiveName::class,
             'zone_coverage' => 'array',
             'profile_completed_at' => 'datetime',
+            'publishing_enabled_at' => 'datetime',
         ];
     }
 
