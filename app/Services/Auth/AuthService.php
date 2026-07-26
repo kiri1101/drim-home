@@ -115,6 +115,11 @@ class AuthService
                 }
             }
 
+            // Safe to queue inside the transaction: the `database` queue connection
+            // sets after_commit, so no worker can pick this up before the user row
+            // it describes is committed.
+            $user->sendEmailVerificationNotification();
+
             $user->load(['roles', 'profile.country']);
             $token = $this->issueToken($user, $data['device_name'] ?? null, $userAgent);
 

@@ -4,6 +4,42 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-26] Epic #83 · Slice 2 (#77) — email verification
+
+**Scope:** `User` implements `MustVerifyEmail`; new `VerifyEmailNotification`, `EnsureEmailVerified` middleware, `EmailVerificationController`; route regrouping; `AuthService::register` sends the link; new factory state. Suite **648 → 660 tests / 1758 → 1788 assertions**. **The platform's first outbound email.**
+
+### The link points at the API, not the SPA
+
+The obvious design — mail a link to the frontend, let the SPA pull `id`/`hash`/`expires`/`signature` off its own URL and rebuild the API call — was rejected. A signed URL is validated against the **exact** URL that was signed, so the SPA would have to reproduce it byte for byte; any difference in parameter order, encoding, or trailing slash invalidates it, and the failure is a 403 the user reads as "your link is broken".
+
+Instead the mail links straight to `GET /api/v1/auth/email/verify/{id}/{hash}`, which verifies and then **redirects** to `FRONTEND_URL/auth/email-verified?status=…`. The signature is checked against the URL it was issued for, the link works from any inbox on any device without the SPA holding a token, and the frontend only needs a static result page reading one query param.
+
+### Public, and why that is not a hole
+
+The endpoint has no `auth` middleware, because it is opened from a mail client where no bearer token exists. The credential is the temporary signature: the URL cannot be forged without `APP_KEY`, and possession of it implies access to the mailbox — which is precisely the fact being proven. The `hash` (a SHA-1 of the address) additionally binds a link to the address it was sent to, so a link issued before an address change cannot confirm the new one. That property is what slice 2b's pending-email flow will rest on.
+
+### Signature validated in the controller, not by `signed` middleware
+
+`ValidateSignature` aborts with a 403 whose body is JSON. This URL is opened by a human in a mail client, so every failure path — bad signature, expired, unknown user, wrong hash — redirects to the SPA with a `status` instead. One consistent surface for the user, rather than a raw error page for two of the four cases.
+
+### Custom middleware rather than Laravel's `verified`
+
+Laravel's redirects to a named `verification.notice` route this API does not define. `EnsureEmailVerified` mirrors `EnsureIdVerified` exactly and returns `403 EMAIL_VERIFICATION_REQUIRED`, so a client branches on a stable code for both gates instead of parsing prose.
+
+### Routes were regrouped rather than re-indented
+
+`verified.email` was added to the main authenticated group's middleware array, and the authenticated `auth/*` block was lifted into its own group **without** the gate. Everything in that exempt group is account identity (`/me`), account exit (`logout`, sessions), or the means to finish confirming (`email/resend`) — gating those would leave an unverified account with no way forward and no way back. Doing it this way kept the diff to a few lines instead of re-indenting ~150.
+
+### Why the existing suite barely moved
+
+`UserFactory` already set `'email_verified_at' => now()`, so every factory-built user was already verified and ~650 tests passed untouched. Only **two** broke, both in `EndToEndLifecycleTest`, and both for the right reason: they register through the API and then use the platform, which now requires confirming first. Fixed by calling `markEmailAsVerified()` in the test — standing in for the user clicking the link — rather than by weakening the gate. New `emailUnverified()` factory state covers the negative cases; named for the email to stay unambiguous next to the unrelated `identityVerified()` KYC state.
+
+### Test gotcha worth remembering
+
+`actingAs()` authenticates with a `TransientToken`, which has no `delete()` — so any test hitting `/auth/logout` (which revokes the current access token) must use a real bearer token instead. `actingAs()` also persists for the whole test, so mixing it with an `Authorization` header does not work: the guard state wins. The logout case had to become its own test.
+
+---
+
 ## [2026-07-26] Epic #83 · Slice 1 (#76) — notification delivery moved onto the queue
 
 **Scope:** new `App\Notifications\QueuedNotification` base class, 8 notification classes rebased onto it, `config/queue.php`, 1 new test file. **Closes the open half of audit #32.** Suite **644 → 648 tests / 1745 → 1758 assertions**, all green.

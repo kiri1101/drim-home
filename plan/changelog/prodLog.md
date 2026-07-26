@@ -4,6 +4,43 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-26] Auth — email verification is now required (epic #83 slice 2)
+
+### TL;DR
+
+**No migration** (`email_verified_at` already existed). **Mail must now actually work** — this is the platform's first outbound email, and registration is useless without it. **Breaking for API clients:** authenticated endpoints now return `403 EMAIL_VERIFICATION_REQUIRED` until the address is confirmed.
+
+### Pre-deployment checklist
+
+- [ ] `MAIL_MAILER` set to a real transport (**not `log`**) with working credentials, on every environment that serves users
+- [ ] `MAIL_FROM_ADDRESS` / `MAIL_FROM_NAME` set to real sender identity
+- [ ] **`FRONTEND_URL` points at the SPA**, not at the API. Verification redirects land on `FRONTEND_URL/auth/email-verified?status=…`; if it points at the API domain the user is bounced somewhere with no page to show them
+- [ ] Queue worker running (from slice 1) — the verification mail is queued, so **with no worker nobody can ever confirm an address and no account can be used**
+- [ ] SPA serves a page at `/auth/email-verified` reading `?status=success|already-verified|invalid`
+
+### Behaviour change
+
+Accounts registered with email + password start **unconfirmed** and are locked out of the platform until they click the emailed link. Social logins are unaffected — the provider has already proved the address, and those accounts continue to be created verified.
+
+Three endpoints stay reachable while unconfirmed, so an account is never stranded: `GET /auth/me`, the session/logout routes, and `POST /auth/email/resend` (rate-limited at `throttle:sensitive`, 5/min).
+
+**New public endpoint:** `GET /api/v1/auth/email/verify/{id}/{hash}` — no auth, temporary signature checked in the handler, `throttle:10,1`. It redirects rather than returning JSON, because it is opened from a mail client.
+
+### Existing accounts
+
+Every existing row has `email_verified_at` set, so nobody is locked out by this deploy. Only accounts created from now on need to confirm.
+
+### Failure modes to watch
+
+- **Mail silently not sending** (`MAIL_MAILER=log`) — registrations succeed, nobody can log in past the gate, and there is no error. Send a test registration through after deploying and confirm the mail arrives.
+- **Link expiry** is 60 minutes by default (`auth.verification.expire`). Users who come back later must use resend.
+
+### Deploy steps
+
+Set the mail env vars → deploy code → confirm the worker is running → register a throwaway account and click the link end to end. No migration.
+
+---
+
 ## [2026-07-26] Infrastructure — notifications are now queued; **a worker is REQUIRED** (audit #32 / epic #83 slice 1)
 
 ### TL;DR
