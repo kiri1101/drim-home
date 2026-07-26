@@ -4,6 +4,38 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-26] Epic #83 · Slice 2b (#78) — safe email change
+
+**Scope:** `users.pending_email` migration, `EmailChangeService`, `ChangeEmailRequest`, `EmailChangeController`, 2 notifications, 3 routes. Suite **660 → 672 tests / 1788 → 1838 assertions**.
+
+### Why not "write the new address and revoke verified"
+
+That is the obvious implementation and it **hands the account to whoever performed the change**. Anyone with a session — a stolen token, a borrowed laptop, an XSS payload — sets the address to their own. Even unverified, the login identity has moved: the real owner can no longer sign in as themselves and has no way to discover why, because every notice the platform sends now goes to the attacker.
+
+So the account's identity never moves on request. `users.email` is untouched until the new mailbox proves itself, and the **current** address is told immediately, with a cancel link. The window in which an attacker controls the account is the window in which the owner is being actively warned and can end it themselves.
+
+### The hash makes links self-revoking
+
+Both links carry `sha1(pending_email)`. Confirm and cancel each re-derive that from the row and compare, so **any link in flight dies the moment the pending change is cancelled or replaced** — no token table, no revocation list, no expiry sweep. Cancelling is a single column write that invalidates every outstanding link by construction. Same property slice 2 relied on to stop a pre-change link confirming a post-change address.
+
+### `pending_email` is deliberately not unique
+
+Two people may legitimately request the same address; only the first to *confirm* should get it. A unique index would reject the second request outright, which also leaks that someone else is mid-claim. The arbiter is the existing unique constraint on `users.email`, checked at confirmation time with a `UniqueConstraintViolationException` catch as the race backstop — the same shape `VerificationService::approve` uses for the document-hash invariant.
+
+### Social-only accounts are refused, for now
+
+They have no password (see the SEC-9 constant-hash fix), so there is nothing to re-authenticate against, and an email change with no re-auth is exactly the takeover this slice exists to prevent. They get `422 EMAIL_CHANGE_REQUIRES_PASSWORD` rather than a silent failure. **The follow-up that unblocks them is a set-a-password flow for social accounts** — worth filing when someone actually needs it. Note the change would otherwise be safe: `SocialAuthService` matches on `social_provider_id` first and only falls back to email for account linking, so a local address change does not break social sign-in.
+
+### The change endpoint sits outside the verified-email gate
+
+On purpose. Someone who mistypes their address at registration can never confirm it — they cannot read the mailbox — and slice 2 gates every other route. Without this escape hatch a typo is an unrecoverable account. Re-authentication by password is what keeps it safe despite being reachable unverified.
+
+### The warning email masks the new address
+
+It reports `n***@example.test`, not the full address. The notice needs to say *that* a change was requested, not *what to* — otherwise it becomes a way to read back an address someone else typed into your account.
+
+---
+
 ## [2026-07-26] Epic #83 · Slice 2 (#77) — email verification
 
 **Scope:** `User` implements `MustVerifyEmail`; new `VerifyEmailNotification`, `EnsureEmailVerified` middleware, `EmailVerificationController`; route regrouping; `AuthService::register` sends the link; new factory state. Suite **648 → 660 tests / 1758 → 1788 assertions**. **The platform's first outbound email.**

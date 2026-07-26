@@ -41,6 +41,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
+ * @property string|null $pending_email an address awaiting confirmation; never mass-assignable, since it becomes the login identity
  */
 #[
     Fillable([

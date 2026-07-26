@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
@@ -67,6 +68,15 @@ Route::prefix('v1')->group(function () {
         Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
             ->middleware('throttle:10,1')
             ->name('api.v1.auth.email.verify');
+
+        // Same reasoning: opened from an inbox, signature is the credential.
+        Route::get('/email/change/confirm/{id}/{hash}', [EmailChangeController::class, 'confirm'])
+            ->middleware('throttle:10,1')
+            ->name('api.v1.auth.email.change.confirm');
+
+        Route::get('/email/change/cancel/{id}/{hash}', [EmailChangeController::class, 'cancel'])
+            ->middleware('throttle:10,1')
+            ->name('api.v1.auth.email.change.cancel');
     });
 
     // CinetPay payment notification webhook (public — signature verified inside)
@@ -105,6 +115,11 @@ Route::prefix('v1')->group(function () {
         Route::post('/logout-everywhere', [SessionController::class, 'logoutEverywhere']);
 
         Route::post('/email/resend', [EmailVerificationController::class, 'resend'])
+            ->middleware('throttle:sensitive');
+
+        // Unverified-accessible on purpose: someone who mistyped their address at
+        // registration can never confirm it, so this is their only way out.
+        Route::post('/email/change', [EmailChangeController::class, 'request'])
             ->middleware('throttle:sensitive');
     });
 
