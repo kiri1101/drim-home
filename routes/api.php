@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
+use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
 use App\Http\Controllers\Api\V1\Chat\ConversationController;
@@ -58,6 +59,14 @@ Route::prefix('v1')->group(function () {
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
         Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect'])->middleware('throttle:10,1');
         Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback'])->middleware('throttle:10,1');
+
+        // Public because it is opened from an inbox, where no bearer token exists.
+        // The temporary signature is the credential; it is validated in the
+        // controller rather than by `signed` middleware so failures can redirect
+        // to the SPA instead of showing a mail client a raw 403.
+        Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
+            ->middleware('throttle:10,1')
+            ->name('api.v1.auth.email.verify');
     });
 
     // CinetPay payment notification webhook (public — signature verified inside)
@@ -81,18 +90,28 @@ Route::prefix('v1')->group(function () {
     Route::get('/agents/{user}/reviews', [ReviewController::class, 'agentReviews']);
     Route::get('/trust-scores/{user}', [TrustScoreController::class, 'show']);
 
+    /*
+     * Authenticated but reachable with an unconfirmed email address. Everything
+     * here is either account identity (who am I), account exit (log out), or the
+     * means to finish confirming — locking a user out of these would leave an
+     * unverified account with no way forward and no way back.
+     */
+    Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->prefix('auth')->group(function () {
+        Route::post('/logout', [AuthController::class, 'logout']);
+        Route::get('/me', [AuthController::class, 'me']);
+
+        Route::get('/sessions', [SessionController::class, 'index']);
+        Route::delete('/sessions/{id}', [SessionController::class, 'destroy'])->whereNumber('id');
+        Route::post('/logout-everywhere', [SessionController::class, 'logoutEverywhere']);
+
+        Route::post('/email/resend', [EmailVerificationController::class, 'resend'])
+            ->middleware('throttle:sensitive');
+    });
+
     // Auth routes (authenticated). `throttle:api` is the baseline per-user cap;
-    // sensitive writes layer a tighter `throttle:sensitive` on top.
-    Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->group(function () {
-        Route::prefix('auth')->group(function () {
-            Route::post('/logout', [AuthController::class, 'logout']);
-            Route::get('/me', [AuthController::class, 'me']);
-
-            Route::get('/sessions', [SessionController::class, 'index']);
-            Route::delete('/sessions/{id}', [SessionController::class, 'destroy'])->whereNumber('id');
-            Route::post('/logout-everywhere', [SessionController::class, 'logoutEverywhere']);
-        });
-
+    // sensitive writes layer a tighter `throttle:sensitive` on top. `verified.email`
+    // gates the platform itself: an account is inert until its address is confirmed.
+    Route::middleware(['auth:sanctum', 'active', 'throttle:api', 'verified.email'])->group(function () {
         // Profile (self-management — every user has a profile)
         Route::get('/profile', [ProfileController::class, 'show']);
         Route::patch('/profile', [ProfileController::class, 'update']);

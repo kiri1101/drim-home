@@ -102,6 +102,19 @@ class UserFactory extends Factory
     }
 
     /**
+     * Leave the email address unconfirmed.
+     *
+     * The default state verifies it, so the whole existing suite keeps working
+     * unchanged now that `verified.email` gates the authenticated routes. Named
+     * for the email specifically to stay unambiguous next to
+     * {@see self::identityVerified()}, which is the unrelated KYC gate.
+     */
+    public function emailUnverified(): static
+    {
+        return $this->state(fn (): array => ['email_verified_at' => null]);
+    }
+
+    /**
      * Mark the user as identity-verified by attaching an APPROVED
      * IdentityVerification record. Required for booking visits after
      * Phase 14's KYC gate landed on POST /api/v1/visits.

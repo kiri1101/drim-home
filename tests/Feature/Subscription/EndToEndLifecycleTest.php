@@ -115,6 +115,10 @@ it('user in grace pays via CinetPay → webhook activates sub → grace clears',
     ])->assertCreated();
 
     $user = User::query()->where('email', 'pay-grace@example.test')->firstOrFail();
+    // Stand in for the user clicking the emailed link — the platform is gated on
+    // a confirmed address, so a real lifecycle passes through this step.
+    $user->markEmailAsVerified();
+
     $plan = Plan::query()->where('slug', 'renter-premium')->firstOrFail();
 
     // Travel into the grace window (day 31).
@@ -225,6 +229,8 @@ it('referral signup gives both inviter and invitee a referral grant visible on /
     ])->assertCreated();
 
     $invitee = User::query()->where('email', 'invitee-e2e@example.test')->firstOrFail();
+    // Stand in for the invitee clicking the emailed link before using the platform.
+    $invitee->markEmailAsVerified();
 
     expect(UserGrant::query()
         ->where('user_id', $inviter->id)

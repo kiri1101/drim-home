@@ -9,8 +9,10 @@ use App\Enums\ProfileStatus;
 use App\Enums\SocialProvider;
 use App\Enums\VerificationStatus;
 use App\Models\Concerns\HasUuid;
+use App\Notifications\VerifyEmailNotification;
 use App\Services\Subscription\FeatureGateService;
 use Database\Factories\UserFactory;
+use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -54,10 +56,23 @@ use Laravel\Sanctum\HasApiTokens;
     ])
 ]
 #[Hidden(['password', 'remember_token'])]
-class User extends Authenticatable
+class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasUuid, Notifiable, SoftDeletes;
+
+    /**
+     * Send the verification link.
+     *
+     * Overridden so the mail goes through our own queued notification rather than
+     * the framework's, which builds a link to a `verification.verify` web route
+     * this API does not have. See {@see VerifyEmailNotification} for why the link
+     * targets the API directly instead of the SPA.
+     */
+    public function sendEmailVerificationNotification(): void
+    {
+        $this->notify(new VerifyEmailNotification);
+    }
 
     /**
      * Get the attributes that should be cast.
