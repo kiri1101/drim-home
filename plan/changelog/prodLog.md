@@ -4,6 +4,57 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-26] Infrastructure — notifications are now queued; **a worker is REQUIRED** (audit #32 / epic #83 slice 1)
+
+### TL;DR
+
+**No migration. No env var change. No API contract change.** One new operational requirement, and it is a hard one: **the deployment must run `php artisan queue:work` from now on, or users stop receiving notifications.**
+
+### ⚠️ This supersedes a promise made in this log
+
+The entries dated **2026-05-24** and **2026-07-26** (chat index / bounded scans) both state that notifications are synchronous and that **no queue worker is required**. As of this deploy that is **no longer true**. Do not follow those entries when provisioning an environment — they are kept for history, not for guidance.
+
+The change is safe to make now because the worker is part of the deployment; it was correctly refused twice before, when it was not.
+
+### Pre-deployment checklist
+
+- [ ] A supervised `php artisan queue:work` process exists on every environment that serves users (local, test VPS, production VPS)
+- [ ] `QUEUE_CONNECTION=database` is set (already the default in `.env.example`)
+- [ ] `php artisan queue:restart` is part of the deploy script, **after** the code is in place
+- [ ] Someone or something watches the `failed_jobs` table
+
+### Why the worker is not optional
+
+Notification delivery no longer happens inside the request that triggers it — it is pushed to the `jobs` table for a worker to process. With no worker running, jobs accumulate in that table and **are never delivered**. There is no error, no exception, and no failed HTTP response: the user simply never receives the notification. This is a silent failure by construction, which is why it is called out this loudly.
+
+### Worker configuration
+
+Run under a process supervisor (systemd or Supervisor) so it restarts on crash and on boot:
+
+```
+php artisan queue:work --queue=default --tries=3 --max-time=3600
+```
+
+`--max-time=3600` recycles the process hourly, which bounds any memory growth from a long-lived PHP process.
+
+**`queue:restart` must run on every deploy.** A worker holds the application in memory, so without it the old code keeps processing jobs indefinitely after a release.
+
+### Retry and failure behaviour
+
+Each notification attempts delivery **3 times**, waiting 10s, then 60s, then 300s between attempts. After the third failure the job is written to `failed_jobs` with its exception. Inspect with `php artisan queue:failed`, replay with `php artisan queue:retry <id>` (or `all`).
+
+Jobs are now dispatched **after** the surrounding database transaction commits (`after_commit` on the `database` connection). This prevents a worker from processing a job whose subject row has not been committed yet.
+
+### Rollback
+
+Revert the code. Any jobs already queued but not yet processed will remain in the `jobs` table; drain them by running a worker on the old code before rolling back further, or accept the loss of those notifications (all are informational — none carry money or state changes).
+
+### Deploy steps
+
+Deploy code → `php artisan queue:restart` → confirm the worker is running (`php artisan queue:monitor default`). No migration.
+
+---
+
 ## [2026-07-26] Performance — chat inbox index + bounded scheduled scans (audit #31 / #32)
 
 ### TL;DR

@@ -5,8 +5,6 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Events\Grants\IdentityVerified;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 
 /**
  * In-app confirmation that the user's identity verification was approved and a
@@ -15,10 +13,8 @@ use Illuminate\Notifications\Notification;
  * reward copy) until the Phase 12 config registry can supply it.
  * Dispatched from a listener on {@see IdentityVerified}.
  */
-class IdentityVerifiedNotification extends Notification
+class IdentityVerifiedNotification extends QueuedNotification
 {
-    use Queueable;
-
     /**
      * @return array<int, string>
      */

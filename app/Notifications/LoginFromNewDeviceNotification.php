@@ -5,18 +5,14 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Events\Auth\LoginFromNewDevice;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 
 /**
  * In-app security notice that a login occurred from a device the account had
  * not been seen on before. Dispatched from a listener on
  * {@see LoginFromNewDevice}.
  */
-class LoginFromNewDeviceNotification extends Notification
+class LoginFromNewDeviceNotification extends QueuedNotification
 {
-    use Queueable;
-
     public function __construct(private readonly string $deviceName) {}
 
     /**
