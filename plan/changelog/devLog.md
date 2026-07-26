@@ -4,6 +4,61 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-26] Wave 3 · #29 [HIGH-1] + #30 [HIGH-2] — listing query performance
+
+**Commit:** `4fdbb4d`. **Scope:** 6 query sites, `MarketActivityResource`, 1 new migration, 2 new test files. **Closes the last two `sev:high` findings in the audit** and opens Wave 3.
+
+### #29 — the N+1, and why the recommended fix was the wrong one
+
+`MarketActivityResource::toArray()` reads `$this->currency` and `$this->country` on every item. None of the five list queries eager-loaded them, so each row lazily fired two extra queries. Measured before the fix — adding 6 listings to each endpoint:
+
+| Endpoint | queries at 2 rows | at 8 rows |
+|---|---|---|
+| `GET /v1/listings` | 12 | 24 |
+| `GET /v1/my-listings` | 12 | 22 |
+| `GET /v1/visits` | 14 | 25 |
+| `GET /v1/conversations` | 11 | 22 |
+| `GET /v1/saved-listings` | 11 | 23 |
+
+A 100-row page therefore cost ~200 avoidable round-trips on the busiest public endpoint in the application.
+
+**The audit recommends gating `currency`/`country` behind `whenLoaded()` and adding them to each list query. The first half of that is wrong here, and acting on it would have shipped a regression.**
+
+Two facts the finding did not account for:
+
+1. **`market_activities.currency_id` and `.country_id` are both `NOT NULL`** (set in the `2026_04_27` migration, which backfills then flips them). Every listing has both. They are *guaranteed* fields, not optional embeds like `property`, `user` or `media` — which is precisely what `whenLoaded()` exists to express.
+2. **The audit enumerates 5 of the 11 `MarketActivityResource` construction sites.** The other six are single-item responses — `show`, `store`, `update`, `publish`, `archive` — plus three nested embeds. Under `whenLoaded()` those five mutation responses would have **silently dropped `currency` and `country`** from their payloads, because nothing there eager-loads them.
+
+Gating a guaranteed field on eager-loading discipline converts a performance bug into a contract bug: the failure mode changes from "slow" to "a documented field vanished, and no test noticed". That is strictly worse. So the fields stay unconditional, the six *query* sites gained the eager loads, and the resource's `loadMissing` is kept — now documented as a safety net rather than a loading strategy. It is a no-op on every collection path, and on the single-model responses it costs two queries for one row instead of two per row.
+
+Note the `loadMissing` was never itself the bug. Removing it changes nothing: `$this->country->iso_code` lazy-loads on attribute access regardless. The bug was always the missing `with()`.
+
+### #30 — why `country_id` had no index
+
+The geo-fenced browse always runs `WHERE status = 'active' AND country_id = ? ORDER BY created_at DESC`, and the fence applies to every guest and every non-admin.
+
+**On PostgreSQL `foreignId()->constrained()` creates the foreign key but not an index** — unlike MySQL/InnoDB, where the engine indexes FK columns automatically. This is a recurring trap in this schema (MED-1 `conversation_participants.user_id` is the same defect) and worth internalising: on PG, an FK is not an index.
+
+None of the existing indexes served the path either. Single-column `status` is barely selective (most rows are active) and the `(property_id, status, type)` composite leads with the wrong column. New migration adds `(country_id, status, created_at)`.
+
+**Column order is load-bearing** and is documented in the migration: `country_id` leads because it is the equality predicate present on every request; `status` follows as the second equality; `created_at` trails so the default ordering is satisfied by the index rather than a sort node. `created_at` is indexed ASC despite the `DESC` sort — a btree scans backwards for free, so a second DESC index would be redundant.
+
+### Tests — asserting the shape of a cost, not a number
+
+9 new tests, TDD with red verified first.
+
+The N+1 tests assert that **query count does not change as rows are added**, rather than pinning an absolute count. An absolute number would break on every unrelated eager-load edit while proving nothing about scaling — the property under test is the derivative, not the value.
+
+**A test-isolation bug found while going green, worth remembering.** After the fix, three endpoints reported *fewer* queries with *more* rows (10→8, 12→11, 9→8) — impossible if the test measured what it claimed. Cause: `$this->actingAs($agent)` passes the *same in-memory User instance* to both requests. The first request's auth middleware calls `hasRole()` and loads `profile`, Eloquent memoizes those relations onto that instance, and the second request skips them. The comparison was measuring model warm-up, not row count. Each measured request now acts as `$user->fresh()`, which is also what production does — every request rehydrates the user from the database.
+
+Worth noting the fix was proven independently of that: the public-browse and saved-listings tests went red→green with **no test change at all**, and the magnitudes (+10 to +12 queries for 6 rows) were an order of magnitude beyond the ±2 warm-up artifact.
+
+For #30, the index tests assert the index definition (pinning **column order**, the thing a future edit could silently break) and use `SET LOCAL enable_seqscan = off` before an `EXPLAIN` to prove the planner *can* serve the predicate and ordering from the index without a sort node. A plain "must not Seq Scan" assertion would have been meaningless — the planner correctly prefers a sequential scan on a near-empty test table, so such a test would either fail honestly or require thousands of seeded rows per run.
+
+**635 passed (1730 assertions)**, Pint clean repo-wide.
+
+---
+
 ## [2026-07-26] Wave 2 · #26 [SEC-14] + #27 [SEC-15] + #28 [SEC-16] — config hardening
 
 **Commit:** `50268ee`. **Scope:** `config/cors.php`, `config/sanctum.php`, both auth services' token mint, `VerifyProductionSafety`, `.env.example`, 3 new test files. Closes the last three config-only findings in Wave 2; **#25 remains, blocked on a product decision.**

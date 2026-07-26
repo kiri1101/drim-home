@@ -14,6 +14,19 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class MarketActivityResource extends JsonResource
 {
     /**
+     * `currency` and `country` are guaranteed fields, not optional embeds:
+     * `market_activities.currency_id` and `.country_id` are both NOT NULL, so
+     * every listing has both. They stay unconditional here rather than moving
+     * behind `whenLoaded()` — gating a guaranteed field on eager-loading
+     * discipline would turn any forgotten `with()` into a silently truncated
+     * response, trading a performance bug for a contract bug.
+     *
+     * The `loadMissing` below is therefore a safety net, not the loading
+     * strategy. Audit HIGH-1 (#29) added `currency`/`country` to all five list
+     * queries plus `show()`, so it is a no-op on every collection path. What
+     * remains are the single-model mutation responses, where it costs two
+     * queries for one row instead of two per row.
+     *
      * @return array<string, mixed>
      */
     public function toArray(Request $request): array

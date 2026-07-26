@@ -24,7 +24,13 @@ class SavedListingController extends Controller
     {
         $savedListings = $request->user()
             ->savedListings()
-            ->with(['marketActivity.property.propertyType', 'marketActivity.property.location', 'marketActivity.property.media'])
+            ->with([
+                'marketActivity.property.propertyType',
+                'marketActivity.property.location',
+                'marketActivity.property.media',
+                'marketActivity.currency',
+                'marketActivity.country',
+            ])
             ->latest()
             ->paginate(min($request->integer('per_page', 15), 100));
 

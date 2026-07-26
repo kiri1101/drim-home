@@ -118,7 +118,7 @@ class ChatService
     {
         return Conversation::query()
             ->whereHas('participants', fn ($q) => $q->where('user_id', $user->id)->whereNull('deleted_at'))
-            ->with(['participants.user', 'latestMessage.sender', 'visit', 'marketActivity'])
+            ->with(['participants.user', 'latestMessage.sender', 'visit', 'marketActivity.currency', 'marketActivity.country'])
             ->latest('updated_at')
             ->paginate(min((int) ($filters['per_page'] ?? 20), 100));
     }

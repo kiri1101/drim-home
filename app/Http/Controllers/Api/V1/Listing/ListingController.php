@@ -93,7 +93,7 @@ class ListingController extends Controller
             abort(404);
         }
 
-        $listing->load(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'media']);
+        $listing->load(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'media', 'currency', 'country']);
 
         return response()->json([
             'data' => new MarketActivityResource($listing),
@@ -107,7 +107,7 @@ class ListingController extends Controller
     {
         $listings = $request->user()
             ->marketActivities()
-            ->with(['property.propertyType', 'property.location', 'media'])
+            ->with(['property.propertyType', 'property.location', 'media', 'currency', 'country'])
             ->latest()
             ->paginate(min($request->integer('per_page', 15), 100));
 

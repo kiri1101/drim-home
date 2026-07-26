@@ -4,6 +4,37 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-26] Performance — listing browse N+1 removed, search index added (audit #29 / #30)
+
+### TL;DR
+
+**One migration to run.** No env vars, no API contract change, no client changes. Pure performance work — the last two `sev:high` findings from the 2026-07 audit.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate` — adds `market_activities_country_id_status_created_at_index`
+
+### ⚠️ Index-build lock — read before deploying onto real data
+
+`2026_07_26_153457_add_search_index_to_market_activities.php` issues a plain `CREATE INDEX`, **not `CREATE INDEX CONCURRENTLY`**, so it takes an `ACCESS EXCLUSIVE` lock on `market_activities` and blocks reads and writes to that table for the duration of the build.
+
+Harmless on the current unlaunched database, where the table is empty and the build is instant. **This is the same caveat already recorded for the Wave-1 concurrency migration** — see the entry dated 2026-07-07. Before the first deploy onto a populated database, both should be reviewed together and rewritten to build `CONCURRENTLY` outside a transaction.
+
+### What was fixed
+
+- **N+1 on `currency` + `country`** — `MarketActivityResource` reads both on every item, but no list query eager-loaded them, so each row cost two extra queries. A 100-row page issued roughly 200 avoidable round-trips. Five list endpoints were affected: `/v1/listings`, `/v1/my-listings`, `/v1/visits`, `/v1/conversations`, `/v1/saved-listings`, plus the single-listing `show`. All now eager-load, and regression tests assert the query count no longer grows with row count.
+- **Missing search index** — the geo-fenced browse (`status = 'active' AND country_id = ? ORDER BY created_at DESC`, applied to every guest and non-admin request) had no index to serve it. On PostgreSQL a foreign key does **not** create an index, so `country_id` was unindexed and the browse degraded to a sequential scan plus a sort as the table grew.
+
+### Client impact
+
+None. Response shapes are unchanged — `currency` and `country` were and remain unconditional on every listing payload. Both columns are `NOT NULL`, so these fields are guaranteed and were deliberately *not* moved behind conditional loading, which would have dropped them from the single-listing and mutation responses.
+
+### Deploy steps
+
+`php artisan migrate`, then deploy code. No ordering constraint between the two — the eager loads work with or without the index, and the index is inert until queried.
+
+---
+
 ## [2026-07-26] Security — CORS tightened, tokens prefixed, deploy guard extended (audit #26 / #27 / #28)
 
 ### TL;DR
