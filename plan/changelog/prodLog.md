@@ -4,6 +4,44 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-26] Auth — email address changes, staged and reversible (epic #83 slice 2b)
+
+### TL;DR
+
+**One migration.** No env var change. No breaking change to existing endpoints — this is new surface only. Depends on slice 2's mail configuration and slice 1's queue worker.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate` — adds nullable `users.pending_email`
+- [ ] SPA serves a page at `/auth/email-changed` reading `?status=success|cancelled|invalid|unavailable`
+- [ ] Mail working (same requirement as slice 2 — two more mails join the flow)
+
+### What it does
+
+`POST /auth/email/change` (authenticated, `throttle:sensitive`, requires the current password) stages a new address in `pending_email`. **`users.email` is not touched.** Two mails go out: a confirmation to the new address, and a warning with a cancel link to the current one. The change lands only when the new address confirms.
+
+**Two new public endpoints**, both signature-checked and redirecting to the SPA: `/auth/email/change/confirm/{id}/{hash}` and `/auth/email/change/cancel/{id}/{hash}`.
+
+### Why it is built this way
+
+Writing the new address immediately would let anyone holding a session move the account's login identity and lock the owner out silently. Staging it means the owner is warned at an address they still control, and can cancel it themselves.
+
+### Known limitation
+
+**Social-only accounts cannot change their email** — they have no password to re-authenticate with, and they get `422 EMAIL_CHANGE_REQUIRES_PASSWORD`. Support should expect this. Unblocking it needs a set-a-password flow for social accounts, not yet built.
+
+### Operational notes
+
+- Links expire after `auth.verification.expire` (60 min default). Cancelling invalidates any outstanding confirm link immediately.
+- If someone else registers the pending address before it is confirmed, the confirm redirect reports `status=unavailable` and the account keeps its current address.
+- Confirming sets `email_verified_at` — proving control of the new mailbox *is* verification. Identity verification (KYC) is deliberately untouched, so an agent does not lose publishing rights over a mailbox change.
+
+### Deploy steps
+
+`php artisan migrate`, then deploy code. The column is inert until the new endpoints are used.
+
+---
+
 ## [2026-07-26] Auth — email verification is now required (epic #83 slice 2)
 
 ### TL;DR
