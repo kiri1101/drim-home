@@ -2593,3 +2593,92 @@ Harmless on the current unlaunched database, which is why each was individually 
 ### ▶️ Resume point
 
 **Wave 3 remaining:** #33 (~12 uncached admin aggregates), #34 (leading-wildcard `ILIKE` full scan on admin user search), #35/#36/#37 (reference-data, location-tree and map-query caching), #38 (`INFO-1` — intentional; document and close). **Wave 4** (#39–#60) is the largest and lowest-risk, and contains the #40/#41/#42 triple that is one escrow defect filed three times.
+
+---
+
+## 2026-07-26 (later) — Both blocking decisions answered, and #25 grew into an epic
+
+The two questions above were taken up in order. Neither produced the answer the audit expected, and the first one turned out to be the seed of a much larger piece of work.
+
+### #32 — the queue worker exists after all
+
+**Answered: yes, the deployment runs a worker.** Mailtrap SMTP is configured for development; the production mail transport is still open and will be chosen on cost, deliverability into African inboxes, and bounce-webhook support.
+
+That reverses the rejection recorded earlier today. Worth being precise about why, because the changelog now contains both the refusal and the reversal within hours of each other: **the finding never changed, its premise did.** When it was rejected, the only channel was `database` and no worker was running, so queueing meant deferring a cheap insert onto a queue nothing drained — silent non-delivery. Once a worker exists *and* mail is on the critical path, async delivery stops being an optimisation and becomes a reliability requirement.
+
+### #25 — the answer was a redesign, not a yes/no
+
+The initial analysis offered three options and recommended making the agent role a promotion granted after verification. **The user proposed something better**, and it superseded that recommendation wholesale:
+
+> The agent role is granted at signup so they get a dashboard immediately and can prepare listings; **publishing** is the gated capability, cleared by admin approval and revocable independently.
+
+Two advantages the original recommendation could not match. Onboarding no longer waits on a human review queue before an agent can do anything. And it can express *"verified agent, publishing frozen pending an investigation"* — the case that actually matters once a bad actor is already inside, whether they slipped through the checks or went bad later. Identity is a point-in-time judgment; permission to trade is an ongoing one, and they should not be the same field.
+
+### Three things in the proposed design were already built, and would have been rebuilt
+
+The design conversation was mostly a mapping exercise, because the proposal overlapped heavily with shipped subsystems:
+
+| Proposed | Already exists | Verdict |
+|---|---|---|
+| `isVerified` boolean on the agent profile | Whole Phase 13 KYC subsystem: `identity_verifications`, private-disk uploads, admin review queue, rejection reasons, attempt caps, cooldowns, `verification_audit_logs` | **Rejected.** A boolean forks the source of truth and discards the partial unique index on `document_number_hash` — the anti-Sybil primitive that makes a ban durable. One national ID backs one approved account, forever; a boolean resets with every new email. |
+| `ListingQuota` model + table | Phase 11: `features` + `plan_feature` JSONB, `FeatureGateService` with tier ordering, grants and grace | **Rejected.** Quotas *are* in the database already. The defect is that `FeatureGate::can()`/`limit()` have **zero call sites** — the paid tiers enforce nothing. A second table would leave the subscription the user actually paid for unconsulted. |
+| ID images in the registration payload | Authenticated `POST /verifications` with `throttle:sensitive`, attempt cap, cooldown | **Rejected.** Registration is public; files there are an unauthenticated upload surface, and every one of those protections depends on knowing who is uploading. |
+| `canPublish` flag | Nothing | **Accepted** — the best idea in the exchange, and now `profiles.publishing_enabled_at`. |
+| Audit log of "all actions by all actors" | `admin_audit_logs` + `verification_audit_logs`, both append-only, admin-visible | **Scoped down** to a whitelisted security/money event set. Logging literally everything is a write on every request, unbounded growth, and the juiciest table in a breach. |
+
+The consequence nobody had priced: **the design puts email on the critical path**, and the platform had never sent one (`MAIL_MAILER=log` in every env, no `app/Mail`, all notifications `database`-only). That is what forced the #32 answer from the product side rather than the audit side.
+
+### PostHog and SUPERADMIN
+
+Product analytics will be **PostHog**, kept strictly separate from the audit log — different purpose, retention, storage and audience. The audit log is forensic and stays in Postgres; analytics is behavioural, goes to a third party, and is keyed on **user UUID, never email or phone**, inheriting the PII discipline already established. Hosting region matters for data residency given the platform handles national ID documents in the CEMAC market; not yet chosen.
+
+**SUPERADMIN** is a single account (the owner). Hired staff get ADMIN and work under it; SUPERADMIN does everything ADMIN does plus manages admin accounts, and is the sole audience for the audit log. Same `drim-home-fo-admin` frontend.
+
+---
+
+## 2026-07-26 (later still) — Epic #83 filed; slices 1–3 shipped
+
+#25 was too small a container for the above, so the work was filed as **epic #83** with seven slices, and #25 cross-linked as superseded.
+
+| Issue | Slice | Status |
+|---|---|---|
+| #76 | Queue worker + queued notifications (**also closed #32**) | ✅ merged `65fff29` |
+| #77 | Email verification | ✅ merged `6959ba0` |
+| #78 | Safe email change (pending-email pattern) | ✅ merged `7a0343d` |
+| #79 | Agent registration + publishing gate (**closes #25**) | ✅ PR #87, CI green, **awaiting merge** |
+| #80 | KYC extended: back-of-ID, rejection email, publishing grant | pending |
+| #81 | Enforce `max_active_listings` via the existing gate | pending |
+| #82 | SUPERADMIN + audit consolidation | pending |
+
+**644 → 681 tests / 1745 → 1863 assertions.** Per-slice reasoning is in `plan/changelog/devLog.md`; deployment consequences in `prodLog.md`. The decisions that should not be re-litigated are recorded in the epic body on GitHub.
+
+### The thread running through all three slices
+
+Each one turned out to hinge on the same question: **where does a security property live so that it cannot be forgotten?**
+
+- **#76** — `after_commit` went on the *queue connection*, not the notification class. (It also had to: `Illuminate\Bus\Queueable` already declares `$afterCommit`, and redeclaring it typed is a fatal trait-composition error.) A safety property every future job must remember is one that will eventually be missed.
+- **#77/#78** — the verification and change links carry `sha1(email)` / `sha1(pending_email)`, re-derived from the row on use. **State changes revoke outstanding links automatically** — no token table, no revocation list, no expiry sweep. Cancelling a pending change is one column write that kills every link in flight.
+- **#79** — the role became a *typed parameter* on `AuthService::register` rather than a key in the payload. The route decides, and a route cannot be forged. The clearance check then went in **two** places — `agent.approved` middleware at the route table *and* `MarketActivityPolicy::publish` — because #25's failure mode was precisely "a route group looked sufficient and was not".
+
+### Invariants created
+
+- **`role:agent` no longer implies vetted.** Every current and future agent capability that reaches renters must check the publishing right, not just the role.
+- **Email verification ⊥ identity verification.** Changing an address must never reset KYC or revoke publishing — an agent must not lose their livelihood over a mailbox change.
+- **A queue worker is now mandatory in every environment that serves users.** Without one, notifications and verification mail are never delivered, silently, and no account can be confirmed.
+
+### Known gaps carried forward
+
+1. **Social-only accounts cannot change their email** (`422 EMAIL_CHANGE_REQUIRES_PASSWORD`) — no password means nothing to re-authenticate against. Unblocked by a set-a-password flow for social accounts; **not yet filed.**
+2. **Existing agent rows lose publishing on deploy** — `publishing_enabled_at` defaults to null with no backfill. Intentional, but it will look like a regression on the seeded test VPS.
+3. ⚠️ **`FRONTEND_URL` is set to `https://drim-home.test`** (the API domain) in the local `.env`. Verification and email-change redirects land there. Must point at the Nuxt SPA before either flow works end to end.
+4. The **three `CONCURRENTLY`-less index migrations** are now **five** — slices 2b and 3 each added a column, not an index, so the pre-launch blocker itself is unchanged, but re-check before the first deploy onto real data.
+
+### ▶️ Open decision for slice 4 (#80)
+
+**What happens to an agent's already-live listings when publishing is revoked?** Today `publish` is gated but `update` is not, because an unapproved agent only ever has drafts — so the question is moot. It stops being moot the moment #80 adds the revoke endpoint. Options: auto-archive, freeze edits, or leave live pending review. Product call, needed before #80 ships.
+
+### ▶️ Resume point
+
+**Next: slice 4 (#80)** — third document image (`document_back_path`), rejection email (the reason is already persisted, nothing notifies), auto-grant publishing on KYC approval via the existing `IdentityVerified` event, and admin revoke/restore with a reason through `AdminAuditService`. Worth building alongside it: upholding a report against an agent should offer "freeze publishing", which turns two half-features into one enforcement loop.
+
+The **2026-07 audit backlog is unchanged** — Wave 3 still has #33–#38, Wave 4 still has #39–#60. Epic #83 was inserted ahead of it by the #25 decision, not instead of it.
