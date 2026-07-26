@@ -2529,3 +2529,67 @@ Six existing fixtures across three admin test files used `profile->update(['stat
 **#26, #27, #28** (Sanctum wildcard abilities, CORS wildcards, `APP_DEBUG=true` in `.env.example`) are all config-only `sev:info` items and would land cleanly as one hardening commit.
 
 **#25** (self-service agent role, no id-gate on listing publish) is **not purely a security fix** — whether agents should be admin-approved or KYC-gated at launch is a product decision, and the right code follows from that answer. Flagged for discussion before implementation rather than assumed.
+
+---
+
+## 2026-07-26 — Wave 2 closed out, Wave 3 half done (#26–#32)
+
+Six findings shipped across three PRs, all merged with CI green. Epic #61 **23/59 → 30/59** — **exactly half the audit**. `main` tip `de7ad0e`, **644 tests / 1745 assertions**.
+
+| PR | Findings | Merge |
+|---|---|---|
+| #72 | #26 [SEC-14], #27 [SEC-15], #28 [SEC-16] — config hardening | `5e5157e` |
+| #73 | #29 [HIGH-1], #30 [HIGH-2] — listing query performance | `9beca3f` |
+| #74 | #31 [MED-1], #32 [MED-3] — chat index + bounded scans | `de7ad0e` |
+
+**No `sev:high` findings remain anywhere in the audit.** Wave 2 is complete except #25; Wave 3 has #33–#38 left.
+
+### The pattern worth naming: three of six findings had a recommendation that was wrong for this codebase
+
+This is now consistent enough to treat as a working assumption rather than a coincidence. The audit is reliable about *what* is broken and unreliable about *how to fix it*, because it read each finding in isolation and could not see decisions recorded elsewhere in the repo. In every case the diagnosis held and the prescription did not.
+
+**#26 — scope Sanctum token abilities.** Rejected the scoping half. There is no `tokenCan` or `abilities:` middleware anywhere in `app/` or `routes/`, so a narrowed ability would have been an unenforced string in a database column — it would look like a control and behave like a comment. The audit's own acceptance criteria agreed ("N/A for first-party flow"). What shipped is the genuinely useful half: a non-empty `token_prefix` default so a leaked token is recognisable to secret scanners, plus the wildcard made explicit and reasoned at the mint sites.
+
+**#29 — hide `currency`/`country` behind `whenLoaded()`.** Rejected, and applying it would have shipped a regression. Both columns are `NOT NULL`, so these are *guaranteed* fields rather than optional embeds — and the finding enumerates 5 of the **11** `MarketActivityResource` construction sites. Under `whenLoaded()` the five single-item responses (`show`, `store`, `update`, `publish`, `archive`) would have silently dropped both fields, because nothing there eager-loads them. That trades a performance bug for a contract bug, where the failure mode changes from "slow" to "a documented field vanished and no test noticed". The N+1 was killed by adding the eager loads instead — including to `show()`, which the audit did not list.
+
+**#32 — make notification listeners `ShouldQueue`.** Rejected; **this one is an open question for the user, not a closed decision.** It reverses the explicit Phase 10 decision recorded in devLog on 2026-05-24 and contradicts the prodLog promise "no queue worker required". Production runs `QUEUE_CONNECTION=database` and nothing in `app/` implements `ShouldQueue` — the application has never queued anything — so flipping the listeners would route every notification onto a queue with no documented worker and stop delivery **silently, with no error anywhere**. It is a deployment decision, not a performance fix.
+
+The lesson for #33–#38 and Wave 4: read the finding, verify the diagnosis, then check whether the repo already decided something about the prescription before implementing it.
+
+### What actually shipped
+
+**#26/#27/#28 (PR #72).** `sanctum.token_prefix` defaults to `drymh_` in config rather than an env var — a hardening measure that depends on someone remembering a variable is one that will be missing in production. Backward compatible: Sanctum hashes the prefixed string into the stored digest and re-hashes whatever the client presents, so old tokens keep authenticating. CORS methods and headers bounded; origins moved entirely to `CORS_ALLOWED_ORIGINS` so developer origins cannot ship. For #28 the `APP_DEBUG` assertion the finding asks for **already existed** in `app:verify-production-safety`, so that command gained the two checks it was missing (placeholder Reverb secret, loopback/wildcard CORS origin) instead of a duplicate boot guard.
+
+**#29/#30 (PR #73).** Measured N+1 before the fix: adding 6 listings added 10–12 queries to each of the five list endpoints; a 100-row page cost ~200 avoidable round-trips. Fixed by eager loads at six sites. New `(country_id, status, created_at)` index for the geo-fenced browse, with column order documented in the migration because it is load-bearing.
+
+**#31/#32 (PR #74).** `conversation_participants` had only `unique(conversation_id, user_id)`, and a btree is only searchable from its leading column — so that index served `ensureParticipant()` but could not enumerate one user's rows, and the inbox scanned a table growing with *total platform* conversations rather than the user's own. Added `(user_id, conversation_id)` + `conversations.updated_at`. Both scheduled scans moved to `chunkById(200)`, and `VisitNoShow` moved out of the `lockForUpdate` transaction so the visit row is not held while a notification is written.
+
+`chunkById` rather than `chunk` is load-bearing in `processOverdue`: rows transition out of `SCHEDULED` as they are penalised, so offset pagination would skip them — page 2 of a set that just lost its first 200 rows is not the rows you wanted.
+
+### On PostgreSQL, a foreign key is not an index
+
+Two findings (#30, #31) had the same root cause: `foreignId()->constrained()` creates the constraint and nothing else, unlike MySQL/InnoDB where the engine indexes FK columns automatically. Any future FK that appears in a `WHERE` needs an explicit index. Worth a deliberate schema sweep rather than waiting for the next audit to find the third instance.
+
+### Testing notes carried forward
+
+- **Query-count tests assert the derivative, not the value.** Add rows; the count must not move. An absolute number breaks on every unrelated eager-load edit while proving nothing about scaling.
+- **Act as `$user->fresh()` in every measured request.** Reusing one User instance memoizes `roles`/`profile` on the first request, so the second issues two fewer queries — three tests initially reported *fewer* queries with *more* rows because the comparison was measuring model warm-up. A fresh instance also mirrors production, where every request rehydrates the user.
+- **`SET LOCAL enable_seqscan = off` before `EXPLAIN`** proves an index *can* serve a predicate and ordering. A bare "must not Seq Scan" assertion is meaningless on a near-empty test table, where the planner correctly prefers a sequential scan.
+- **Assert the property, not the absence of a symbol.** Two CORS tests written as "the response must not contain `*`" passed against the unfixed config, because `php-cors` reflects the requested verb/header rather than emitting a star. Rewritten to assert that `TRACE` and `x-smuggled-header` are refused rather than reflected. Third instance of this trap in three sessions.
+- **`Event::fake()` goes *after* factory setup.** Eloquent's own `creating`/`created` hooks ride the dispatcher it replaces, so faking first stops `HasUuid` firing and the insert dies on `null value in column "uuid"` — a database error that gives no hint an event fake caused it.
+- `indexDefinitionsFor()` now lives in `tests/Pest.php`; the remaining Wave 3 index findings pin column order the same way.
+
+### ⚠️ The pre-launch migration blocker has grown to three migrations
+
+`2026_07_07` (Wave-1 constraints), `2026_07_26_153457` (market_activities search index) and `2026_07_26_160632` (conversation indexes) all build indexes with plain `CREATE INDEX` — no `CONCURRENTLY`, and in the Wave-1 case no pre-dedup pass either. Each takes an `ACCESS EXCLUSIVE` lock for the duration of the build.
+
+Harmless on the current unlaunched database, which is why each was individually waved through. Collectively it is now a real pre-launch task, and it should be done as **one** piece of work rather than rediscovered a migration at a time.
+
+### ▶️ Two decisions blocking further work
+
+1. **#25 — the agent role.** Should agents be admin-approved, KYC-gated, or left self-service at launch? A product call; the right code follows from the answer, which is why it was never bundled with the other Wave 2 config items.
+2. **Queue worker — does the deployment run one?** Unblocks the `ShouldQueue` half of #32. Worth noting the notification channel is `database` only, so the "synchronous notification I/O" the audit targets is a single cheap insert, not mail or SMS — the payoff is small and the silent-failure risk is not.
+
+### ▶️ Resume point
+
+**Wave 3 remaining:** #33 (~12 uncached admin aggregates), #34 (leading-wildcard `ILIKE` full scan on admin user search), #35/#36/#37 (reference-data, location-tree and map-query caching), #38 (`INFO-1` — intentional; document and close). **Wave 4** (#39–#60) is the largest and lowest-risk, and contains the #40/#41/#42 triple that is one escrow defect filed three times.
