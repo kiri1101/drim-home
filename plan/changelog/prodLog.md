@@ -4,6 +4,40 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-26] Performance — chat inbox index + bounded scheduled scans (audit #31 / #32)
+
+### TL;DR
+
+**One migration to run.** No env vars, no API contract change, no client change. Notifications remain synchronous — **still no queue worker required**.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate` — adds `conversation_participants_user_id_conversation_id_index` and `conversations_updated_at_index`
+
+### ⚠️ Index-build lock — third occurrence, review these together
+
+This migration issues plain `CREATE INDEX` statements, **not `CONCURRENTLY`**, so each takes an `ACCESS EXCLUSIVE` lock on its table for the duration of the build.
+
+Harmless on the current unlaunched database. **This is now the third migration carrying this caveat** — the Wave-1 concurrency migration (2026-07-07), the market_activities search index (2026-07-26), and this one. Before the first deploy onto populated data, all three should be reviewed as one piece of work and rewritten to build `CONCURRENTLY` outside a transaction.
+
+### What was fixed
+
+- **Chat inbox scanned an unindexed table.** Listing a user's conversations filtered `conversation_participants` by `user_id`, but the only index led with `conversation_id`, so the lookup scanned a table that grows with *total platform* conversations rather than with the user's own — the inbox got slower for everyone as the platform grew. On PostgreSQL a foreign key does not create an index.
+- **Scheduled jobs read whole tables into memory.** `visits:process-confirmations` and `subscriptions:check-expiring` both loaded their entire result set before processing. A paused scheduler or a booking spike made peak memory unbounded. Both now read in bounded chunks of 200.
+- **A visit row stayed locked while a notification was written.** The no-show event fired inside the row-locking transaction. It now fires after commit, so the lock is released before any listener runs.
+
+### Operational notes
+
+**No behaviour change to observe.** Both scheduled commands process exactly the same rows and emit the same output; only their memory profile and lock duration differ. `visits:process-confirmations` still reports the number of visits processed, and `subscriptions:check-expiring` still reports events dispatched.
+
+**Notifications are still synchronous and still require no queue worker.** The audit recommended queueing the notification listeners; that was deliberately not done, because it would reverse the Phase 10 design decision recorded in this log on 2026-05-24 and silently stop notification delivery on any environment without a running worker. If a queue worker becomes part of the deployment, revisit it then — it is a deployment decision, not a code cleanup.
+
+### Deploy steps
+
+`php artisan migrate`, then deploy code. No ordering constraint — the indexes are inert until queried and the chunking works with or without them.
+
+---
+
 ## [2026-07-26] Performance — listing browse N+1 removed, search index added (audit #29 / #30)
 
 ### TL;DR
