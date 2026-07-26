@@ -24,6 +24,9 @@ use Illuminate\Support\Facades\DB;
  */
 class VisitConfirmationService
 {
+    /** Rows read per scan iteration. Bounds peak memory on a backlog. */
+    private const SCAN_CHUNK_SIZE = 200;
+
     public function __construct(
         private TrustScoreService $trustScoreService,
     ) {}
@@ -47,18 +50,28 @@ class VisitConfirmationService
         $graceHours = (int) platform_setting('visits.confirmation_grace_hours', 24);
         $cutoff = $at->copy()->subHours($graceHours);
 
-        $visits = Visit::query()
+        $processed = 0;
+
+        /*
+         * Chunked rather than ->get() (audit MED-3): a backlog — the scheduler
+         * paused, or a spike in bookings — would otherwise pull an unbounded
+         * result set into memory.
+         *
+         * chunkById, not chunk: penalize() transitions each row out of
+         * SCHEDULED and therefore out of this result set. Offset pagination
+         * would skip rows as the set shrinks under it, whereas an id cursor is
+         * unaffected.
+         */
+        Visit::query()
             ->where('status', VisitStatus::SCHEDULED->value)
             ->whereNotNull('scheduled_at')
             ->where('scheduled_at', '<=', $cutoff)
-            ->get();
-
-        $processed = 0;
-
-        foreach ($visits as $visit) {
-            $this->penalize($visit);
-            $processed++;
-        }
+            ->chunkById(self::SCAN_CHUNK_SIZE, function ($visits) use (&$processed): void {
+                foreach ($visits as $visit) {
+                    $this->penalize($visit);
+                    $processed++;
+                }
+            });
 
         return $processed;
     }
@@ -69,13 +82,13 @@ class VisitConfirmationService
      */
     public function penalize(Visit $visit): void
     {
-        DB::transaction(function () use ($visit): void {
+        $offender = DB::transaction(function () use ($visit): ?User {
             /** @var Visit $locked */
             $locked = Visit::query()->whereKey($visit->id)->lockForUpdate()->first();
 
             // Defend against double-processing inside concurrent command runs.
             if ($locked->status !== VisitStatus::SCHEDULED) {
-                return;
+                return null;
             }
 
             $offenderId = $this->resolveOffender($locked);
@@ -102,12 +115,23 @@ class VisitConfirmationService
 
             $this->trustScoreService->recompute($offenderId);
 
-            $offender = User::query()->whereKey($offenderId)->first();
-
-            if ($offender !== null) {
-                VisitNoShow::dispatch($locked->refresh(), $offender);
-            }
+            return User::query()->whereKey($offenderId)->first();
         }, attempts: 3);
+
+        /*
+         * Dispatched after the transaction commits, not inside it (audit
+         * MED-3). The listener writes a notification row synchronously by
+         * design (see the Phase 10 entry in devLog), so firing it while the
+         * lockForUpdate was still held meant the visit row stayed locked for
+         * the duration of that write — and would stay locked for the duration
+         * of any slower listener added later.
+         *
+         * Null offender means the row was already processed by a concurrent
+         * run and the transaction short-circuited; nothing to announce.
+         */
+        if ($offender !== null) {
+            VisitNoShow::dispatch($visit->refresh(), $offender);
+        }
     }
 
     /**

@@ -18,6 +18,9 @@ use Illuminate\Support\Carbon;
 #[Description('Find active subscriptions ending inside the reminder window and dispatch SubscriptionExpiring events. Phase 10 will turn these into user notifications.')]
 class CheckExpiringSubscriptions extends Command
 {
+    /** Rows read per scan iteration. Bounds peak memory on a wide window. */
+    private const SCAN_CHUNK_SIZE = 200;
+
     public function handle(): int
     {
         $days = (int) $this->option('days');
@@ -31,18 +34,28 @@ class CheckExpiringSubscriptions extends Command
         $now = Carbon::now();
         $windowEnd = $now->copy()->addDays($days);
 
-        $subscriptions = UserSubscription::query()
+        $dispatched = 0;
+
+        /*
+         * Chunked rather than ->get() (audit MED-3). user_subscriptions is a
+         * core growing table and the window widens with --days, so a single
+         * read is unbounded in principle. Unlike the overdue-visit scan these
+         * rows stay in the result set — chunkById is still the right choice,
+         * since an id cursor is stable regardless.
+         */
+        UserSubscription::query()
             ->where('status', SubscriptionStatus::ACTIVE)
             ->whereBetween('ends_at', [$now, $windowEnd])
-            ->get();
+            ->chunkById(self::SCAN_CHUNK_SIZE, function ($subscriptions) use ($now, &$dispatched): void {
+                foreach ($subscriptions as $subscription) {
+                    $daysUntilExpiry = max(0, (int) floor($now->diffInDays($subscription->ends_at, absolute: false)));
 
-        foreach ($subscriptions as $subscription) {
-            $daysUntilExpiry = max(0, (int) floor($now->diffInDays($subscription->ends_at, absolute: false)));
+                    SubscriptionExpiring::dispatch($subscription, $daysUntilExpiry);
+                    $dispatched++;
+                }
+            });
 
-            SubscriptionExpiring::dispatch($subscription, $daysUntilExpiry);
-        }
-
-        $this->info(sprintf('Dispatched %d SubscriptionExpiring event(s) for window of %d day(s).', $subscriptions->count(), $days));
+        $this->info(sprintf('Dispatched %d SubscriptionExpiring event(s) for window of %d day(s).', $dispatched, $days));
 
         return self::SUCCESS;
     }

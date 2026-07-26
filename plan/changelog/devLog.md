@@ -4,6 +4,63 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-26] Wave 3 · #31 [MED-1] + #32 [MED-3] — chat inbox index + bounded scheduled scans
+
+**Commit:** `32d646d`. **Scope:** 1 new migration, `VisitConfirmationService`, `CheckExpiringSubscriptions`, 2 new test files, shared test helper. Epic #61 → **30/59**.
+
+### #31 — why a unique index did not help
+
+`listConversations` asks "every conversation this user takes part in", which compiles to:
+
+```sql
+WHERE EXISTS (SELECT 1 FROM conversation_participants
+              WHERE conversation_id = conversations.id AND user_id = ?)
+```
+
+The only index was `unique(conversation_id, user_id)`. **A btree can only be searched from its leading column**, so that index serves `ensureParticipant()` — which knows both ids — but cannot enumerate one user's rows. The lookup fell back to scanning `conversation_participants`, a table that grows with *total platform* conversations, not with the user's own. The inbox therefore got slower for every user as the platform grew.
+
+Same root cause as #30: **on PostgreSQL a foreign key does not create an index**, unlike MySQL/InnoDB. That trap has now produced two Medium/High findings in this schema; worth checking any future FK that appears in a `WHERE`.
+
+Added `(user_id, conversation_id)` — the trailing column lets the join back to `conversations` resolve from the index rather than a heap fetch — plus `conversations.updated_at`, which backs the inbox's `latest('updated_at')` ordering (otherwise a sort over every conversation row per request).
+
+### #32 — two separate defects behind one finding
+
+**Unbounded reads.** Both scheduled jobs did `->get()` then `foreach`. Neither result set is bounded in principle: a paused scheduler or a booking spike makes the overdue-visit batch as large as the backlog, and `--days` widens the subscription window arbitrarily. Both now use `chunkById(200)`.
+
+**`chunkById` rather than `chunk` is load-bearing in `processOverdue`.** `penalize()` transitions each row out of `SCHEDULED`, so rows leave the result set as the scan proceeds. Offset pagination would then skip rows — page 2 of a set that just lost its first 200 entries is not the rows you wanted. An id cursor is unaffected. (In `CheckExpiringSubscriptions` rows stay in the set, so either would be correct; `chunkById` is used anyway for consistency and stability.)
+
+**A lock held across a write.** `processOverdue` dispatched `VisitNoShow` *inside* its `lockForUpdate` transaction. The listener writes a notification row synchronously by design, so the visit row stayed locked for the duration of that write — and would stay locked for the duration of any slower listener added later. `penalize()` now returns the offender out of the transaction and dispatches after commit. The null return distinguishes "already processed by a concurrent run" from "penalised", so no event fires on the short-circuit path.
+
+Restructuring rather than `ShouldDispatchAfterCommit` was chosen deliberately: it is explicit at the call site, carries no dependency on how `RefreshDatabase` interacts with the transaction manager, and does not change behaviour at any future dispatch site of the same event.
+
+### ⚠️ The audit's third recommendation was rejected — and it is a decision, not an oversight
+
+MED-3 also says to make the notification listeners `ShouldQueue`. **That reverses an explicit Phase 10 design decision.** From this changelog, 2026-05-24:
+
+> Notifications don't implement `ShouldQueue` — the `database` channel write is a cheap synchronous insert in the dispatching request/command. This avoids requiring a running queue worker for notifications to appear.
+
+And `prodLog` makes an operational promise to whoever deploys this: *"Notifications are written synchronously — **no queue worker required** for them to appear."*
+
+Production runs `QUEUE_CONNECTION=database`, and **no class in `app/` implements `ShouldQueue`** — the application has never queued anything. Flipping the listeners would route every notification onto a queue with no documented worker, and notifications would simply stop being delivered, silently, with no error anywhere.
+
+That is a deployment decision (does this platform run a queue worker?), not a performance fix. The two acceptance criteria that don't depend on it — flat memory under a backlog, and no notification write while a row lock is held — are both met. **Raised with the user as a separate call.** Note also that the notification channel is `database` only, so the "synchronous notification I/O" this recommendation targets is a single cheap insert, not mail or SMS.
+
+### Tests
+
+9 new, TDD with red verified first.
+
+**The lock test states the defect precisely rather than approximately.** It registers a listener on `VisitNoShow` that records `DB::transactionLevel()` at dispatch time and asserts it equals the `RefreshDatabase` baseline. Before the fix it read one level deeper — literally "this event fires inside a transaction" — and the red output was `Failed asserting that 2 is identical to 1`. Note the baseline is 1, not 0: `RefreshDatabase` wraps each test in its own transaction, so an assertion against 0 would have been permanently red for the wrong reason.
+
+Chunking is asserted through the SQL the scan issues — a bounded `limit 200` with an `order by "id" asc` cursor, a shape an unbounded `->get()` cannot have. Measuring real memory movement would need thousands of factory rows per run and would still be noisy.
+
+**One test-setup trap worth recording:** `Event::fake()` placed *before* the factories made the inserts die with `null value in column "uuid" violates not-null constraint`. Eloquent's own `creating`/`created` hooks ride the same dispatcher `Event::fake()` replaces, so the `HasUuid` trait never fired. The rule is fake *after* factory setup — and the tell is that it surfaces as a confusing database error rather than an obviously event-related one.
+
+`indexDefinitionsFor()` moved from `SearchIndexTest` into `tests/Pest.php`; the remaining Wave 3 findings pin indexes the same way.
+
+**644 passed (1745 assertions)**, Pint clean repo-wide.
+
+---
+
 ## [2026-07-26] Wave 3 · #29 [HIGH-1] + #30 [HIGH-2] — listing query performance
 
 **Commit:** `4fdbb4d`. **Scope:** 6 query sites, `MarketActivityResource`, 1 new migration, 2 new test files. **Closes the last two `sev:high` findings in the audit** and opens Wave 3.
