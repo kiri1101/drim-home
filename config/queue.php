@@ -35,13 +35,23 @@ return [
             'driver' => 'sync',
         ],
 
+        /*
+         * after_commit: hold every dispatch until the surrounding database
+         * transaction commits. Several services here dispatch their domain events
+         * inside DB::transaction(), so without this a worker can pick up a job
+         * while the transaction that created its subject is still open — and read
+         * a row that does not exist yet, or one about to be rolled back.
+         *
+         * Set at the connection rather than per job: a safety property that has to
+         * be remembered on every new class is one that will eventually be missed.
+         */
         'database' => [
             'driver' => 'database',
             'connection' => env('DB_QUEUE_CONNECTION'),
             'table' => env('DB_QUEUE_TABLE', 'jobs'),
             'queue' => env('DB_QUEUE', 'default'),
             'retry_after' => (int) env('DB_QUEUE_RETRY_AFTER', 90),
-            'after_commit' => false,
+            'after_commit' => true,
         ],
 
         'beanstalkd' => [

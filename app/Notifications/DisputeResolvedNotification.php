@@ -7,8 +7,6 @@ namespace App\Notifications;
 use App\Enums\DisputeOutcome;
 use App\Events\Visit\DisputeResolved;
 use App\Models\Visit;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 
 /**
  * In-app outcome notice for a resolved visit dispute. Both parties receive one;
@@ -16,10 +14,8 @@ use Illuminate\Notifications\Notification;
  * copy since an upheld dispute reads very differently to each side.
  * Dispatched from a listener on {@see DisputeResolved}.
  */
-class DisputeResolvedNotification extends Notification
+class DisputeResolvedNotification extends QueuedNotification
 {
-    use Queueable;
-
     public function __construct(
         private readonly Visit $visit,
         private readonly DisputeOutcome $outcome,

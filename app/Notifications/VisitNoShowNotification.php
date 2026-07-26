@@ -6,8 +6,6 @@ namespace App\Notifications;
 
 use App\Events\Visit\VisitNoShow;
 use App\Models\Visit;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 
 /**
  * In-app notice to the party penalised for a no-show: their scheduled visit
@@ -15,10 +13,8 @@ use Illuminate\Notifications\Notification;
  * took a no-show hit. Dispatched from a listener on
  * {@see VisitNoShow}.
  */
-class VisitNoShowNotification extends Notification
+class VisitNoShowNotification extends QueuedNotification
 {
-    use Queueable;
-
     public function __construct(private readonly Visit $visit) {}
 
     /**

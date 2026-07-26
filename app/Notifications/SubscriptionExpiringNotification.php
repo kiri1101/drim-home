@@ -6,17 +6,13 @@ namespace App\Notifications;
 
 use App\Events\Subscriptions\SubscriptionExpiring;
 use App\Models\UserSubscription;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 
 /**
  * In-app reminder that a paid subscription is approaching its expiry date.
  * Dispatched from a listener on {@see SubscriptionExpiring}.
  */
-class SubscriptionExpiringNotification extends Notification
+class SubscriptionExpiringNotification extends QueuedNotification
 {
-    use Queueable;
-
     public function __construct(
         private readonly UserSubscription $subscription,
         private readonly int $daysUntilExpiry,

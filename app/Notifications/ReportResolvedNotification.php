@@ -7,8 +7,6 @@ namespace App\Notifications;
 use App\Enums\ReportStatus;
 use App\Events\Reports\ReportResolved;
 use App\Models\Report;
-use Illuminate\Bus\Queueable;
-use Illuminate\Notifications\Notification;
 
 /**
  * In-app outcome notice for a reviewed report. The reporter always receives one;
@@ -16,10 +14,8 @@ use Illuminate\Notifications\Notification;
  * field ('reporter' | 'target') drives the copy.
  * Dispatched from a listener on {@see ReportResolved}.
  */
-class ReportResolvedNotification extends Notification
+class ReportResolvedNotification extends QueuedNotification
 {
-    use Queueable;
-
     public function __construct(
         private readonly Report $report,
         private readonly ReportStatus $outcome,

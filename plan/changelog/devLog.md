@@ -4,6 +4,39 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-07-26] Epic #83 · Slice 1 (#76) — notification delivery moved onto the queue
+
+**Scope:** new `App\Notifications\QueuedNotification` base class, 8 notification classes rebased onto it, `config/queue.php`, 1 new test file. **Closes the open half of audit #32.** Suite **644 → 648 tests / 1745 → 1758 assertions**, all green.
+
+### This reverses a decision recorded in this changelog, deliberately
+
+On 2026-05-24 (Phase 10) notifications were made synchronous on purpose, and on 2026-07-26 the audit's `ShouldQueue` recommendation was rejected for the same reason. Both were correct **on the facts available at the time**: the only channel was `database`, so "async" meant deferring a single cheap insert onto a queue that no worker was draining. Queueing would have stopped delivery silently.
+
+Two facts have since changed, and both come from the product side rather than the audit:
+
+1. **The deployment will run a queue worker** (confirmed with the user, 2026-07-26).
+2. **Mail is joining the channel list** — epic #83 puts email verification and KYC-rejection notices on the critical path. Third-party SMTP inside a user-facing request is exactly the failure mode that must not exist: when the provider is slow, registration is slow; when it times out, registration *fails* and the user cannot tell whether their account exists.
+
+The finding did not change. Its premise did. That is worth recording precisely, because a future reader comparing the 2026-05-24 entry with this one will otherwise read it as drift.
+
+### Why a base class rather than `implements ShouldQueue` on each of the 8
+
+All eight already imported `Illuminate\Bus\Queueable` without implementing `ShouldQueue` — the trait alone queues nothing, so the original design clearly anticipated this step. A shared abstract parent keeps the retry policy in **one** place, which matters because that is a number you tune once and want applied everywhere. `tries = 3` with `backoff = [10, 60, 300]`: escalating, because the usual causes (provider rate limit, transient outage) resolve over minutes; finite, because a notification that has failed three times is something to investigate, not to retry forever.
+
+### `after_commit` is set on the connection, not on the class
+
+The first attempt declared `public bool $afterCommit = true;` on the base class and **fataled at boot**: `Illuminate\Bus\Queueable` already declares `$afterCommit`, and PHP requires a class property that collides with a trait property to match its visibility *and* initial value. Typing it, or giving it a different default, is a composition error.
+
+Setting `'after_commit' => true` on the `database` queue connection is better anyway. Several services dispatch domain events inside `DB::transaction()`, so without it a worker can pick up a job while the creating transaction is still open and read a row that does not exist yet — or one about to be rolled back. Audit #32 already had to restructure `VisitNoShow` out of a `lockForUpdate` block for a neighbouring reason. A safety property that must be remembered on every new job class is one that will eventually be missed; at the connection it covers everything by default.
+
+### The test suite cannot catch the thing this change risks
+
+`phpunit.xml` sets `QUEUE_CONNECTION=sync`, so queued jobs run inline and **all 644 existing tests passed without modification** — which is precisely why "tests are green" was never evidence either way on this question. The danger lives only in an environment with a real queue and no worker, which the suite cannot reach.
+
+So the first test pins the contract structurally: it reflects over every class in `app/Notifications` and asserts each non-abstract one implements `ShouldQueue`. Any notification added later that forgets to extend the base class fails immediately. The remaining three cover the queue push, the connection-level after-commit setting, and the retry bounds.
+
+---
+
 ## [2026-07-26] Wave 3 · #31 [MED-1] + #32 [MED-3] — chat inbox index + bounded scheduled scans
 
 **Commit:** `32d646d`. **Scope:** 1 new migration, `VisitConfirmationService`, `CheckExpiringSubscriptions`, 2 new test files, shared test helper. Epic #61 → **30/59**.
