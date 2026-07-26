@@ -13,9 +13,27 @@ use Database\Seeders\PlatformSettingSeeder;
 use Database\Seeders\PromotionalCampaignSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 pest()->extend(TestCase::class)->in('Feature');
+
+/**
+ * Every index definition on a table, as PostgreSQL reports it — e.g.
+ * "CREATE INDEX foo ON public.bar USING btree (a, b)".
+ *
+ * Shared because the Wave 3 audit findings each pin an index by column order,
+ * which is the part a later migration can silently break.
+ *
+ * @return list<string>
+ */
+function indexDefinitionsFor(string $table): array
+{
+    return array_map(
+        fn (object $row): string => $row->indexdef,
+        DB::select('SELECT indexdef FROM pg_indexes WHERE tablename = ?', [$table]),
+    );
+}
 
 /*
  * Auto-seed reference data (currencies, countries, payment gateways) before

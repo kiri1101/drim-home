@@ -21,14 +21,8 @@ uses(RefreshDatabase::class);
 // seeded rows per run. Column *order* is the thing worth pinning — a composite
 // only serves this query while country_id leads and created_at trails.
 
-/** @return list<string> every index definition on the table */
-function indexDefinitionsFor(string $table): array
-{
-    return array_map(
-        fn (object $row): string => $row->indexdef,
-        DB::select('SELECT indexdef FROM pg_indexes WHERE tablename = ?', [$table]),
-    );
-}
+// indexDefinitionsFor() lives in tests/Pest.php — shared with the other Wave 3
+// index findings.
 
 it('indexes market_activities on country_id, status and created_at in that order', function () {
     $matching = array_filter(
