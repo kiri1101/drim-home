@@ -2682,3 +2682,72 @@ Each one turned out to hinge on the same question: **where does a security prope
 **Next: slice 4 (#80)** — third document image (`document_back_path`), rejection email (the reason is already persisted, nothing notifies), auto-grant publishing on KYC approval via the existing `IdentityVerified` event, and admin revoke/restore with a reason through `AdminAuditService`. Worth building alongside it: upholding a report against an agent should offer "freeze publishing", which turns two half-features into one enforcement loop.
 
 The **2026-07 audit backlog is unchanged** — Wave 3 still has #33–#38, Wave 4 still has #39–#60. Epic #83 was inserted ahead of it by the #25 decision, not instead of it.
+
+---
+
+## 2026-07-29 — A performance question that turned into a schema-wide finding
+
+Slice 4 was specified and about to start when a review of the publishing take-down raised an objection: a bulk `UPDATE` moving 300–500 listings from ACTIVE to DRAFT "screams performance issues".
+
+The specific worry was misplaced — 500 rows in one statement is single-digit milliseconds, and the bulk statement is the *fix* for the shape that actually hurts (a loop of 500 Eloquent saves: 500 round trips, 500 hydrations, 500 event dispatches, which is what audit #29 and #32 were about). But checking it properly found something else.
+
+### `market_activities.user_id` had no index, and neither did 37 other FKs
+
+`WHERE user_id = ?` could not be served by any index, so the take-down — and **`GET /my-listings`, on every agent dashboard load** — sequentially scanned the entire platform-wide listings table. Cost scaling with total platform listings rather than the agent's own.
+
+A catalog sweep (`pg_constraint` left-joined against `pg_index`, checking `indkey[0]` because a btree is only searchable from its leading column) found **38 of 70 foreign keys unindexed**. Several were hot relationship loads: `messages.sender_id`, `visits.market_activity_id`, `conversations.market_activity_id`, `reviews.reviewer_id`.
+
+**This was the third instance of the same trap**, after audit #30 and #31. The devLog note after #31 said a deliberate sweep would be cheaper than waiting for the next audit to find the third one — and the third one found itself, while sizing an unrelated feature.
+
+### Filed as #89 + #90, both now merged
+
+**18 indexed, 20 deliberately not.** Blanket-indexing all 38 would have been an over-correction — every index costs write throughput on each insert and update, plus storage and vacuum work. The skipped ones fall into three groups, each recorded with its reason: **bounded** reference tables where the planner prefers a sequential scan anyway, **attribution** columns (`reviewed_by`, `performed_by`) that are never predicates, and **unused** columns with no current query.
+
+Worth recording the second reason an FK needs an index, because a query-usage audit alone misses it: **PostgreSQL scans the child table whenever a parent row is deleted or its key updated.** This project defaults to `restrictOnDelete()`, so that check runs on every parent delete — even for columns the application never filters on.
+
+### Two standing rules came out of it
+
+1. **Every new index migration is written `CREATE INDEX CONCURRENTLY` with `public $withinTransaction = false;`** (PostgreSQL forbids CONCURRENTLY inside a transaction; Laravel wraps PG migrations in one by default). Identical on an empty database, and it means the pre-launch rework list stays at its original three migrations instead of growing to twenty-one.
+2. **The sweep query is now a test with an allowlist.** Any FK that is neither indexed nor allowlisted fails CI, and skipping one deliberately requires writing the reason down. A second assertion catches the reverse — an allowlist entry that has since gained an index is a stale justification, and stale justifications are how a list like that rots into something nobody trusts.
+
+---
+
+## 2026-07-29 — Slice 4 (#80) shipped in two parts. **Five of seven slices done.**
+
+Split because the issue bundled two distinct concerns: how clearance is **granted**, and how it is **withdrawn**.
+
+### Part A (PR #92) — the KYC path
+
+Three changes that were all the same gap: **a decision produced a state change that nothing acted on.**
+
+- **`document_back_path`.** A Cameroonian CNI carries different information on each face, so a reviewer seeing only the front cannot check the pair against each other. Required for a CNI, **prohibited** for a passport, which has no reverse — tying the rule to the document type keeps the review set complete without demanding an image that does not exist. The tests also caught that there was **no download route for it**, so the column would have existed with no way for a reviewer to see it.
+- **`IdentityRejectedNotification`.** The reason had been persisted since Phase 13 and never delivered — the user saw a status flip with no explanation. The message adapts to whether the attempt budget is spent, so it stops inviting a resubmission the service would refuse.
+- **`GrantPublishingOnIdentityVerified`.** Clearance now arrives automatically on approval, hung off the existing event rather than called from `approve()` — the convention grant issuance and the in-app notification already follow.
+
+**The listener is scoped to the agent role, and that scoping is the whole safety of it.** Renters verify their identity too — it gates booking a visit — and at launch most verifications will be theirs. An unscoped version would have handed publishing rights to exactly the population #25 was built to withhold them from, while passing every test that only exercised agents.
+
+### Part B (PR #93) — admin control
+
+The take-down protocol as settled, plus the consequence that was missing from the ban path.
+
+- Revoke **leaves live listings visible by default**; `take_down_listings` is the opt-in escalation for when leaving them up is what causes harm.
+- Pulled listings go to **`DRAFT`**; `ARCHIVED` is reserved for suspension, which is terminal.
+- **One `UPDATE … RETURNING uuid`** — SELECT-then-UPDATE leaves a window in which a listing is published between the read and the write, and the audit record would then be wrong about what it pulled. The metadata stores the **ids**, not just the count.
+- **Visits are surfaced, never cancelled** — cancellation runs through the trust-score machinery and would penalise renters for a platform-initiated action.
+- **Suspension archives live listings.** `reactivate()` does not reverse it and `restore()` does not republish: taking down is safety and automatic, putting back is a decision belonging to the agent.
+
+**Added beyond the agreed protocol:** while publishing is revoked, ACTIVE listings become **read-only** (drafts stay editable). Otherwise an agent under investigation could rewrite the price, contact details or photos of a listing renters can still see, after a reviewer had looked at it — "leave the listings up while we review" only means something if what renters see stays what was reviewed.
+
+### The pattern across both parts
+
+Both halves landed on the same structural point from opposite directions. Part A's listener had to be **narrowed** so approval did not over-grant; part B's policy had to be **widened** from "do you own it" to "do you own it *and* are you still cleared". Each is a rule that was correct while an invariant held, and silently became wrong once that invariant could be violated — `active implies cleared` held only by accident of sequencing until revocation existed.
+
+**Carry it into #81:** the quota check will make the same assumption about who can reach `publish`.
+
+### ▶️ Resume point
+
+**Next: slice 5 (#81)** — wire the existing `FeatureGateService` into the publish path so `max_active_listings` finally enforces something. `FeatureGate::can()`/`limit()` still have zero call sites, so the whole Phase 11 tier system currently means nothing. Decide the grace-period interaction (an expired plan in grace should probably keep existing listings live but block new publishes). Then **#82** — SUPERADMIN + audit consolidation.
+
+Suite **644 → 706 tests / 1745 → 1929 assertions** across the epic. `main` = `2cc8f51`.
+
+**Two threads noted but not filed:** a set-a-password flow for social accounts (they currently cannot change their email), and wiring upheld reports to offer "freeze publishing" — now cheap, since the mechanism exists.
