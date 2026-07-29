@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Policies;
 
+use App\Enums\MarketActivityStatus;
 use App\Models\MarketActivity;
 use App\Models\User;
 
@@ -14,9 +15,24 @@ use App\Models\User;
  */
 class MarketActivityPolicy
 {
+    /**
+     * Owners may edit their listings — except a **live** one while their publishing
+     * rights are withdrawn.
+     *
+     * Without this, an agent under investigation could rewrite the price, contact
+     * details or photos of a listing renters can still see, after a reviewer had
+     * already looked at it. "Leave the listings up while we review" only means
+     * something if what renters see stays the thing that was reviewed. Drafts stay
+     * editable, so the agent can still work on and respond about their inventory.
+     */
     public function update(User $user, MarketActivity $listing): bool
     {
-        return $user->id === $listing->user_id;
+        if ($user->id !== $listing->user_id) {
+            return false;
+        }
+
+        return $listing->status !== MarketActivityStatus::ACTIVE
+            || $user->profile?->publishing_enabled_at !== null;
     }
 
     /**

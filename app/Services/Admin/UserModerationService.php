@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Admin;
 
 use App\Enums\AdminActionType;
+use App\Enums\MarketActivityStatus;
 use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
 use App\Exceptions\Admin\AdminGuardException;
@@ -36,14 +37,46 @@ class UserModerationService
         $target->profile?->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
         $target->tokens()->delete();
 
+        $archived = $this->archiveListings($target);
+
         $this->audit->record(
             $admin,
             AdminActionType::UserSuspended->value,
             $target,
-            $reason !== null ? ['reason' => $reason] : [],
+            array_filter([
+                'reason' => $reason,
+                'listings_archived' => $archived ?: null,
+            ], static fn ($value): bool => $value !== null),
         );
 
         return $target->fresh();
+    }
+
+    /**
+     * Take a suspended agent's live listings off the market.
+     *
+     * Suspension is the terminal decision — the account cannot even sign in — so
+     * leaving its listings in front of renters would mean the platform is still
+     * advertising someone it has just banned. ARCHIVED rather than DRAFT for the
+     * same reason: draft says "coming back", and this one is not.
+     *
+     * One statement rather than a loop, so an agent with several hundred listings
+     * costs one round trip. Non-agents have none, and the query is a no-op for them.
+     *
+     * `reactivate()` deliberately does not reverse this: taking listings down is a
+     * safety action and is automatic; putting them back in front of renters is a
+     * decision, and belongs to the agent once their account works again.
+     */
+    private function archiveListings(User $target): int
+    {
+        return DB::table('market_activities')
+            ->where('user_id', $target->id)
+            ->where('status', MarketActivityStatus::ACTIVE->value)
+            ->whereNull('deleted_at')
+            ->update([
+                'status' => MarketActivityStatus::ARCHIVED->value,
+                'updated_at' => now(),
+            ]);
     }
 
     /**
