@@ -16,6 +16,8 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class ListingService
 {
+    public function __construct(private ListingQuotaService $quota) {}
+
     /**
      * Create a new market activity (listing) in draft status.
      *
@@ -48,9 +50,18 @@ class ListingService
 
     /**
      * Publish a draft listing (set to active).
+     *
+     * The plan's live-listing allowance is checked here rather than in the
+     * controller, so it holds for every route into publishing — the same reasoning
+     * that put the clearance check in the policy as well as the middleware (#25).
+     *
+     * Drafting stays unlimited: the quota is on what renters can see, not on what
+     * an agent may prepare.
      */
     public function publish(MarketActivity $listing): MarketActivity
     {
+        $this->quota->assertCanPublish($listing->user);
+
         $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
 
         return $listing->fresh();
