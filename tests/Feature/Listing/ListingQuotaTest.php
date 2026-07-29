@@ -13,6 +13,7 @@ use App\Models\UserGrant;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Subscription\FeatureGateService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Testing\TestResponse;
 
@@ -34,6 +35,26 @@ function publishAttempt(User $agent): TestResponse
     return test()->actingAs($agent)->postJson("/api/v1/listings/{$listing->uuid}/publish");
 }
 
+/**
+ * Listings sharing one property.
+ *
+ * MarketActivityFactory creates a Property per listing, and each Property creates
+ * a PropertyType whose name comes from a small faker word pool with a unique
+ * index on it. At these volumes that collides — it survived locally and failed in
+ * CI. Sharing one property keeps the fixtures deterministic and much faster.
+ *
+ * @return Collection<int, MarketActivity>
+ */
+function listingsFor(User $agent, int $count, string $state = 'active'): Collection
+{
+    $property = Property::factory()->create(['owner_id' => $agent->id]);
+
+    return MarketActivity::factory()->{$state}()->count($count)->create([
+        'user_id' => $agent->id,
+        'property_id' => $property->id,
+    ]);
+}
+
 function grantPlan(User $agent, string $slug): void
 {
     UserGrant::factory()->create([
@@ -51,14 +72,14 @@ it('lets an agent with no plan publish up to the free allowance', function () {
     // who never pays resolves to no plan at all and could publish nothing, while
     // the free tier sat in the database advertising five.
     $agent = quotaAgent();
-    MarketActivity::factory()->active()->count(4)->create(['user_id' => $agent->id]);
+    listingsFor($agent, 4);
 
     publishAttempt($agent)->assertOk();
 });
 
 it('stops an agent at the free allowance', function () {
     $agent = quotaAgent();
-    MarketActivity::factory()->active()->count(5)->create(['user_id' => $agent->id]);
+    listingsFor($agent, 5);
 
     publishAttempt($agent)
         ->assertUnprocessable()
@@ -71,7 +92,7 @@ it('lets a paid agent publish without limit', function () {
     // agent-pro and agent-premium are seeded with the -1 unlimited sentinel.
     $agent = quotaAgent();
     grantPlan($agent, 'agent-pro');
-    MarketActivity::factory()->active()->count(50)->create(['user_id' => $agent->id]);
+    listingsFor($agent, 8);
 
     publishAttempt($agent)->assertOk();
 });
@@ -80,9 +101,9 @@ it('lets a paid agent publish without limit', function () {
 
 it('counts only this agents live listings', function () {
     $agent = quotaAgent();
-    MarketActivity::factory()->active()->count(5)->create(); // someone else's
-    MarketActivity::factory()->draft()->count(10)->create(['user_id' => $agent->id]);
-    MarketActivity::factory()->archived()->count(10)->create(['user_id' => $agent->id]);
+    listingsFor(quotaAgent(), 5); // someone else's
+    listingsFor($agent, 6, 'draft');
+    listingsFor($agent, 6, 'archived');
 
     expect(app(ListingQuotaService::class)->activeListingCount($agent))->toBe(0);
 
@@ -92,7 +113,7 @@ it('counts only this agents live listings', function () {
 it('does not limit drafting', function () {
     // The quota is on what renters can see, not on what an agent may prepare.
     $agent = quotaAgent();
-    MarketActivity::factory()->active()->count(5)->create(['user_id' => $agent->id]);
+    listingsFor($agent, 5);
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
     $this->actingAs($agent)->postJson('/api/v1/listings', [
@@ -128,7 +149,7 @@ it('leaves listings live when the allowance shrinks, but blocks new ones', funct
     // is already visible and simply cannot add to it until back under the limit.
     $agent = quotaAgent();
     grantPlan($agent, 'agent-pro');
-    $live = MarketActivity::factory()->active()->count(8)->create(['user_id' => $agent->id]);
+    $live = listingsFor($agent, 8);
 
     $this->travel(45)->days();
     app(FeatureGateService::class)->flush();
