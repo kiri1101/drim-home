@@ -297,6 +297,7 @@ Route::prefix('v1')->group(function () {
             Route::get('/', [VerificationController::class, 'pending']);
             Route::post('/{verification}/review', [VerificationController::class, 'review']);
             Route::get('/{verification}/document', [VerificationController::class, 'downloadDocument']);
+            Route::get('/{verification}/document-back', [VerificationController::class, 'downloadDocumentBack']);
             Route::get('/{verification}/selfie', [VerificationController::class, 'downloadSelfie']);
         });
     });

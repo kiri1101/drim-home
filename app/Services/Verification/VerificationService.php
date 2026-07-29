@@ -11,6 +11,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Models\IdentityVerification;
 use App\Models\User;
 use App\Models\VerificationAuditLog;
+use App\Notifications\IdentityRejectedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use RuntimeException;
@@ -62,10 +63,16 @@ class VerificationService
         $documentPath = $data['document_file']->store("{$prefix}/{$user->id}", $disk);
         $selfiePath = $data['selfie_file']->store("{$prefix}/{$user->id}", $disk);
 
+        // Absent for a passport, which has no reverse — see SubmitVerificationRequest.
+        $documentBackPath = isset($data['document_back_file'])
+            ? $data['document_back_file']->store("{$prefix}/{$user->id}", $disk)
+            : null;
+
         $verification = $user->identityVerifications()->create([
             'document_type' => $data['document_type'],
             'document_number_hash' => $documentHash,
             'document_path' => $documentPath,
+            'document_back_path' => $documentBackPath,
             'selfie_path' => $selfiePath,
             'status' => VerificationStatus::PENDING,
             'attempt_number' => $attemptCount + 1,
@@ -137,6 +144,10 @@ class VerificationService
         ]);
 
         $this->logAudit($verification, VerificationAction::REJECTED, $admin, $reason, $ipAddress);
+
+        // A null cooldown means the attempt budget is spent, so the message has to
+        // stop inviting a resubmission the service would refuse.
+        $verification->user->notify(new IdentityRejectedNotification($reason, canResubmit: $cooldownUntil !== null));
 
         return $verification->refresh();
     }

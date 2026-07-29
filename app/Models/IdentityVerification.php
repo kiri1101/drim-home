@@ -22,6 +22,7 @@ use Illuminate\Support\Carbon;
  * @property DocumentType $document_type
  * @property string $document_number_hash
  * @property string $document_path
+ * @property string|null $document_back_path null for a passport, which has no reverse
  * @property string $selfie_path
  * @property VerificationStatus $status
  * @property string|null $rejection_reason
@@ -37,6 +38,7 @@ use Illuminate\Support\Carbon;
     'document_type',
     'document_number_hash',
     'document_path',
+    'document_back_path',
     'selfie_path',
     'status',
     'rejection_reason',
