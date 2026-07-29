@@ -4,6 +4,43 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-07-26] Security — agent signup split out, publishing now requires approval (epic #83 slice 3 / audit #25)
+
+### TL;DR
+
+**One migration.** **Breaking API change:** `POST /auth/register` no longer accepts a `role` field. **New endpoint** `POST /auth/register/agent`. **New gate:** agents cannot publish until an admin approves them.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate` — adds nullable `profiles.publishing_enabled_at`
+- [ ] Any client sending `role` to `/auth/register` must move to `/auth/register/agent` (no frontend exists yet, so this is free today)
+- [ ] **Decide what to do about existing agent accounts** — see below
+
+### What this closes
+
+Anyone could register as an agent by posting `"role": "agent"` to the public registration endpoint, and nothing stood between that and a live listing in front of renters. Renters must pass identity verification to *book* a visit; agents needed nothing to *list*. With visit fees paid in cash directly to the agent, there was no escrow to reverse.
+
+### Behaviour change
+
+- `POST /auth/register` is **renter-only**. A `role` field is ignored, not rejected.
+- `POST /auth/register/agent` (new, `throttle:register`) creates an agent account. Additionally requires **`agency_name`** and **`zone_coverage`** (non-empty array).
+- Agent accounts start **unable to publish**. They can create properties, draft listings and upload media — everything except making a listing visible to renters.
+- `POST /listings/{listing}/publish` returns **`403 AGENT_NOT_APPROVED`** until cleared.
+
+Clearance is granted by an admin approving the agent's identity — **that wiring lands in slice 4 (#80)**. Until then the only way to set it is directly: `profiles.publishing_enabled_at = now()`.
+
+### ⚠️ Existing agent accounts
+
+The column defaults to null, so **every existing agent becomes unable to publish on deploy**, and there is no backfill. That is intentional — default-deny is the point of the change — but on the test VPS or any seeded environment it will look like a regression. If those accounts should keep publishing, set `publishing_enabled_at` for them explicitly as a one-off after migrating.
+
+Production is unlaunched, so no real agent is affected.
+
+### Deploy steps
+
+`php artisan migrate`, then deploy code. Then decide on existing agent rows (above).
+
+---
+
 ## [2026-07-26] Auth — email address changes, staged and reversible (epic #83 slice 2b)
 
 ### TL;DR

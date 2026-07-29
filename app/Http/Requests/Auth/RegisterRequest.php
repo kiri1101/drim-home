@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Auth;
 
-use App\Enums\UserRole;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -36,7 +35,14 @@ class RegisterRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:20'],
             'phone_code' => ['nullable', 'string', 'max:10'],
             'password' => ['required', 'string', 'min:8', 'confirmed'],
-            'role' => ['nullable', 'string', Rule::in([UserRole::Renter->value, UserRole::Agent->value])],
+            /*
+             * `role` is gone (audit #25 [SEC-13]). It used to accept Renter or
+             * Agent on this public endpoint, so anyone could self-declare as an
+             * agent and publish listings to renters. The role is now decided by
+             * which route was called, and agents sign up at /auth/register/agent.
+             * A `role` key sent here is simply ignored — it never reaches the
+             * service, which takes the role as a typed parameter.
+             */
             // Optional override. When omitted, CountryInferenceService picks a
             // country from phone → IP → CM (default), and the response carries
             // requires_country_confirmation=true if the IP fallback fired.

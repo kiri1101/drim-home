@@ -267,7 +267,9 @@ it('forbids updating another agents listing', function () {
 });
 
 it('publishes a draft listing', function () {
-    $agent = agentUser();
+    // publishingEnabled(): agent accounts cannot publish until an admin approves
+    // them (audit #25), so a bare agent would get 403 AGENT_NOT_APPROVED here.
+    $agent = User::factory()->withRole('agent')->publishingEnabled()->create();
     $listing = MarketActivity::factory()->draft()->create(['user_id' => $agent->id]);
 
     $response = $this->actingAs($agent)->postJson("/api/v1/listings/{$listing->uuid}/publish");

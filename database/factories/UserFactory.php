@@ -102,6 +102,20 @@ class UserFactory extends Factory
     }
 
     /**
+     * Clear this agent to publish, as an admin approval would.
+     *
+     * Agent accounts start with `publishing_enabled_at` null (audit #25), so any
+     * test that publishes through the API needs this. Written with forceFill
+     * because the column is not mass-assignable.
+     */
+    public function publishingEnabled(): static
+    {
+        return $this->afterCreating(function (User $user): void {
+            $user->profile->forceFill(['publishing_enabled_at' => now()])->save();
+        });
+    }
+
+    /**
      * Leave the email address unconfirmed.
      *
      * The default state verifies it, so the whole existing suite keeps working
