@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
+use App\Http\Controllers\Api\V1\Auth\PasswordController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
 use App\Http\Controllers\Api\V1\Chat\ConversationController;
@@ -62,6 +63,13 @@ Route::prefix('v1')->group(function () {
         Route::post('/register', [AuthController::class, 'register'])->middleware('throttle:register');
         Route::post('/register/agent', [AuthController::class, 'registerAgent'])->middleware('throttle:register');
         Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:login');
+
+        // Public password recovery. Its own limiter rather than throttle:sensitive,
+        // because the threat here is mail-bombing an address someone else owns —
+        // that needs a per-email budget, not only a per-IP one.
+        Route::post('/password/forgot', [PasswordController::class, 'forgot'])->middleware('throttle:password-reset');
+        Route::post('/password/reset', [PasswordController::class, 'reset'])->middleware('throttle:password-reset');
+
         Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect'])->middleware('throttle:10,1');
         Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback'])->middleware('throttle:10,1');
 
@@ -124,6 +132,11 @@ Route::prefix('v1')->group(function () {
         // Unverified-accessible on purpose: someone who mistyped their address at
         // registration can never confirm it, so this is their only way out.
         Route::post('/email/change', [EmailChangeController::class, 'request'])
+            ->middleware('throttle:sensitive');
+
+        // Social accounts have no password, which blocks them from re-authenticating
+        // for an email change. This is how they get one.
+        Route::post('/password/set', [PasswordController::class, 'set'])
             ->middleware('throttle:sensitive');
     });
 

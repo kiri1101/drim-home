@@ -9,6 +9,7 @@ use App\Enums\ProfileStatus;
 use App\Enums\SocialProvider;
 use App\Enums\VerificationStatus;
 use App\Models\Concerns\HasUuid;
+use App\Notifications\ResetPasswordNotification;
 use App\Notifications\VerifyEmailNotification;
 use App\Services\Subscription\FeatureGateService;
 use Database\Factories\UserFactory;
@@ -73,6 +74,18 @@ class User extends Authenticatable implements MustVerifyEmail
     public function sendEmailVerificationNotification(): void
     {
         $this->notify(new VerifyEmailNotification);
+    }
+
+    /**
+     * Send the password-reset link.
+     *
+     * Overridden so it goes through our own queued, SPA-targeted notification
+     * rather than the framework's, which builds a link to a `password.reset` web
+     * route this API does not have.
+     */
+    public function sendPasswordResetNotification($token): void
+    {
+        $this->notify(new ResetPasswordNotification($token));
     }
 
     /**
