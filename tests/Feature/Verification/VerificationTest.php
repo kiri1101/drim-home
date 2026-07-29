@@ -23,6 +23,7 @@ it('submits a verification with valid documents', function () {
         'document_type' => 'cni',
         'document_number' => '123456789',
         'document_file' => UploadedFile::fake()->image('cni.jpg', 800, 600),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg', 800, 600),
     ]);
 
@@ -98,6 +99,7 @@ it('blocks submission when already pending', function () {
         'document_type' => 'cni',
         'document_number' => '123456789',
         'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
@@ -115,6 +117,7 @@ it('blocks submission when already approved', function () {
         'document_type' => 'cni',
         'document_number' => '123456789',
         'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
@@ -157,6 +160,7 @@ it('blocks resubmission during cooldown', function () {
         'document_type' => 'cni',
         'document_number' => '123456789',
         'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
@@ -182,6 +186,7 @@ it('blocks submission after max attempts reached', function () {
         'document_type' => 'cni',
         'document_number' => '123456789',
         'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
@@ -204,6 +209,7 @@ it('blocks duplicate document number verified by another user', function () {
         'document_type' => 'cni',
         'document_number' => '123456789',
         'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 
@@ -221,6 +227,7 @@ it('stores HMAC-SHA256 of document number, not plain SHA-256', function () {
         'document_type' => 'cni',
         'document_number' => $documentNumber,
         'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ])->assertCreated();
 
@@ -240,6 +247,7 @@ it('throws when VERIFICATION_HASH_PEPPER is empty at submission', function () {
         'document_type' => 'cni',
         'document_number' => '123456789',
         'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
     ]);
 

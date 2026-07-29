@@ -88,6 +88,19 @@ class VerificationController extends Controller
     }
 
     /**
+     * Download the reverse of the document (admin).
+     *
+     * 404 rather than an error when absent: a passport has no reverse, so the
+     * image legitimately does not exist for some verifications.
+     */
+    public function downloadDocumentBack(IdentityVerification $verification): StreamedResponse
+    {
+        abort_if($verification->document_back_path === null, 404);
+
+        return Storage::disk(config('verification.disk'))->download($verification->document_back_path);
+    }
+
+    /**
      * Download verification selfie (admin).
      */
     public function downloadSelfie(IdentityVerification $verification): StreamedResponse
