@@ -2751,3 +2751,63 @@ Both halves landed on the same structural point from opposite directions. Part A
 Suite **644 → 706 tests / 1745 → 1929 assertions** across the epic. `main` = `2cc8f51`.
 
 **Two threads noted but not filed:** a set-a-password flow for social accounts (they currently cannot change their email), and wiring upheld reports to offer "freeze publishing" — now cheap, since the mechanism exists.
+
+---
+
+## 2026-07-29 — Both threads filed, and one of them was much larger than recorded
+
+Filed as **#95** and **#96**. Writing up the first meant checking the surrounding code, which turned up something nobody had noticed.
+
+### ⚠️ There was no password reset flow at all (#95, shipped)
+
+Verified: no password routes, no `Password::` broker usage anywhere in `app/`, no reset notification. The `password_reset_tokens` table existed only because Laravel's default migration creates it — scaffolding that was never wired.
+
+**Anyone who forgot their password was permanently locked out.** No self-service path, and no admin remedy either: `UserModerationService` can suspend, reactivate and change roles, but cannot touch a password. The only fix was direct database access. At launch this would have been one of the highest-volume support requests with no answer.
+
+The social-account thread folded into it as part 2, since both need the same machinery.
+
+### Why this one deliberately breaks the pattern the epic had established
+
+Slices 2, 2b and 4 all used signed URLs. **A reset link cannot.**
+
+Those links are *idempotent* — confirming an already-confirmed address is harmless — so a signed URL that stays valid until it expires is acceptable, because replaying it does nothing. A reset link grants control of an account, and that same replayability is the vulnerability: a forwarded mail, a shared inbox, or browser history hands it to whoever reads it next. Laravel's broker stores a hashed token and **consumes it on use**, which is the property that actually matters here.
+
+Four slices of "just do what #77 did" would have been the wrong instinct on the fifth. There is a test pinning the single-use property specifically.
+
+The link also targets the SPA rather than the API — the earlier flows could complete themselves the moment the link opened; this one cannot, because the user still has to choose a new password.
+
+### A correction to the issue's own text
+
+#95 said to drop the `EMAIL_CHANGE_REQUIRES_PASSWORD` guard once this landed. **That would have reintroduced the vulnerability #78 closed.** Without a password there is still nothing to re-authenticate against, and an email change with no re-authentication is precisely the takeover the staged flow exists to prevent. The guard stays; what changed is that a way forward exists, so the message names it. A test walks the whole path — refused, set a password, change succeeds.
+
+Other security details worth keeping: `forgot` answers identically whether or not the address has an account (and carries **no `exists` rule**, which would make validation itself an existence oracle); its own two-part limiter, per-email and per-IP, because neither budget alone sees both attack shapes and the per-email one caps how often a stranger can send mail to somebody else's inbox; a completed reset revokes every token and notifies the verified address.
+
+---
+
+## 2026-07-29 — Slice 5 (#81): the tier system finally enforces something
+
+`FeatureGate::can()` and `::limit()` had **zero call sites** across `app/`. Phase 11's entire entitlement system — features, `plan_feature` JSONB values, tier resolution, grants, grace windows — was built, tested, and wired to nothing. Every paid tier enforced exactly nothing, and every agent had unlimited listings.
+
+Checked in `ListingService::publish()` rather than the controller, so it holds for every route into publishing. Drafting stays unlimited: the quota is on what renters can see, not on what an agent may prepare.
+
+### The free tier was unreachable, and that nearly shipped a bad outcome
+
+`resolve()` returns `plan => null` once a plan lapses and its grace window closes, and `limit()` reports **0** for a null plan. Wiring it naively would have meant **an agent who never pays can publish nothing** — while `agent-free` sits in the database advertising five.
+
+That is the same defect this slice exists to fix, one level up: seeded data that enforces nothing because nothing ever resolves to it.
+
+So `ListingQuotaService` falls back to the tier-0 plan. **Applied locally rather than by changing `resolve()`**, because the Phase 11 soft-paywall contract (active → grace → null) is relied on elsewhere — `SubscriptionResource` uses it to distinguish "paid" from "granted" from "in grace". Widening it globally is a separate decision, and this way it is one line to reverse if non-paying agents should instead be hard-locked at zero. **Worth an explicit confirmation from the user.**
+
+Grace needed no special-casing: during grace the agent keeps the lapsed plan's allowance; when grace closes they drop to free; listings already live stay live, and new publishes are blocked until they are back under the limit.
+
+### CI caught a flake that passed locally
+
+The first CI run failed on `property_types_name_unique`. `MarketActivityFactory` creates a `Property` per listing, each `Property` creates a `PropertyType`, and those names come from a small faker word pool with a unique index on it. A `count(50)` fixture collided.
+
+The counts never needed to be large — every assertion only had to clear the free allowance of five. **Volume in a fixture is a cost with no assertion attached**: slower, and it recruits more of the factory graph into every test, where any unique constraint anywhere becomes a lottery. Sharing one property per group made them deterministic and faster. "Green locally" is weak evidence for anything randomised at volume.
+
+### ▶️ Resume point
+
+**Next and last: slice 6 (#82)** — SUPERADMIN role + audit consolidation. The largest remaining slice; plan to split it the way #80 was split. Also open: **#96** (wire upheld reports to freeze publishing) and the paused 2026-07 audit backlog (Wave 3 #33–#38, Wave 4 #39–#60).
+
+Suite **644 → 723 tests / 1745 → 1974 assertions** across the epic. `main` = `1b5cf98`; **#98 (slice 5) is open and CI-green, awaiting merge**.
