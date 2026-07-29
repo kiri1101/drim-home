@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\V1\Admin\AdminAgentPublishingController;
 use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\V1\Admin\AdminCampaignController;
 use App\Http\Controllers\Api\V1\Admin\AdminGrantController;
@@ -251,6 +252,14 @@ Route::prefix('v1')->group(function () {
             Route::post('/{user}/roles', [AdminUserController::class, 'assignRole']);
             Route::delete('/{user}/roles/{role}', [AdminUserController::class, 'stripRole']);
             Route::get('/{user}/grants', [AdminGrantController::class, 'forUser']);
+        });
+
+        // Admin: agent publishing rights — withdrawn and restored independently of
+        // identity verification, so a verified agent can be stopped while a case is
+        // investigated without pretending their ID is invalid.
+        Route::prefix('admin/agents')->middleware('role:admin')->group(function () {
+            Route::post('/{user}/publishing/revoke', [AdminAgentPublishingController::class, 'revoke']);
+            Route::post('/{user}/publishing/restore', [AdminAgentPublishingController::class, 'restore']);
         });
 
         // Admin: trial-grant config — campaigns (edit-only) + manual grants (Phase 12.4)

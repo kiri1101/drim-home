@@ -15,6 +15,8 @@ enum AdminActionType: string
     case UserReactivated = 'user.reactivated';
     case RoleAssigned = 'user.role_assigned';
     case RoleStripped = 'user.role_stripped';
+    case AgentPublishingRevoked = 'agent.publishing_revoked';
+    case AgentPublishingRestored = 'agent.publishing_restored';
     case CampaignUpdated = 'campaign.updated';
     case GrantIssued = 'grant.issued';
     case NotificationTypeUpdated = 'notification_type.updated';
