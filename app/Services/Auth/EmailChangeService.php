@@ -26,9 +26,16 @@ class EmailChangeService
      */
     public function request(User $user, string $newEmail): void
     {
+        /*
+         * Still refused for accounts with no password — the guard is not obsolete
+         * now that #95 exists, it is what makes that flow necessary. Without a
+         * password there is nothing to re-authenticate against, and an email change
+         * with no re-authentication is the account takeover this whole staged flow
+         * exists to prevent. The difference is that there is now a way forward.
+         */
         if ($user->password === null) {
             throw new BusinessRuleException(
-                'This account signs in through a social provider. Set a password before changing your email address.',
+                'Set a password first (POST /auth/password/set), then you can change your email address.',
                 'EMAIL_CHANGE_REQUIRES_PASSWORD',
             );
         }

@@ -89,6 +89,18 @@ class AppServiceProvider extends ServiceProvider
         // Registration is a once-per-user action; 5/min per IP leaves room for a
         // shared NAT or a retried form without permitting bulk account creation.
         RateLimiter::for('register', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
+
+        /*
+         * Password recovery. Two limits like `login`, and for the same reason: the
+         * per-IP budget alone cannot see an attacker spreading requests across many
+         * addresses, and the per-email budget alone cannot see one address being
+         * hammered from many IPs. The tighter per-email limit also caps how often
+         * a stranger can send mail to somebody else's inbox through this endpoint.
+         */
+        RateLimiter::for('password-reset', fn (Request $request) => [
+            Limit::perMinute(3)->by(Str::lower((string) $request->input('email')).'|password-reset'),
+            Limit::perMinute(10)->by((string) $request->ip()),
+        ]);
     }
 
     /**
