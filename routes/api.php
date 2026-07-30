@@ -1,13 +1,13 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Admin\AdminAgentPublishingController;
-use App\Http\Controllers\Api\V1\Admin\AdminAuditLogController;
 use App\Http\Controllers\Api\V1\Admin\AdminCampaignController;
 use App\Http\Controllers\Api\V1\Admin\AdminGrantController;
 use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
 use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
+use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
@@ -252,8 +252,16 @@ Route::prefix('v1')->group(function () {
         });
 
         // Admin: audit trail (Phase 12.1)
-        Route::prefix('admin/audit-logs')->middleware('role:admin')->group(function () {
-            Route::get('/', [AdminAuditLogController::class, 'index']);
+        /*
+         * Superadmin only — separation of duties. The trail records what
+         * administrators do, so administrators must not be its audience; an audit
+         * log reviewed by the people it watches is a formality. The owner is the
+         * only reader, and their own actions are recorded in it too, because a
+         * trail with a hole where the most privileged account sits is not
+         * defensible evidence.
+         */
+        Route::prefix('admin/audit-logs')->middleware('role:superadmin')->group(function () {
+            Route::get('/', [AuditLogController::class, 'index']);
         });
 
         // Admin: user management & moderation (Phase 12.2)

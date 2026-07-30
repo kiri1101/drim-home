@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
-use App\Enums\AdminActionType;
+use App\Enums\AuditAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\IssueGrantRequest;
 use App\Http\Resources\V1\GrantResource;
 use App\Models\Plan;
 use App\Models\User;
-use App\Services\Admin\AdminAuditService;
+use App\Services\Audit\AuditService;
 use App\Services\Subscription\GrantService;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -18,7 +18,7 @@ class AdminGrantController extends Controller
 {
     public function __construct(
         private GrantService $grants,
-        private AdminAuditService $audit,
+        private AuditService $audit,
     ) {}
 
     /**
@@ -34,7 +34,7 @@ class AdminGrantController extends Controller
 
         $grant = $this->grants->issueManual($user, $plan, $days, $reason, $request->user());
 
-        $this->audit->record($request->user(), AdminActionType::GrantIssued->value, $user, [
+        $this->audit->record($request->user(), AuditAction::GrantIssued->value, $user, [
             'plan' => $plan->slug,
             'days' => $days,
             'reason' => $reason,

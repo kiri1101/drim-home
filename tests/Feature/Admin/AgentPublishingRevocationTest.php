@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Enums\AdminActionType;
+use App\Enums\AuditAction;
 use App\Enums\MarketActivityStatus;
 use App\Enums\VisitStatus;
 use App\Models\MarketActivity;
@@ -83,8 +83,8 @@ it('records the reason and the exact listings pulled', function () {
 
     revokeAs(User::factory()->withRole('admin')->create(), $agent, ['take_down_listings' => true])->assertOk();
 
-    $log = DB::table('admin_audit_logs')
-        ->where('action', AdminActionType::AgentPublishingRevoked->value)
+    $log = DB::table('audit_logs')
+        ->where('action', AuditAction::AgentPublishingRevoked->value)
         ->firstOrFail();
 
     $metadata = json_decode((string) $log->metadata, true, 512, JSON_THROW_ON_ERROR);

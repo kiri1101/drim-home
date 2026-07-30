@@ -4,19 +4,19 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
-use App\Enums\AdminActionType;
+use App\Enums\AuditAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdatePlatformSettingRequest;
 use App\Http\Resources\V1\PlatformSettingResource;
 use App\Models\PlatformSetting;
-use App\Services\Admin\AdminAuditService;
+use App\Services\Audit\AuditService;
 use App\Services\Setting\PlatformSettingService;
 use Illuminate\Http\JsonResponse;
 
 class AdminPlatformSettingController extends Controller
 {
     public function __construct(
-        private AdminAuditService $audit,
+        private AuditService $audit,
         private PlatformSettingService $settings,
     ) {}
 
@@ -50,7 +50,7 @@ class AdminPlatformSettingController extends Controller
 
         $this->audit->record(
             $request->user(),
-            AdminActionType::SettingUpdated->value,
+            AuditAction::SettingUpdated->value,
             $platformSetting,
             [
                 'key' => $platformSetting->key,

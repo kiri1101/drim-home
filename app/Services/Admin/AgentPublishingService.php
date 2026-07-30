@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Admin;
 
-use App\Enums\AdminActionType;
+use App\Enums\AuditAction;
 use App\Enums\MarketActivityStatus;
 use App\Enums\UserRole;
 use App\Enums\VisitStatus;
@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Models\Visit;
 use App\Notifications\AgentPublishingRestoredNotification;
 use App\Notifications\AgentPublishingRevokedNotification;
+use App\Services\Audit\AuditService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -27,7 +28,7 @@ use Illuminate\Support\Facades\DB;
  */
 class AgentPublishingService
 {
-    public function __construct(private AdminAuditService $audit) {}
+    public function __construct(private AuditService $audit) {}
 
     /**
      * Withdraw publishing rights.
@@ -51,7 +52,7 @@ class AgentPublishingService
 
             $uuids = $takeDownListings ? $this->returnLiveListingsToDraft($agent) : [];
 
-            $this->audit->record($admin, AdminActionType::AgentPublishingRevoked->value, $agent, [
+            $this->audit->record($admin, AuditAction::AgentPublishingRevoked->value, $agent, [
                 'reason' => $reason,
                 'listings_taken_down' => count($uuids),
                 // The ids, not just the count: "which listings did we pull" is the
@@ -90,7 +91,7 @@ class AgentPublishingService
 
         $this->audit->record(
             $admin,
-            AdminActionType::AgentPublishingRestored->value,
+            AuditAction::AgentPublishingRestored->value,
             $agent,
             $reason !== null ? ['reason' => $reason] : [],
         );

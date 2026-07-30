@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Auth;
 
+use App\Enums\AuditAction;
 use App\Exceptions\BusinessRuleException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\ForgotPasswordRequest;
@@ -11,6 +12,7 @@ use App\Http\Requests\Auth\ResetPasswordRequest;
 use App\Http\Requests\Auth\SetPasswordRequest;
 use App\Models\User;
 use App\Notifications\PasswordChangedNotification;
+use App\Services\Audit\AuditService;
 use Illuminate\Auth\Events\PasswordReset;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,6 +31,8 @@ use Illuminate\Support\Str;
  */
 class PasswordController extends Controller
 {
+    public function __construct(private AuditService $audit) {}
+
     /**
      * Request a reset link.
      *
@@ -60,6 +64,8 @@ class PasswordController extends Controller
                 ])->save();
 
                 $this->endAllSessions($user);
+
+                $this->audit->record($user, AuditAction::PasswordReset->value, $user);
 
                 event(new PasswordReset($user));
             },
@@ -99,6 +105,8 @@ class PasswordController extends Controller
         $user->forceFill(['password' => $request->validated('password')])->save();
 
         $user->notify(new PasswordChangedNotification);
+
+        $this->audit->record($user, AuditAction::PasswordSet->value, $user);
 
         return response()->json([
             'message' => 'Password set. You can now sign in with your email address as well as your social account.',

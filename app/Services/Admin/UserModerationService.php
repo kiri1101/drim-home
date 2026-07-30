@@ -4,23 +4,24 @@ declare(strict_types=1);
 
 namespace App\Services\Admin;
 
-use App\Enums\AdminActionType;
+use App\Enums\AuditAction;
 use App\Enums\MarketActivityStatus;
 use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
 use App\Exceptions\Admin\AdminGuardException;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Audit\AuditService;
 use Illuminate\Support\Facades\DB;
 
 /**
  * Admin moderation actions on user accounts — suspension and role management.
- * Every mutation writes an audit row via {@see AdminAuditService}. Safety
+ * Every mutation writes an audit row via {@see AuditService}. Safety
  * guards throw {@see AdminGuardException} (rendered as 422).
  */
 class UserModerationService
 {
-    public function __construct(private AdminAuditService $audit) {}
+    public function __construct(private AuditService $audit) {}
 
     /**
      * Suspend an account: flag the profile, revoke all tokens for immediate
@@ -43,7 +44,7 @@ class UserModerationService
 
         $this->audit->record(
             $admin,
-            AdminActionType::UserSuspended->value,
+            AuditAction::UserSuspended->value,
             $target,
             array_filter([
                 'reason' => $reason,
@@ -122,7 +123,7 @@ class UserModerationService
     {
         $target->profile?->forceFill(['status' => ProfileStatus::ACTIVE])->save();
 
-        $this->audit->record($admin, AdminActionType::UserReactivated->value, $target);
+        $this->audit->record($admin, AuditAction::UserReactivated->value, $target);
 
         return $target->fresh();
     }
@@ -136,7 +137,7 @@ class UserModerationService
 
         $target->roles()->syncWithoutDetaching([$role->id]);
 
-        $this->audit->record($admin, AdminActionType::RoleAssigned->value, $target, ['role' => $role->name]);
+        $this->audit->record($admin, AuditAction::RoleAssigned->value, $target, ['role' => $role->name]);
 
         return $target->fresh();
     }
@@ -180,7 +181,7 @@ class UserModerationService
 
             $target->roles()->detach($role->id);
 
-            $this->audit->record($admin, AdminActionType::RoleStripped->value, $target, ['role' => $role->name]);
+            $this->audit->record($admin, AuditAction::RoleStripped->value, $target, ['role' => $role->name]);
 
             return $target->fresh();
         });

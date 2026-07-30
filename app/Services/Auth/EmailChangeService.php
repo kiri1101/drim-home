@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace App\Services\Auth;
 
+use App\Enums\AuditAction;
 use App\Exceptions\BusinessRuleException;
 use App\Models\User;
 use App\Notifications\ConfirmEmailChangeNotification;
 use App\Notifications\EmailChangeRequestedNotification;
+use App\Services\Audit\AuditService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Notification;
 
@@ -20,6 +22,8 @@ use Illuminate\Support\Facades\Notification;
  */
 class EmailChangeService
 {
+    public function __construct(private AuditService $audit) {}
+
     /**
      * Stage a change and send both halves: the confirmation to the new address,
      * the warning (with a cancel link) to the current one.
@@ -55,6 +59,14 @@ class EmailChangeService
             ->notify(new ConfirmEmailChangeNotification($user));
 
         $user->notify(new EmailChangeRequestedNotification($newEmail));
+
+        // Recorded in full here, unlike the masked value in the warning email:
+        // this row is forensic evidence read only by the owner, not a message
+        // shown to whoever may have requested the change.
+        $this->audit->record($user, AuditAction::EmailChangeRequested->value, $user, [
+            'from' => $user->email,
+            'to' => $newEmail,
+        ]);
     }
 
     /**
@@ -77,6 +89,8 @@ class EmailChangeService
             return 'unavailable';
         }
 
+        $previousEmail = $user->email;
+
         try {
             $user->forceFill([
                 'email' => $user->pending_email,
@@ -89,6 +103,12 @@ class EmailChangeService
         } catch (UniqueConstraintViolationException) {
             return 'unavailable';
         }
+
+        // The row an account-takeover investigation reaches for first.
+        $this->audit->record($user, AuditAction::EmailChanged->value, $user, [
+            'from' => $previousEmail,
+            'to' => $user->email,
+        ]);
 
         return 'success';
     }
