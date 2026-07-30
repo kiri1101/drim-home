@@ -30,6 +30,11 @@ class RoleSeeder extends Seeder
                 'label' => 'Admin',
                 'description' => 'Platform administrator with full access.',
             ],
+            [
+                'name' => 'superadmin',
+                'label' => 'Super Admin',
+                'description' => 'Platform owner. Everything an admin can do, plus managing admin accounts and reading the audit log. Assignable only via php artisan superadmin:designate.',
+            ],
         ];
 
         foreach ($roles as $role) {
