@@ -4,17 +4,17 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
-use App\Enums\AdminActionType;
+use App\Enums\AuditAction;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\UpdateNotificationTypeRequest;
 use App\Http\Resources\V1\NotificationTypeResource;
 use App\Models\NotificationType;
-use App\Services\Admin\AdminAuditService;
+use App\Services\Audit\AuditService;
 use Illuminate\Http\JsonResponse;
 
 class AdminNotificationTypeController extends Controller
 {
-    public function __construct(private AdminAuditService $audit) {}
+    public function __construct(private AuditService $audit) {}
 
     /**
      * List every notification type (active and disabled).
@@ -39,7 +39,7 @@ class AdminNotificationTypeController extends Controller
 
         $this->audit->record(
             $request->user(),
-            AdminActionType::NotificationTypeUpdated->value,
+            AuditAction::NotificationTypeUpdated->value,
             $notificationType,
             $changes,
         );

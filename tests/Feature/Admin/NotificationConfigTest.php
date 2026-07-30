@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Events\Grants\IdentityVerified;
-use App\Models\AdminAuditLog;
+use App\Models\AuditLog;
 use App\Models\NotificationType;
 use App\Models\User;
 use App\Models\UserNotificationPreference;
@@ -119,6 +119,6 @@ it('disables a notification type and audits it', function () {
 
     expect($type->fresh()->is_active)->toBeFalse();
 
-    $log = AdminAuditLog::query()->where('action', 'notification_type.updated')->sole();
+    $log = AuditLog::query()->where('action', 'notification_type.updated')->sole();
     expect($log->target_id)->toBe($type->id);
 });

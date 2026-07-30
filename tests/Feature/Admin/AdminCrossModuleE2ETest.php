@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\GrantSource;
 use App\Enums\PlanAudience;
-use App\Models\AdminAuditLog;
+use App\Models\AuditLog;
 use App\Models\IdentityVerification;
 use App\Models\PromotionalCampaign;
 use App\Models\User;
@@ -83,7 +83,7 @@ it('suspension locks a user out end-to-end: live token revoked, re-login blocked
         ->assertOk()
         ->assertJsonPath('data.is_suspended', true);
 
-    expect(AdminAuditLog::query()
+    expect(AuditLog::query()
         ->where('action', 'user.suspended')
         ->where('target_id', $user->id)
         ->exists())->toBeTrue();
@@ -128,7 +128,7 @@ it('activating the launch promo makes new signups receive a launch grant the gat
         ->assertOk()
         ->assertJsonPath('data.is_active', true);
 
-    expect(AdminAuditLog::query()->where('action', 'campaign.updated')->exists())->toBeTrue();
+    expect(AuditLog::query()->where('action', 'campaign.updated')->exists())->toBeTrue();
 
     // After the flip: a new signup now also receives a LAUNCH-sourced grant, and
     // the gate resolves the premium plan it confers.

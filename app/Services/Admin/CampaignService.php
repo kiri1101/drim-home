@@ -4,9 +4,10 @@ declare(strict_types=1);
 
 namespace App\Services\Admin;
 
-use App\Enums\AdminActionType;
+use App\Enums\AuditAction;
 use App\Models\PromotionalCampaign;
 use App\Models\User;
+use App\Services\Audit\AuditService;
 
 /**
  * Edit-only management of the seeded promotional campaigns. Type, plan, and
@@ -17,7 +18,7 @@ use App\Models\User;
  */
 class CampaignService
 {
-    public function __construct(private AdminAuditService $audit) {}
+    public function __construct(private AuditService $audit) {}
 
     /**
      * @param  array<string, mixed>  $attributes  validated subset of is_active/starts_at/ends_at/config
@@ -40,7 +41,7 @@ class CampaignService
 
         $campaign->save();
 
-        $this->audit->record($admin, AdminActionType::CampaignUpdated->value, $campaign, $changes);
+        $this->audit->record($admin, AuditAction::CampaignUpdated->value, $campaign, $changes);
 
         return $campaign->fresh();
     }

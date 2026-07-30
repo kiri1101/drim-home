@@ -21,7 +21,7 @@ class ListAuditLogsRequest extends FormRequest
     {
         return [
             'action' => ['nullable', 'string', 'max:255'],
-            'admin_uuid' => ['nullable', 'uuid', 'exists:users,uuid'],
+            'actor_uuid' => ['nullable', 'uuid', 'exists:users,uuid'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ];
     }

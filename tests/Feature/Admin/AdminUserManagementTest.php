@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\ProfileStatus;
-use App\Models\AdminAuditLog;
+use App\Models\AuditLog;
 use App\Models\Role;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
@@ -99,8 +99,8 @@ it('suspends a user, revokes tokens, and writes an audit row', function () {
     expect($target->fresh()->isSuspended())->toBeTrue()
         ->and($target->tokens()->count())->toBe(0);
 
-    $log = AdminAuditLog::query()->where('action', 'user.suspended')->sole();
-    expect($log->admin_id)->toBe($admin->id)
+    $log = AuditLog::query()->where('action', 'user.suspended')->sole();
+    expect($log->actor_id)->toBe($admin->id)
         ->and($log->target_id)->toBe($target->id)
         ->and($log->metadata)->toBe(['reason' => 'Scam reports']);
 });
@@ -125,7 +125,7 @@ it('reactivates a suspended user', function () {
         ->assertJsonPath('data.is_suspended', false);
 
     expect($target->fresh()->isSuspended())->toBeFalse();
-    expect(AdminAuditLog::query()->where('action', 'user.reactivated')->count())->toBe(1);
+    expect(AuditLog::query()->where('action', 'user.reactivated')->count())->toBe(1);
 });
 
 // ---- Role management --------------------------------------------------------
@@ -140,7 +140,7 @@ it('assigns a role and audits it', function () {
         ->assertOk();
 
     expect($target->fresh()->hasRole('agent'))->toBeTrue();
-    expect(AdminAuditLog::query()->where('action', 'user.role_assigned')->count())->toBe(1);
+    expect(AuditLog::query()->where('action', 'user.role_assigned')->count())->toBe(1);
 });
 
 it('strips a role and audits it', function () {
@@ -153,7 +153,7 @@ it('strips a role and audits it', function () {
         ->assertOk();
 
     expect($target->fresh()->hasRole('agent'))->toBeFalse();
-    expect(AdminAuditLog::query()->where('action', 'user.role_stripped')->count())->toBe(1);
+    expect(AuditLog::query()->where('action', 'user.role_stripped')->count())->toBe(1);
 });
 
 it('blocks removing the last administrator', function () {

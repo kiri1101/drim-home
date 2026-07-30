@@ -3,7 +3,7 @@
 declare(strict_types=1);
 
 use App\Enums\GrantSource;
-use App\Models\AdminAuditLog;
+use App\Models\AuditLog;
 use App\Models\Plan;
 use App\Models\PromotionalCampaign;
 use App\Models\User;
@@ -58,8 +58,8 @@ it('activates the launch promo and schedules its window', function () {
 
     expect($campaign->fresh()->is_active)->toBeTrue();
 
-    $log = AdminAuditLog::query()->where('action', 'campaign.updated')->sole();
-    expect($log->admin_id)->toBe($admin->id)
+    $log = AuditLog::query()->where('action', 'campaign.updated')->sole();
+    expect($log->actor_id)->toBe($admin->id)
         ->and($log->target_id)->toBe($campaign->id);
 });
 
@@ -112,7 +112,7 @@ it('issues a manual grant and audits it', function () {
         ->and($grant->granted_by)->toBe($admin->id)
         ->and($grant->reason)->toBe('Compensation for outage');
 
-    expect(AdminAuditLog::query()->where('action', 'grant.issued')->count())->toBe(1);
+    expect(AuditLog::query()->where('action', 'grant.issued')->count())->toBe(1);
 });
 
 it('requires a reason for a manual grant', function () {

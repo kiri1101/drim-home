@@ -4,15 +4,15 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
-use App\Models\AdminAuditLog;
+use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * @extends Factory<AdminAuditLog>
+ * @extends Factory<AuditLog>
  */
-class AdminAuditLogFactory extends Factory
+class AuditLogFactory extends Factory
 {
     /**
      * @return array<string, mixed>
@@ -20,7 +20,7 @@ class AdminAuditLogFactory extends Factory
     public function definition(): array
     {
         return [
-            'admin_id' => User::factory(),
+            'actor_id' => User::factory(),
             'action' => 'user.suspended',
             'target_type' => null,
             'target_id' => null,

@@ -2,7 +2,7 @@
 
 declare(strict_types=1);
 
-use App\Models\AdminAuditLog;
+use App\Models\AuditLog;
 use App\Models\MarketActivity;
 use App\Models\User;
 use App\Models\Visit;
@@ -92,7 +92,7 @@ it('audits a setting override with the before/after', function () {
         ->patchJson('/api/v1/admin/settings/visits.max_concurrent_pending', ['value' => 5])
         ->assertOk();
 
-    $log = AdminAuditLog::query()->where('action', 'setting.updated')->sole();
+    $log = AuditLog::query()->where('action', 'setting.updated')->sole();
 
     expect($log->metadata['key'])->toBe('visits.max_concurrent_pending')
         ->and($log->metadata['from'])->toBeNull()
