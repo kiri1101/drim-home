@@ -2811,3 +2811,72 @@ The counts never needed to be large — every assertion only had to clear the fr
 **Next and last: slice 6 (#82)** — SUPERADMIN role + audit consolidation. The largest remaining slice; plan to split it the way #80 was split. Also open: **#96** (wire upheld reports to freeze publishing) and the paused 2026-07 audit backlog (Wave 3 #33–#38, Wave 4 #39–#60).
 
 Suite **644 → 723 tests / 1745 → 1974 assertions** across the epic. `main` = `1b5cf98`; **#98 (slice 5) is open and CI-green, awaiting merge**.
+
+---
+
+## 2026-07-30 — Slice 6 (#82) and the close of epic #83
+
+Split like #80, into the role and the trail.
+
+### Part A — the role, the hierarchy, and the guards
+
+Target model: a single owner; hired staff hold ADMIN and work under them.
+
+**The hierarchy lives in `User::hasRole()`.** `EnsureRole` delegates to it and every policy calls it, so one change covers all 11 admin route groups and every gate with no route edits. Granting the owner both roles was rejected — strip the admin role from that account and their access silently disappears.
+
+Adding the hierarchy immediately created a second problem the same change had to solve. The last-administrator guard asks "does this target hold admin?", and once SuperAdmin *satisfies* admin the owner starts counting toward the real administrator set — which would let the last genuine admin be stripped while the guard reported two. Hence `hasExactRole()`. **A hierarchy is only safe once you can also ask the un-inherited question**, and the bug is silent if you only have one verb.
+
+**The escalation is eliminated, not guarded.** The role is neither grantable nor revocable through the API, whatever an admin sends. The only door is `php artisan superadmin:designate`, which needs shell access — a different credential class from an admin login. The owner is also not an administrable target: no suspension, no role-stripping.
+
+Nothing in the schema can enforce a single owner (a unique constraint on a pivot row for one *specific* role is not expressible), so the command upholds it — warning rather than refusing, because a deliberate handover has to stay possible.
+
+### Part B — the trail behind the role, and opened to any actor
+
+Separation of duties: the log records what administrators do, so administrators are not its audience. The owner's own actions are recorded too, because a trail with a hole where the most privileged account sits is not evidence.
+
+It also stopped being admin-only. The questions asked during an incident are mostly about *accounts* — "when did this address change, and to what" is the first one, and nothing recorded it. Four account-security events now write rows with the account holder as actor.
+
+**The most useful row is `account.email_changed`, and why is worth keeping.** The pending-email flow (#78) already made a takeover *visible* in real time through the warning mail. But if the owner missed that mail there was no way afterwards to establish what happened — the old address was simply overwritten. A `from`/`to` pair in an append-only table turns "my account was stolen" from an assertion into something verifiable and reversible. **Detection and forensics are different capabilities**, and the epic had only built the first.
+
+`admin_id` → `actor_id`, nullable (scheduled sweeps and rate-limiter trips have no human); `admin_audit_logs` → `audit_logs`; `AdminAuditService` → `AuditService`, `AdminActionType` → `AuditAction`, `AdminAuditLog` → `AuditLog`. Mechanical churn across nine files, taken deliberately: a class called `AdminAuditService` recording user-initiated password resets is the kind of misleading name that costs the next reader an hour.
+
+Still deliberately **not** a log of everything — that would put a write on every request, grow without bound, and produce the most sensitive table in the system. `AuditAction` is the boundary.
+
+**Process note:** `sed` mangled PHP namespace backslashes three separate times during the renames, each caught by tests. Use Edit for identifier renames in PHP; `sed` is the wrong tool when the text contains backslashes.
+
+---
+
+## 2026-07-30 — ✅ Epic #83 complete
+
+Seven slices, plus two pieces of work that surfaced while building them.
+
+| Slice | Shipped |
+|---|---|
+| #76 | Queued notifications — **closed audit #32** |
+| #77 · #78 | Email verification; safe email change |
+| #79 | Agent registration + publishing gate — **closed audit #25**, the finding the epic grew from |
+| #80 | KYC extended + admin revoke/restore + take-down protocol |
+| #81 | Listing quota enforced |
+| #82 | SUPERADMIN + audit consolidation |
+
+**Surfaced along the way:** #89/#90 (38 of 70 FKs unindexed) and #95 (**no password reset flow existed at all**).
+
+**644 → 740 tests / 1745 → 2010 assertions.** Eleven PRs, all CI-verified, each with prodLog notes.
+
+### Invariants this epic created
+
+- **`role:agent` does not imply vetted** — every agent capability reaching renters must check publishing rights, not the role
+- **Email verification ⊥ identity verification** — an address change must never reset KYC or revoke publishing
+- **A queue worker is mandatory** in any environment serving users
+- **Every new index migration is written `CONCURRENTLY`**
+- **A seeder must not write a column an admin can edit** — one owner per field
+
+### The recurring shape
+
+Five times the durable fix turned out to be a **test**, not code: the reflection test pinning `ShouldQueue` (#76), the policy backstopping the middleware (#79), the FK allowlist (#90), the renter-scoped grant assertion (#80), and the last-admin guard (#82). Each converts a rule someone must *remember* into one the build *enforces* — which matters most for this bug class, where failure is silent and shows up as slowness or absence rather than an error.
+
+### ▶️ Resume point
+
+**Next: #101 → #102.** #101 drops the free allowance to 2 and adds the expiry sweep (which also closes #51 and likely #49); #102 freezes published listings and is what makes grandfathered over-limit agents converge instead of persisting. Then **#96**, the campaign/notification-type seeder clobbering (still unfiled), and the paused 2026-07 audit backlog — 28 findings, of which #33 and #34 are the two with real user impact.
+
+`main` = `6a4aa1e`.
