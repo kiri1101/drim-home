@@ -32,6 +32,8 @@ class UserModerationService
             throw new AdminGuardException('You cannot suspend your own account.', 'CANNOT_SUSPEND_SELF');
         }
 
+        $this->assertNotSuperAdmin($target);
+
         // forceFill: status is not mass-assignable (SEC-11). This service is the
         // authorized writer, so the privileged write is explicit here.
         $target->profile?->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
@@ -50,6 +52,40 @@ class UserModerationService
         );
 
         return $target->fresh();
+    }
+
+    /**
+     * The superadmin role is not grantable or revocable through the API.
+     *
+     * This eliminates the escalation rather than guarding it: an admin cannot
+     * promote themselves or a colleague to owner, whatever they send. The only way
+     * to hold the role is `php artisan superadmin:designate`, which needs shell
+     * access to the server — a different kind of credential entirely.
+     */
+    private function assertNotSuperAdminRole(Role $role): void
+    {
+        if ($role->name === UserRole::SuperAdmin->value) {
+            throw new AdminGuardException(
+                'The superadmin role cannot be granted or revoked through the API.',
+                'SUPERADMIN_NOT_ASSIGNABLE',
+            );
+        }
+    }
+
+    /**
+     * The owner's account is not an administrable target.
+     *
+     * Without this, an admin could suspend the one account that oversees them —
+     * which is precisely the account that must stay reachable.
+     */
+    private function assertNotSuperAdmin(User $target): void
+    {
+        if ($target->hasExactRole(UserRole::SuperAdmin->value)) {
+            throw new AdminGuardException(
+                'The superadmin account cannot be modified by an administrator.',
+                'CANNOT_MODIFY_SUPERADMIN',
+            );
+        }
     }
 
     /**
@@ -96,6 +132,8 @@ class UserModerationService
      */
     public function assignRole(User $target, Role $role, User $admin): User
     {
+        $this->assertNotSuperAdminRole($role);
+
         $target->roles()->syncWithoutDetaching([$role->id]);
 
         $this->audit->record($admin, AdminActionType::RoleAssigned->value, $target, ['role' => $role->name]);
@@ -109,8 +147,14 @@ class UserModerationService
      */
     public function stripRole(User $target, Role $role, User $admin): User
     {
+        $this->assertNotSuperAdminRole($role);
+        $this->assertNotSuperAdmin($target);
+
         return DB::transaction(function () use ($target, $role, $admin): User {
-            if ($role->name === UserRole::Admin->value && $target->hasRole(UserRole::Admin->value)) {
+            // hasExactRole, not hasRole: the owner satisfies `admin` through the
+            // hierarchy without holding the role, and this branch is about the real
+            // administrator set.
+            if ($role->name === UserRole::Admin->value && $target->hasExactRole(UserRole::Admin->value)) {
                 // Lock the current admin set for the duration of the transaction so
                 // two admins concurrently stripping the last two administrators can't
                 // both observe count > 1 and zero out every admin. (Postgres forbids

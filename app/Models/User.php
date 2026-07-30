@@ -7,6 +7,7 @@ namespace App\Models;
 use App\Enums\PlanAudience;
 use App\Enums\ProfileStatus;
 use App\Enums\SocialProvider;
+use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
 use App\Models\Concerns\HasUuid;
 use App\Notifications\ResetPasswordNotification;
@@ -295,7 +296,33 @@ class User extends Authenticatable implements MustVerifyEmail
     /**
      * Check if the user has the given role.
      */
+    /**
+     * Whether the user holds this role, **or a role that subsumes it**.
+     *
+     * SuperAdmin satisfies Admin. Implemented here rather than by granting the
+     * account both roles, because `EnsureRole` delegates to this method and every
+     * policy calls it — so one change covers all 11 admin route groups and every
+     * gate, with no route edits. Holding both roles would also be fragile: strip
+     * the admin role from the owner's account and their access to the admin API
+     * silently disappears.
+     *
+     * Use {@see self::hasExactRole()} where the distinction matters — notably the
+     * last-administrator guard, which must count real admins and not the owner.
+     */
     public function hasRole(string $role): bool
+    {
+        if ($this->hasExactRole($role)) {
+            return true;
+        }
+
+        return $role === UserRole::Admin->value
+            && $this->hasExactRole(UserRole::SuperAdmin->value);
+    }
+
+    /**
+     * Whether the user literally holds this role, ignoring the hierarchy.
+     */
+    public function hasExactRole(string $role): bool
     {
         if ($this->relationLoaded('roles')) {
             return $this->roles->contains('name', $role);
