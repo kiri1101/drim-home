@@ -2880,3 +2880,46 @@ Five times the durable fix turned out to be a **test**, not code: the reflection
 **Next: #101 → #102.** #101 drops the free allowance to 2 and adds the expiry sweep (which also closes #51 and likely #49); #102 freezes published listings and is what makes grandfathered over-limit agents converge instead of persisting. Then **#96**, the campaign/notification-type seeder clobbering (still unfiled), and the paused 2026-07 audit backlog — 28 findings, of which #33 and #34 are the two with real user impact.
 
 `main` = `6a4aa1e`.
+
+---
+
+## 2026-07-30 — Seeder clobbering filed (#105)
+
+The last unfiled item from the epic's fallout. Two seeders overwrite columns that admins can edit through the API, so **running `db:seed` silently reverts operator configuration** — no error, no log line.
+
+**`PromotionalCampaignSeeder` is the business-affecting one.** It does `updateOrCreate(['slug' => …], $campaign)` — the entire row, including `is_active`, `starts_at`, `ends_at` and `config`, which are exactly the four fields `PATCH /admin/campaigns/{campaign}` edits. The launch promo is started by flipping `is_active`. **So any deploy that seeds switches a running promo back off**, and the failure would be diagnosed weeks later as "conversions dropped", with nothing in the logs pointing at a deploy.
+
+`NotificationTypeSeeder` is the same shape, milder: a muted notification type is silently re-enabled.
+
+The issue carries the audit of all twelve seeders so nobody repeats it, including the explicit warning **not** to generalise the fix. For the eight reference-data seeders `updateOrCreate` *is* the shipping mechanism for corrections — a typo'd country name, a new column on currencies — and making them create-only would mean every future reference-data fix needs a hand-written migration. `PlatformSettingSeeder` already gets the split right and says so in its docblock; nobody carried that reasoning to its two siblings, which is why the rule is worth stating once rather than left as a per-seeder judgement call.
+
+---
+
+## 2026-07-30 — ✅ The frontend repos are finally under version control
+
+Standing risk since **25 May**, and the only one on the board whose failure mode was *losing work that exists nowhere else*.
+
+| Repo | Commits | Remote |
+|---|---|---|
+| `drim-home-fo` | `3c0fed2` Nuxt scaffold → `14c7d96` wireframe kit | `kiri1101/drim-home-fo` (**private**) |
+| `drim-home-fo-admin` | `989e0a2` scaffold | `kiri1101/drim-home-fo-admin` (**private**) |
+
+Both `master` → `main` to match the backend; both `main` tracking `origin/main`, local and remote in sync. Visibility confirmed against the GitHub API rather than trusting the `--private` flag — a brand and an unvalidated design phase accidentally public is worth ten seconds to rule out.
+
+`.gitignore` verified in both **before** staging: `node_modules`, `.nuxt`, `.output`, `.env*` all excluded, no secrets in either tree. That is why the first commits were 22 and 10 files rather than tens of thousands.
+
+The client app was split into two commits so vendor scaffold and authored design work stay distinguishable. The wireframe commit records why they live in `design/` rather than `app/` (the Nuxt build never sees them), why they are grayscale (layout decisions made on structure, not on how a palette feels), and that `layouts/` holds four **rejected** alternatives kept as the record of what was considered.
+
+**What this did and did not fix:** a local commit retires the likely failure — a bad `rm`, an editor mishap — because the work becomes recoverable from the object store. It does nothing about disk failure or a lost machine. The push is what closed that half, and it is the half that loses everything.
+
+### ▶️ Three concrete frontend requirements the wireframe set does not yet cover
+
+The backend moved a long way while the frontend sat still, and some of it lands on these apps:
+
+1. **`FRONTEND_URL` in the backend `.env` is `https://drim-home.test`** — the API domain, not the SPA. Email verification, email change and password reset all redirect there. It must point at the Nuxt app before any of those flows work end to end.
+2. **Three pages are now required by shipped backend flows:** `/auth/email-verified` and `/auth/email-changed` (each reads a `?status=` param), and `/auth/reset-password` (collects a new password from a `token` + `email` query pair).
+3. The admin app has **at least one superadmin-only section** — the audit log is invisible to ordinary admins, so the navigation cannot assume a single admin persona.
+
+None of this blocks anything today, since integration waits for design validation. But at 6/25 screens there is room to fold them into the wireframe set rather than bolt them on later.
+
+`main` = `ec33fcd`.
