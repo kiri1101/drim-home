@@ -4,6 +4,45 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-27] Config — FRONTEND_URL is now deploy-checked; set CORS_ALLOWED_ORIGINS explicitly
+
+### TL;DR
+
+**No migration. No code behaviour change.** One new deploy check that can **fail a deploy** on a config value that previously passed silently. Action required on any environment that has more than one frontend origin.
+
+### Pre-deployment checklist
+
+- [ ] **`FRONTEND_URL` must be exactly one absolute origin** — scheme + host, no path, no comma. A trailing slash is fine.
+- [ ] **Set `CORS_ALLOWED_ORIGINS` explicitly** to every frontend origin, comma-separated. It falls back to `FRONTEND_URL` when unset, which silently allows only one app.
+- [ ] Run `php artisan app:verify-production-safety` — it now exits non-zero if `FRONTEND_URL` is malformed.
+
+```
+FRONTEND_URL=https://app.example.com
+CORS_ALLOWED_ORIGINS="https://app.example.com,https://admin.example.com"
+```
+
+### Why this check exists
+
+Six things read `FRONTEND_URL` and **only the CORS config splits it on commas.** The other five concatenate it as a string: the email-verification redirect, the email-change redirect, the password-reset link, the OAuth callback URIs, and the payment open-redirect allow-host.
+
+So a value like `"https://app.example.com, https://admin.example.com"` produces a working CORS allow-list alongside:
+
+- password-reset emails carrying an unclickable link
+- OAuth callbacks that no longer match what is registered with Google, Facebook or Apple
+- an open-redirect guard whose parsed host is `app.example.com, https` — which matches nothing, so **every** payment return falls back to a default that is itself malformed
+
+None of that raises an error. The one check a human would run in a browser is the one that passes.
+
+### Two frontend apps
+
+`FRONTEND_URL` points at the **client** app, because it hosts the three auth pages (`/auth/email-verified`, `/auth/email-changed`, `/auth/reset-password`) and those are where every user-facing redirect lands — including for admins, who share one auth surface. If admin-specific redirect targets are ever needed, that is a new variable and a role branch in the redirect builders, not a second value in this one.
+
+### Deploy steps
+
+Set both variables as above, deploy code, run `php artisan app:verify-production-safety`.
+
+---
+
 ## [2026-07-26] Security — agent signup split out, publishing now requires approval (epic #83 slice 3 / audit #25)
 
 ### TL;DR
