@@ -4,6 +4,216 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-27] Listings — a nightly sweep now unpublishes over-limit agents (#101 slice 2)
+
+### TL;DR
+
+**No migration. No env change.** One **new scheduled command** that writes to `market_activities` and sends mail. ⚠️ **This is the first job that takes listings off the market without an admin action** — read the rollout note before the first run on populated data.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No `php artisan migrate`.
+- [ ] **A working scheduler is now load-bearing** — confirm `schedule:run` is in cron. Without it the quota is advisory and nothing is enforced.
+- [ ] **A queue worker and working mail are required** — swept agents are emailed, and that mail is the only thing telling them where their listings went.
+- [ ] **Dry-run before the first real pass** (see below).
+
+### What runs
+
+| Command | Schedule |
+|---|---|
+| `listings:enforce-quota` | daily **04:00 UTC**, `withoutOverlapping()` |
+
+For every agent whose active listing count exceeds their current allowance, **all** their active listings return to `DRAFT` and they are emailed. Agents on an unlimited plan (`-1`) are never swept. Drafts and archived listings are untouched.
+
+### Why all of them and not the excess
+
+An agent with three live listings and an allowance of two loses all three. Deliberate: trimming means the platform decides which of an agent's listings deserves to survive, and it has no basis for that. The agent does — the mail points them at their listings to choose what goes back up.
+
+Nothing is deleted. `DRAFT` means not visible, still owned, publishable again.
+
+### ⚠️ Rollout note — check the blast radius first
+
+This is a **new enforcement** of a rule that previously had no teeth, and slice 1 lowered the free allowance from 5 to 2. On any environment with real data, the first run could unpublish a lot at once.
+
+Before enabling the schedule, count who is affected:
+
+```sql
+SELECT u.id, u.email, COUNT(*) AS active_listings
+  FROM market_activities m
+  JOIN users u ON u.id = m.user_id
+ WHERE m.status = 'active' AND m.deleted_at IS NULL
+ GROUP BY u.id, u.email
+HAVING COUNT(*) > 2
+ ORDER BY active_listings DESC;
+```
+
+Agents on a paid plan resolve to `-1` and are exempt, so this over-counts — but it bounds the worst case. Production is unlaunched, so this is currently expected to return nothing.
+
+### Two causes, one condition
+
+The sweep asks **"are you over your current limit?"**, not "has your plan expired". The over-limit state has two causes and both are covered:
+
+1. a plan lapsed and its grace window closed, or
+2. an admin lowered the allowance via `PATCH /admin/plans/{plan}/features/max_active_listings` (slice 1)
+
+**So lowering an allowance in the admin API is now an action with delayed consequences** — agents above the new number are swept at the next 04:00 run. Worth knowing before tuning that value on a live platform.
+
+### Behaviour change: listings are no longer permanently safe
+
+Previously an agent who dropped to the free tier kept every live listing indefinitely and simply could not publish more. That is no longer true.
+
+The immediate block still applies at request time, so there is a **window**: an agent whose grace closes at noon keeps their listings until 04:00 the next morning, while the API refuses new ones throughout.
+
+### New warning in the expiry reminder
+
+`subscription_expiring` notifications gain **`listings_at_risk`** (integer). Non-zero only for agents who would actually lose listings if the plan lapsed; `0` for everyone else, including all renters.
+
+**For the frontend:** render the warning only when this is greater than zero, and state the number — these are listings that will be unpublished, not merely blocked. It fires three days ahead, which is the last point at which an agent can act before the sweep.
+
+### Deploy steps
+
+Deploy code. Verify cron runs `schedule:run` and that a queue worker is up. Run the count above; if it returns rows, decide whether to notify those agents before the first 04:00 pass.
+
+---
+
+## [2026-08-27] Moderation — upholding a report can now freeze an agent's publishing (#96)
+
+### TL;DR
+
+**No migration. No env change. No breaking change** — one optional field added to an existing admin endpoint, defaulting to the current behaviour.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing else.
+- [ ] Mail must be working and a queue worker running — the frozen agent is notified. Same requirement the existing revoke endpoint already carries.
+
+### What changed
+
+`POST /api/v1/admin/reports/{report}/review` accepts an optional **`freeze_publishing`** (boolean, default `false`).
+
+When `true` **and** the outcome is `upheld` **and** the report resolves to an agent, the agent's publishing rights are withdrawn — exactly as if an admin had called `POST /admin/agents/{user}/publishing/revoke`. The agent is emailed the reason, and an `agent.publishing_revoked` audit row is written carrying the `report_uuid` that caused it.
+
+Reports against a **listing** resolve to the listing's owner, matching how the reputation penalty already worked.
+
+**Omitting the field changes nothing.** Every existing caller behaves exactly as before.
+
+### What it deliberately does not do
+
+- **It never fires automatically.** There is no "freeze after N upheld reports" threshold, by design — that would let anyone able to file N reports stop a competitor from trading.
+- **It does not take listings down.** Live listings stay visible. Pulling them remains available on the existing revoke endpoint via `take_down_listings`, which is the right place for it: most investigations end in nothing, and lost visibility cannot be given back.
+
+### New validation — two ways to get a 422
+
+| Request | Result |
+|---|---|
+| `freeze_publishing` with `status: dismissed` | `422` — *"Publishing can only be frozen on an upheld report."* |
+| `freeze_publishing` against a non-agent | `422` — *"Publishing can only be frozen when the report resolves to an agent."* |
+
+Both are refused rather than ignored, and **nothing is written** — the report stays `PENDING` so the admin can correct and resubmit. An ignored flag would leave the admin believing someone had been stopped from trading, with nothing anywhere to contradict them.
+
+### For the admin frontend
+
+The report-review screen gains one checkbox, and it should be presented as a deliberate escalation rather than a default. The two 422s above are real states worth rendering: the checkbox should be disabled when the outcome is "dismissed", and hidden entirely when the report's target is not an agent.
+
+### Deploy steps
+
+Deploy code. No migration, no configuration.
+
+## [2026-08-27] Config — FRONTEND_URL is now deploy-checked; set CORS_ALLOWED_ORIGINS explicitly
+
+### TL;DR
+
+**No migration. No code behaviour change.** One new deploy check that can **fail a deploy** on a config value that previously passed silently. Action required on any environment that has more than one frontend origin.
+
+### Pre-deployment checklist
+
+- [ ] **`FRONTEND_URL` must be exactly one absolute origin** — scheme + host, no path, no comma. A trailing slash is fine.
+- [ ] **Set `CORS_ALLOWED_ORIGINS` explicitly** to every frontend origin, comma-separated. It falls back to `FRONTEND_URL` when unset, which silently allows only one app.
+- [ ] Run `php artisan app:verify-production-safety` — it now exits non-zero if `FRONTEND_URL` is malformed.
+
+```
+FRONTEND_URL=https://app.example.com
+CORS_ALLOWED_ORIGINS="https://app.example.com,https://admin.example.com"
+```
+
+### Why this check exists
+
+Six things read `FRONTEND_URL` and **only the CORS config splits it on commas.** The other five concatenate it as a string: the email-verification redirect, the email-change redirect, the password-reset link, the OAuth callback URIs, and the payment open-redirect allow-host.
+
+So a value like `"https://app.example.com, https://admin.example.com"` produces a working CORS allow-list alongside:
+
+- password-reset emails carrying an unclickable link
+- OAuth callbacks that no longer match what is registered with Google, Facebook or Apple
+- an open-redirect guard whose parsed host is `app.example.com, https` — which matches nothing, so **every** payment return falls back to a default that is itself malformed
+
+None of that raises an error. The one check a human would run in a browser is the one that passes.
+
+### Two frontend apps
+
+`FRONTEND_URL` points at the **client** app, because it hosts the three auth pages (`/auth/email-verified`, `/auth/email-changed`, `/auth/reset-password`) and those are where every user-facing redirect lands — including for admins, who share one auth surface. If admin-specific redirect targets are ever needed, that is a new variable and a role branch in the redirect builders, not a second value in this one.
+
+### Deploy steps
+
+Set both variables as above, deploy code, run `php artisan app:verify-production-safety`.
+
+## [2026-08-27] Plans — feature values become admin-editable; free agent allowance drops to 2 (#101 slice 1)
+
+### TL;DR
+
+**No migration.** No env var change. No breaking change to existing endpoints — new admin surface only. **The new default of 2 does NOT apply to an existing database** (see below); a fresh install gets it automatically.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No `php artisan migrate` needed.
+- [ ] **Decide whether existing environments should move to the new allowance** — this is a manual step, see below.
+- [ ] Nothing to do about `db:seed`: re-seeding is now safe against admin-configured plan features (that is part of this change).
+
+### New endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/v1/admin/plans` | every plan with currency + feature values |
+| `PATCH` | `/api/v1/admin/plans/{plan}/features/{feature_slug}` | body `{"value": …}` |
+
+Both `role:admin`. The write is audited as `plan_feature.updated`, with `{plan, feature, from, to}` in the metadata.
+
+The submitted value is validated against the feature's declared `value_type` — `INT` features accept whole numbers `>= -1` (`-1` is the unlimited sentinel), `BOOL` accepts booleans, `STRING` accepts up to 1000 characters. Patching a feature the plan does not yet carry **creates** the entitlement rather than 404ing, which is how a feature is granted to a tier.
+
+### Behaviour change: the free agent allowance
+
+`agent-free.max_active_listings` is seeded at **2**, down from 5. `agent-pro` and `agent-premium` are unchanged (`-1`, unlimited).
+
+### ⚠️ Existing databases keep 5 — on purpose
+
+`PlanSeeder` no longer overwrites plan feature values that already exist; it only fills in missing ones. That fix is the point of this slice (see below), and its consequence is that **re-seeding an existing environment will not lower an existing `agent-free` row from 5 to 2.**
+
+To move an existing environment to the new default, set it explicitly through the new endpoint:
+
+```
+PATCH /api/v1/admin/plans/{agent-free-uuid}/features/max_active_listings
+{ "value": 2 }
+```
+
+That is the intended path — it is audited, and it is the same action an operator would take to tune the number later. Production is unlaunched, so no real agent is affected today.
+
+### The seeder bug this fixes
+
+`PlanSeeder` previously called `features()->sync()`, rewriting every plan's feature values on every run. Once those values became editable through the API, **any deploy that ran `db:seed` would have silently reverted an operator's configuration** — no error, no log line, discovered weeks later as "the quota changed by itself".
+
+Same class of bug as #105 (`PromotionalCampaignSeeder`, `NotificationTypeSeeder`), which is still open and still business-affecting: a deploy that seeds switches a running promotional campaign back off.
+
+**The rule:** a seeder must not write a column an admin can edit.
+
+### Note for the admin frontend
+
+`GET /admin/plans` returns `features` as a flat `slug => value` map per plan. Values are natively typed (`2`, `true`), not strings. Editing is one feature at a time — there is no bulk write.
+
+### Deploy steps
+
+Deploy code. Then, if this environment should use the new allowance, PATCH it as above.
+
+---
+
 ## [2026-07-26] Security — agent signup split out, publishing now requires approval (epic #83 slice 3 / audit #25)
 
 ### TL;DR

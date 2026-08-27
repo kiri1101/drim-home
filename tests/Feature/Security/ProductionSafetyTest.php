@@ -72,3 +72,63 @@ it('fails when the cors allow list is wildcarded', function () {
         ->expectsOutputToContain('[FAIL] CORS')
         ->assertFailed();
 });
+
+// ── FRONTEND_URL must be exactly one absolute URL ────────────────
+//
+// Six call sites read it. `config/cors.php` splits it on commas; the other five
+// concatenate it as a string to build redirect targets, OAuth callback URIs and
+// the payment open-redirect allow-host. A comma-separated value therefore passes
+// the one check a human would exercise in a browser while silently producing
+// malformed URLs everywhere else -- including a password-reset link that goes out
+// by email, and an open-redirect guard whose parsed host can never match anything.
+//
+// Multiple frontend origins belong in CORS_ALLOWED_ORIGINS, which is built for a
+// list. This guard makes the mistake a failed deploy rather than a silent one.
+
+it('fails when frontend_url holds more than one url', function () {
+    config(['app.frontend_url' => 'https://app.drymhome.com, https://admin.drymhome.com']);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[FAIL] FRONTEND_URL')
+        ->assertFailed();
+});
+
+it('fails when frontend_url is empty', function () {
+    config(['app.frontend_url' => '']);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[FAIL] FRONTEND_URL')
+        ->assertFailed();
+});
+
+it('fails when frontend_url has no scheme', function () {
+    config(['app.frontend_url' => 'app.drymhome.com']);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[FAIL] FRONTEND_URL')
+        ->assertFailed();
+});
+
+it('fails when frontend_url carries a path, since every caller appends its own', function () {
+    config(['app.frontend_url' => 'https://app.drymhome.com/app']);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[FAIL] FRONTEND_URL')
+        ->assertFailed();
+});
+
+it('passes the frontend_url check on a single absolute origin', function () {
+    config(['app.frontend_url' => 'https://app.drymhome.com']);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[PASS] FRONTEND_URL')
+        ->assertFailed();
+});
+
+it('tolerates a trailing slash, which every caller already rtrims', function () {
+    config(['app.frontend_url' => 'https://app.drymhome.com/']);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[PASS] FRONTEND_URL')
+        ->assertFailed();
+});

@@ -80,6 +80,7 @@ class ReportController extends Controller
             $request->user(),
             $request->status(),
             $request->validated('notes'),
+            $request->freezePublishing(),
         );
 
         return response()->json([

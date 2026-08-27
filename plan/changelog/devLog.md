@@ -4,6 +4,195 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-27] #101 · Slice 2 — the quota sweep, and the warning that makes it defensible
+
+**Scope:** new `ListingTakedownService`, `ListingQuotaService::sweepOverLimitAgents()` + `listingsAtRiskOnLapse()`, `ListingsUnpublishedNotification`, `listings:enforce-quota` command + 04:00 schedule, `SubscriptionExpiringNotification.listings_at_risk`, `AgentPublishingService` rewired. 15 new tests, 1 rewritten.
+
+### There is no event to hang this on
+
+A plan does not expire actively — it stops being current. `subscriptions:check-expiring` fires *before* expiry as a reminder; **nothing fires at expiry, and nothing at grace-close** (audit #51). So enforcement had to be a scheduled sweep rather than a listener.
+
+### The condition is "over the limit", not "plan expired"
+
+The over-limit state has **two** causes: a lapsed plan, and an admin lowering an allowance through the slice-1 API. Only the general form covers both, and a test pins each cause separately. Written as an expiry check, half the cases would pass through silently — and the half introduced by our own admin endpoint at that.
+
+### All of them, not the excess
+
+An agent with 3 live listings and an allowance of 2 loses **all 3**. Deliberate: the alternative is the platform choosing which of an agent's listings deserves to survive, and it has no basis for that judgement. The agent does.
+
+It also buys idempotence for free. After a sweep the active count is 0, so the condition cannot match again until the agent republishes — no cursor, no "already swept" flag, no second-run guard. Pinned by a test rather than assumed, per the issue.
+
+### The dependency graph decided where the take-down lives
+
+`returnLiveListingsToDraft()` was private on `AgentPublishingService` and now has a second caller. It could not move to `ListingService` or onto `ListingQuotaService`: **`ListingService` already injects `ListingQuotaService`**, so either placement closes a cycle and the container fails to resolve at all.
+
+Hence `ListingTakedownService` — one method, beneath both callers. The `UPDATE … RETURNING` reasoning travelled with it intact.
+
+### `chunkById` is load-bearing, not habit
+
+The sweep filters on "has at least one active listing", and sweeping an agent **removes them from that set**. Rows leave the result set as the loop runs, so an offset-paginated `chunk()` would skip agents — the #32 lesson, arriving from the opposite direction (there it was rows *staying*; here it is rows leaving).
+
+`FeatureGateService::flush()` runs per chunk. It memoizes plan resolution per user and is a **container singleton**, so across a pass over every agent on the platform its cache is unbounded. Flushing per chunk keeps peak memory proportional to the chunk, not the agent count.
+
+### The notification is mail-only and unregistered, on purpose
+
+Mirrors `AgentPublishingRevokedNotification` rather than the `notification_types` registry. **An event that takes an agent's listings off the market must not be silenceable by a preference** — the person most likely to mute platform mail is exactly the person who most needs this message. It is also the only prompt to act: nothing republishes on the agent's behalf, so an agent who never reads it simply has no live listings and no explanation.
+
+### The warning is scoped, and it is why the harsh rule is acceptable
+
+`SubscriptionExpiringNotification` gains `listings_at_risk`. Non-zero **only** for agents who would actually lose listings; renters and agents already inside the free allowance get 0.
+
+Blanket warnings are the failure mode here — a warning that does not apply teaches people to ignore the ones that do. And the reminder already reaches the right people at roughly the right time, so it carries the warning rather than a second notification competing with it.
+
+A number, not a sentence: this is a database notification, so the payload is data and the frontend owns the copy.
+
+### ⚠️ One test was rewritten, not deleted
+
+`ListingQuotaTest` → *"leaves listings live when the allowance shrinks, but blocks new ones"* asserted that **nothing is retroactively unpublished**. This slice reverses exactly that guarantee.
+
+It is now *"blocks new listings the moment the allowance shrinks, before any sweep runs"*, keeping the narrower half that is still true and pinning the **gap** that now exists: an agent whose grace closes at noon keeps their listings until 04:00 the next morning, and the API must refuse new ones throughout. The comment records what the test used to assert and why it changed, so the reversal is visible in the diff rather than looking like a deletion.
+
+### Schedule slot
+
+04:00 UTC — clear of the 02:00 visit sweep (no contention with trust-score recomputes) and **ahead of** the 09:00 expiry reminder, so an agent is never warned about listings that came down five hours earlier.
+
+---
+
+## [2026-08-27] #96 — an upheld report can now freeze publishing
+
+**Scope:** `ReviewReportRequest` (+`freeze_publishing`), `ReportService::review()` + `targetUser()`, `AgentPublishingService::revoke()` gains `$context`, `ReportController`. 10 new tests. Suite **759 → 769 tests / 2069 → 2097 assertions**.
+
+### What the gap actually was
+
+Phase 9.3 built reports end to end: submission, an admin queue, three outcomes, a notification to the reporter. Upholding one incremented `trust_scores.reports_against` and recomputed the score.
+
+**That was the entire consequence.** A confirmed report of fraudulent listings moved a number by three points and left the listings in front of renters, the agent free to publish more, and the admin with no action available from the screen they were already on. The enforcement half has existed since #80 — `AgentPublishingService::revoke()` writes an audit row, notifies the agent and optionally pulls live listings — it simply was not reachable from the place where someone is judged guilty.
+
+### Opt-in, and never a threshold
+
+`freeze_publishing` defaults to false. One upheld report is not proof of a pattern, and an admin working a borderline case should not have to choose between "no consequence at all" and "stop their business".
+
+**An automatic threshold was explicitly rejected**, and the test `it('never freezes automatically, however many reports are upheld')` pins that. "Freeze after N upheld reports" hands anyone who can file N reports the power to stop a competitor trading — the enforcement becomes the attack. If a threshold is ever wanted it should raise a flag for a human, not act on its own.
+
+### Incoherent input is refused, not ignored
+
+`freeze_publishing` on a **dismissed** report, or against a target who is **not an agent**, returns 422 rather than being silently dropped.
+
+Silently ignoring it is the tempting option and it is the wrong one: the admin closes the screen believing someone has been stopped from trading, and nothing anywhere contradicts them. Unlike most validation failures this one is invisible — there is no missing record to notice later.
+
+Rejecting at the request layer also keeps the review atomic. Nothing is written, so the admin fixes the request and resubmits against a report that is still `PENDING`, instead of discovering the outcome is already recorded and the freeze is not.
+
+### One resolution, shared
+
+The guard needs to answer "is this report's target an agent?", and reports can point at a **listing** — in which case the answer is its owner. `ReportService::resolveTargetUserId()` already did exactly that mapping for the reputation penalty, so it was exposed as `targetUser()` rather than reimplemented. Two implementations of "whose report is this really" would eventually disagree, and the disagreement would be silent.
+
+The predicate matches `AgentPublishingService::assertIsAgent()` verbatim for the same reason: if the guard and the service ever diverge, validation passes and the service throws — a 500 on a request the API just called valid.
+
+### The freeze runs outside the review transaction
+
+`revoke()` opens its own transaction and notifies the agent **after** committing it. Called from inside `review()`'s transaction, that mail would go out while the outer transaction was still open — and a rollback would leave an agent told their publishing was frozen when it was not.
+
+The cost is that a failure in the freeze leaves an upheld report without one. That is the right way round: **a visible error an admin can retry beats an email that cannot be recalled.**
+
+### Linking the freeze to its cause
+
+`revoke()` gained an optional `$context` array merged into its audit metadata; the report review passes `report_uuid`. `audit_logs.metadata` is JSONB, so the row is reachable from both ends — by target user, or by the report that caused it — with no schema change and no second audit row to keep in step.
+
+### Live listings stay visible
+
+The freeze does **not** take listings down. `revoke()`'s own default, and its reasoning holds here: most investigations end in nothing, and pulling an innocent agent's listings costs visibility that cannot be given back. An admin who wants the take-down still has `POST /admin/agents/{user}/publishing/revoke` with `take_down_listings`.
+
+⚠️ **Worth a product decision later:** a report specifically alleging the *listings* are fraudulent is exactly the case that flag exists for, and it currently takes two API calls. Not added here because the issue did not scope it.
+
+## [2026-08-27] Deploy guard — FRONTEND_URL must be exactly one absolute origin
+
+**Scope:** `VerifyProductionSafety::frontendUrlProblem()`, 6 tests, `.env.example` documentation. Suite **753 → 759 tests / 2057 → 2069 assertions**.
+
+### The near-miss that prompted it
+
+While wiring the two Nuxt apps, `FRONTEND_URL` was set to `"https://drim-home-fo.test, https://drim-home-fo-admin.test"` — two origins in one variable, which reads as reasonable because *something* in this codebase does treat it as a list.
+
+**Six call sites read `FRONTEND_URL`. Exactly one splits it.**
+
+| Consumer | Treatment | Result with a comma |
+|---|---|---|
+| `config/cors.php` | `explode(',')` + `trim` | ✅ correct |
+| Email-verification redirect | string concat | ❌ malformed |
+| Email-change redirect | string concat | ❌ malformed |
+| Password-reset link | string concat | ❌ malformed, **and it leaves by email** |
+| OAuth callback URIs | env interpolation | ❌ won't match the registered URI |
+| `PaymentService::resolveReturnUrl` | `parse_url(…, PHP_URL_HOST)` | ❌ host parses as `drim-home-fo.test, https` |
+
+### Why the CORS row is the dangerous one
+
+CORS is the only consumer a human would exercise in a browser, and it is the only one that works. So the misconfiguration **validates itself**: the check you would run passes, and five string-concatenation call sites quietly emit garbage.
+
+The payment row deserves its own note. `resolveReturnUrl` compares the caller's host against the parsed frontend host as an open-redirect defence. A host of `drim-home-fo.test, https` can never match anything real, so the guard does not fail open — it fails **closed permanently**, silently rejecting every legitimate return URL in favour of a default that is itself malformed. A security control that stops working without stopping *running* is worse than one that throws.
+
+### The guard
+
+`app:verify-production-safety` gains check 6. Rejects: empty, any comma, no scheme/host, a non-http(s) scheme, a path component, a query or fragment. Accepts a trailing slash, since every caller already `rtrim`s one.
+
+**A path is rejected deliberately.** Every consumer appends its own (`/auth/reset-password`, `/subscriptions`), so a base path would be dropped by all of them and doubled by none — a silent truncation rather than a visible error.
+
+### The durable fix is the guard, not the value
+
+The `.env` value was corrected in minutes. The guard is what stops the next person — or the next environment — repeating it, and it follows the pattern the audit work kept arriving at: convert a rule someone must remember into one the build enforces. `.env.example` now states the scalar-vs-list distinction outright rather than leaving it to be inferred from two adjacent variables.
+
+### Also fixed
+
+`CORS_ALLOWED_ORIGINS` was never set locally, so it fell back to `FRONTEND_URL` — meaning the admin app would have been blocked at preflight with a message pointing at neither variable.
+
+## [2026-08-27] #101 · Slice 1 — plan entitlements become admin-editable, free allowance drops to 2
+
+**Scope:** `AdminPlanController`, `UpdatePlanFeatureRequest`, `FeatureValueType::validationRule()/serialize()`, `AuditAction::PlanFeatureUpdated`, 2 routes, `PlanSeeder` (default + clobbering fix). Suite **740 → 753 tests / 2010 → 2054 assertions**.
+
+### Why this had to come before the sweep
+
+Slice 2 unpublishes agents who sit over their allowance. That is only defensible if the allowance is a number someone can actually set — sweeping people against a figure that can only be changed by a deploy is a policy nobody owns. So the knob ships first, and the sweep is written against "active > current limit" rather than "plan expired", which covers both causes (a lapsed plan, and an admin lowering the number).
+
+### `PlanSeeder` was rewriting admin configuration on every run
+
+It called `$plan->features()->sync($sync)`, which rewrites every pivot row. Harmless for as long as feature values were seed-only — and a live bug the instant this slice made them editable, because any deploy that seeded would silently revert an operator's configuration with no error and no log line.
+
+Now create-only: a pivot value is written only when the row does not exist. Fresh installs and the test suite are unaffected (no pivots exist yet, so seeded defaults still apply — pinned by a test that detaches the row and re-seeds).
+
+**The cost, taken knowingly:** a feature *removed* from the seeder array no longer detaches on the next run. That is the right trade — un-granting an entitlement should be a migration or an admin action, not a side effect of seeding.
+
+This is the same rule as #105, third seeder: **a seeder must not write a column an admin can edit.** One owner per field.
+
+### The trap: Laravel scoped a nested binding without being asked
+
+`PATCH /admin/plans/{plan}/features/{feature:slug}` 404'd on every feature a plan did not already carry, while working fine for ones it did.
+
+Declaring a custom route key (`:slug`) on a parameter nested under a parent turns on **automatic scoped implicit binding** — Laravel resolves `{feature}` through `$plan->features()` instead of `Feature::query()`. So the endpoint silently became "edit a feature this plan already has", which removes the ability to grant a feature to a tier that never had one — half of what it exists for.
+
+Fixed with `->withoutScopedBindings()`. Caught only because a test covered the not-yet-attached case; the happy path passed throughout. Worth remembering for any future nested admin route.
+
+### `-1` is a floor, not just a sentinel
+
+INT features validate `min:-1`. `-1` means unlimited; nothing below it has a meaning, and an unguarded `-5` would be stored happily and then read by `ListingQuotaService` as a limit no agent can ever be under — blocking publishing entirely, with no error anywhere to explain it. The floor lives in `FeatureValueType` so every INT feature inherits it, not just `max_active_listings`.
+
+### Audit metadata stores decoded values, not raw JSON text
+
+`PlatformSetting` records `from`/`to` as the stored strings. Here they are `json_decode`d first, so the trail reads `2 → 3` and `null → true` rather than `"2" → "3"`. The audit log is read by a human during an incident, and `"true"` vs `true` is exactly the ambiguity that costs them time.
+
+### The gate flush is defensive, not load-bearing
+
+`FeatureGateService` memoizes `{plan}:{feature}` per request, so it is flushed after a write. Note that `ListingQuotaService::limitFor()` reads the pivot **directly** and never consults that cache — so nothing in the quota path was actually stale. The flush protects any future caller that does use the gate later in the same request.
+
+### Tests
+
+13 new in `AdminPlanFeatureConfigTest`, including the pattern this repo uses for config endpoints — **prove the edit changes behaviour at the call site**: an agent blocked at the seeded allowance of 2 publishes successfully after an admin raises it to 3, through the real publish endpoint.
+
+Three existing tests pinned the old default of 5 (`FeatureGateServiceTest`, `ListingQuotaTest` ×2) and were updated to 2. They stay hardcoded on purpose — changing the free allowance *should* break a test and make whoever changed it look at the free tier's shape.
+
+### ▶️ Slice 2 will contradict one existing test
+
+`ListingQuotaTest` → *"leaves listings live when the allowance shrinks, but blocks new ones"* documents today's behaviour: nothing is retroactively unpublished. The sweep is precisely the change to that, so this test is rewritten in slice 2, not deleted quietly.
+
+---
+
 ## [2026-07-26] Epic #83 · Slice 3 (#79) — agent registration + publishing gate. **Closes audit #25 [SEC-13].**
 
 **Scope:** `profiles.publishing_enabled_at` migration, `RegisterAgentRequest`, `AuthController::registerAgent`, `EnsureAgentApproved` middleware, `MarketActivityPolicy::publish`, `AuthService::register` signature, `RegisterRequest`. Suite **672 → 681 tests / 1838 → 1863 assertions**.

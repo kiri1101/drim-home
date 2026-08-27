@@ -35,9 +35,9 @@ class PlanSeeder extends Seeder
                 'audience' => PlanAudience::AGENT,
                 'tier_rank' => 0,
                 'price' => 0,
-                'description' => 'Verified profile, up to 5 active listings, basic messaging, accept bookings.',
+                'description' => 'Verified profile, up to 2 active listings, basic messaging, accept bookings.',
                 'features' => [
-                    'max_active_listings' => 5,
+                    'max_active_listings' => 2,
                 ],
             ],
             [
@@ -132,7 +132,19 @@ class PlanSeeder extends Seeder
                 ],
             );
 
-            $sync = [];
+            /*
+             * Create-only, deliberately. This was `sync($sync)`, which rewrote
+             * every pivot row on every run — harmless while feature values were
+             * seed-only, and a live bug the moment #101 let an admin edit them:
+             * any deploy that seeded would silently revert their configuration.
+             * A seeder must not write a column an admin can edit.
+             *
+             * The cost of the split is that a feature *removed* from the array
+             * above no longer detaches on the next run. That is the right trade:
+             * un-granting an entitlement is a deliberate act that should be a
+             * migration or an admin action, not a side effect of seeding.
+             */
+            $existing = $plan->features()->pluck('features.id')->all();
 
             foreach ($features as $featureSlug => $value) {
                 $feature = Feature::query()->where('slug', $featureSlug)->first();
@@ -141,10 +153,12 @@ class PlanSeeder extends Seeder
                     throw new RuntimeException("Feature '{$featureSlug}' missing — FeatureSeeder must run before PlanSeeder.");
                 }
 
-                $sync[$feature->id] = ['value' => json_encode($value)];
-            }
+                if (in_array($feature->id, $existing, true)) {
+                    continue;
+                }
 
-            $plan->features()->sync($sync);
+                $plan->features()->attach($feature->id, ['value' => json_encode($value)]);
+            }
         }
     }
 }
