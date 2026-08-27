@@ -68,18 +68,20 @@ function grantPlan(User $agent, string $slug): void
 // --- The free floor ---
 
 it('lets an agent with no plan publish up to the free allowance', function () {
-    // agent-free is seeded with max_active_listings = 5. Without a floor, an agent
+    // agent-free is seeded with max_active_listings = 2. Without a floor, an agent
     // who never pays resolves to no plan at all and could publish nothing, while
-    // the free tier sat in the database advertising five.
+    // the free tier sat in the database advertising an allowance.
+    // The number is pinned deliberately: changing the default should break this
+    // test and make whoever changed it look at the free tier's shape.
     $agent = quotaAgent();
-    listingsFor($agent, 4);
+    listingsFor($agent, 1);
 
     publishAttempt($agent)->assertOk();
 });
 
 it('stops an agent at the free allowance', function () {
     $agent = quotaAgent();
-    listingsFor($agent, 5);
+    listingsFor($agent, 2);
 
     publishAttempt($agent)
         ->assertUnprocessable()
@@ -141,7 +143,7 @@ it('keeps the lapsed allowance during grace, then drops to free', function () {
     // Day 45: grace closed. Falls to the free allowance rather than to zero.
     $this->travel(14)->days();
     app(FeatureGateService::class)->flush();
-    expect($quota->limitFor($agent->fresh()))->toBe(5);
+    expect($quota->limitFor($agent->fresh()))->toBe(2);
 });
 
 it('leaves listings live when the allowance shrinks, but blocks new ones', function () {
@@ -168,7 +170,7 @@ it('reads the quota from the plan the agent actually holds', function () {
     $agent = quotaAgent();
     $quota = app(ListingQuotaService::class);
 
-    expect($quota->limitFor($agent))->toBe(5);
+    expect($quota->limitFor($agent))->toBe(2);
 
     grantPlan($agent, 'agent-premium');
     app(FeatureGateService::class)->flush();

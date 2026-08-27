@@ -47,6 +47,99 @@ The report-review screen gains one checkbox, and it should be presented as a del
 
 Deploy code. No migration, no configuration.
 
+## [2026-08-27] Config — FRONTEND_URL is now deploy-checked; set CORS_ALLOWED_ORIGINS explicitly
+
+### TL;DR
+
+**No migration. No code behaviour change.** One new deploy check that can **fail a deploy** on a config value that previously passed silently. Action required on any environment that has more than one frontend origin.
+
+### Pre-deployment checklist
+
+- [ ] **`FRONTEND_URL` must be exactly one absolute origin** — scheme + host, no path, no comma. A trailing slash is fine.
+- [ ] **Set `CORS_ALLOWED_ORIGINS` explicitly** to every frontend origin, comma-separated. It falls back to `FRONTEND_URL` when unset, which silently allows only one app.
+- [ ] Run `php artisan app:verify-production-safety` — it now exits non-zero if `FRONTEND_URL` is malformed.
+
+```
+FRONTEND_URL=https://app.example.com
+CORS_ALLOWED_ORIGINS="https://app.example.com,https://admin.example.com"
+```
+
+### Why this check exists
+
+Six things read `FRONTEND_URL` and **only the CORS config splits it on commas.** The other five concatenate it as a string: the email-verification redirect, the email-change redirect, the password-reset link, the OAuth callback URIs, and the payment open-redirect allow-host.
+
+So a value like `"https://app.example.com, https://admin.example.com"` produces a working CORS allow-list alongside:
+
+- password-reset emails carrying an unclickable link
+- OAuth callbacks that no longer match what is registered with Google, Facebook or Apple
+- an open-redirect guard whose parsed host is `app.example.com, https` — which matches nothing, so **every** payment return falls back to a default that is itself malformed
+
+None of that raises an error. The one check a human would run in a browser is the one that passes.
+
+### Two frontend apps
+
+`FRONTEND_URL` points at the **client** app, because it hosts the three auth pages (`/auth/email-verified`, `/auth/email-changed`, `/auth/reset-password`) and those are where every user-facing redirect lands — including for admins, who share one auth surface. If admin-specific redirect targets are ever needed, that is a new variable and a role branch in the redirect builders, not a second value in this one.
+
+### Deploy steps
+
+Set both variables as above, deploy code, run `php artisan app:verify-production-safety`.
+
+## [2026-08-27] Plans — feature values become admin-editable; free agent allowance drops to 2 (#101 slice 1)
+
+### TL;DR
+
+**No migration.** No env var change. No breaking change to existing endpoints — new admin surface only. **The new default of 2 does NOT apply to an existing database** (see below); a fresh install gets it automatically.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No `php artisan migrate` needed.
+- [ ] **Decide whether existing environments should move to the new allowance** — this is a manual step, see below.
+- [ ] Nothing to do about `db:seed`: re-seeding is now safe against admin-configured plan features (that is part of this change).
+
+### New endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/v1/admin/plans` | every plan with currency + feature values |
+| `PATCH` | `/api/v1/admin/plans/{plan}/features/{feature_slug}` | body `{"value": …}` |
+
+Both `role:admin`. The write is audited as `plan_feature.updated`, with `{plan, feature, from, to}` in the metadata.
+
+The submitted value is validated against the feature's declared `value_type` — `INT` features accept whole numbers `>= -1` (`-1` is the unlimited sentinel), `BOOL` accepts booleans, `STRING` accepts up to 1000 characters. Patching a feature the plan does not yet carry **creates** the entitlement rather than 404ing, which is how a feature is granted to a tier.
+
+### Behaviour change: the free agent allowance
+
+`agent-free.max_active_listings` is seeded at **2**, down from 5. `agent-pro` and `agent-premium` are unchanged (`-1`, unlimited).
+
+### ⚠️ Existing databases keep 5 — on purpose
+
+`PlanSeeder` no longer overwrites plan feature values that already exist; it only fills in missing ones. That fix is the point of this slice (see below), and its consequence is that **re-seeding an existing environment will not lower an existing `agent-free` row from 5 to 2.**
+
+To move an existing environment to the new default, set it explicitly through the new endpoint:
+
+```
+PATCH /api/v1/admin/plans/{agent-free-uuid}/features/max_active_listings
+{ "value": 2 }
+```
+
+That is the intended path — it is audited, and it is the same action an operator would take to tune the number later. Production is unlaunched, so no real agent is affected today.
+
+### The seeder bug this fixes
+
+`PlanSeeder` previously called `features()->sync()`, rewriting every plan's feature values on every run. Once those values became editable through the API, **any deploy that ran `db:seed` would have silently reverted an operator's configuration** — no error, no log line, discovered weeks later as "the quota changed by itself".
+
+Same class of bug as #105 (`PromotionalCampaignSeeder`, `NotificationTypeSeeder`), which is still open and still business-affecting: a deploy that seeds switches a running promotional campaign back off.
+
+**The rule:** a seeder must not write a column an admin can edit.
+
+### Note for the admin frontend
+
+`GET /admin/plans` returns `features` as a flat `slug => value` map per plan. Values are natively typed (`2`, `true`), not strings. Editing is one feature at a time — there is no bulk write.
+
+### Deploy steps
+
+Deploy code. Then, if this environment should use the new allowance, PATCH it as above.
+
 ---
 
 ## [2026-07-26] Security — agent signup split out, publishing now requires approval (epic #83 slice 3 / audit #25)

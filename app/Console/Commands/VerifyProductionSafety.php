@@ -69,6 +69,16 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] CORS allow-list contains only production origins.');
         }
 
+        // Check 6: FRONTEND_URL must be exactly one absolute origin
+        $frontendUrlProblem = $this->frontendUrlProblem();
+
+        if ($frontendUrlProblem !== null) {
+            $this->error('[FAIL] FRONTEND_URL '.$frontendUrlProblem.' Multiple frontend origins belong in CORS_ALLOWED_ORIGINS, which is built for a list.');
+            $failed = true;
+        } else {
+            $this->info('[PASS] FRONTEND_URL is a single absolute origin.');
+        }
+
         if ($failed) {
             $this->newLine();
             $this->error('Production safety checks FAILED. Fix the issues above before deploying.');
@@ -92,6 +102,56 @@ class VerifyProductionSafety extends Command
         $secret = (string) config('broadcasting.connections.reverb.secret');
 
         return $secret === '' || $secret === self::PLACEHOLDER_REVERB_SECRET;
+    }
+
+    /**
+     * Why this is a deploy-blocking check and not a style preference.
+     *
+     * Six call sites read `FRONTEND_URL`. `config/cors.php` splits it on commas;
+     * the other five concatenate it as a string — the email-verification and
+     * email-change redirects, the password-reset link, the OAuth callback URIs,
+     * and the payment open-redirect allow-host. So a comma-separated value passes
+     * the single check a human would exercise in a browser (CORS) while producing
+     * malformed URLs everywhere else, including a reset link that leaves by email
+     * and a `parse_url` host that can never match a legitimate return URL.
+     *
+     * A path component is rejected for the same reason: every caller appends its
+     * own (`/auth/reset-password`, `/subscriptions`), so a base path would be
+     * silently dropped by some and doubled by none.
+     *
+     * @return string|null the problem, phrased to follow "FRONTEND_URL", or null when valid
+     */
+    private function frontendUrlProblem(): ?string
+    {
+        $value = trim((string) config('app.frontend_url', ''));
+
+        if ($value === '') {
+            return 'is not set. Every user-facing redirect and the payment open-redirect guard read it.';
+        }
+
+        if (str_contains($value, ',')) {
+            return 'contains a comma, so it holds more than one URL. Only the CORS check splits it — the other five callers concatenate it into a malformed URL.';
+        }
+
+        $parts = parse_url($value);
+
+        if ($parts === false || ! isset($parts['scheme'], $parts['host'])) {
+            return 'is not an absolute URL. Expected a scheme and host, e.g. https://app.example.com.';
+        }
+
+        if (! in_array(mb_strtolower($parts['scheme']), ['http', 'https'], true)) {
+            return 'must use http or https.';
+        }
+
+        if (trim($parts['path'] ?? '', '/') !== '') {
+            return 'must be an origin with no path — every caller appends its own.';
+        }
+
+        if (isset($parts['query']) || isset($parts['fragment'])) {
+            return 'must not carry a query string or fragment.';
+        }
+
+        return null;
     }
 
     /**

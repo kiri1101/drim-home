@@ -50,6 +50,93 @@ The freeze does **not** take listings down. `revoke()`'s own default, and its re
 
 ⚠️ **Worth a product decision later:** a report specifically alleging the *listings* are fraudulent is exactly the case that flag exists for, and it currently takes two API calls. Not added here because the issue did not scope it.
 
+## [2026-08-27] Deploy guard — FRONTEND_URL must be exactly one absolute origin
+
+**Scope:** `VerifyProductionSafety::frontendUrlProblem()`, 6 tests, `.env.example` documentation. Suite **753 → 759 tests / 2057 → 2069 assertions**.
+
+### The near-miss that prompted it
+
+While wiring the two Nuxt apps, `FRONTEND_URL` was set to `"https://drim-home-fo.test, https://drim-home-fo-admin.test"` — two origins in one variable, which reads as reasonable because *something* in this codebase does treat it as a list.
+
+**Six call sites read `FRONTEND_URL`. Exactly one splits it.**
+
+| Consumer | Treatment | Result with a comma |
+|---|---|---|
+| `config/cors.php` | `explode(',')` + `trim` | ✅ correct |
+| Email-verification redirect | string concat | ❌ malformed |
+| Email-change redirect | string concat | ❌ malformed |
+| Password-reset link | string concat | ❌ malformed, **and it leaves by email** |
+| OAuth callback URIs | env interpolation | ❌ won't match the registered URI |
+| `PaymentService::resolveReturnUrl` | `parse_url(…, PHP_URL_HOST)` | ❌ host parses as `drim-home-fo.test, https` |
+
+### Why the CORS row is the dangerous one
+
+CORS is the only consumer a human would exercise in a browser, and it is the only one that works. So the misconfiguration **validates itself**: the check you would run passes, and five string-concatenation call sites quietly emit garbage.
+
+The payment row deserves its own note. `resolveReturnUrl` compares the caller's host against the parsed frontend host as an open-redirect defence. A host of `drim-home-fo.test, https` can never match anything real, so the guard does not fail open — it fails **closed permanently**, silently rejecting every legitimate return URL in favour of a default that is itself malformed. A security control that stops working without stopping *running* is worse than one that throws.
+
+### The guard
+
+`app:verify-production-safety` gains check 6. Rejects: empty, any comma, no scheme/host, a non-http(s) scheme, a path component, a query or fragment. Accepts a trailing slash, since every caller already `rtrim`s one.
+
+**A path is rejected deliberately.** Every consumer appends its own (`/auth/reset-password`, `/subscriptions`), so a base path would be dropped by all of them and doubled by none — a silent truncation rather than a visible error.
+
+### The durable fix is the guard, not the value
+
+The `.env` value was corrected in minutes. The guard is what stops the next person — or the next environment — repeating it, and it follows the pattern the audit work kept arriving at: convert a rule someone must remember into one the build enforces. `.env.example` now states the scalar-vs-list distinction outright rather than leaving it to be inferred from two adjacent variables.
+
+### Also fixed
+
+`CORS_ALLOWED_ORIGINS` was never set locally, so it fell back to `FRONTEND_URL` — meaning the admin app would have been blocked at preflight with a message pointing at neither variable.
+
+## [2026-08-27] #101 · Slice 1 — plan entitlements become admin-editable, free allowance drops to 2
+
+**Scope:** `AdminPlanController`, `UpdatePlanFeatureRequest`, `FeatureValueType::validationRule()/serialize()`, `AuditAction::PlanFeatureUpdated`, 2 routes, `PlanSeeder` (default + clobbering fix). Suite **740 → 753 tests / 2010 → 2054 assertions**.
+
+### Why this had to come before the sweep
+
+Slice 2 unpublishes agents who sit over their allowance. That is only defensible if the allowance is a number someone can actually set — sweeping people against a figure that can only be changed by a deploy is a policy nobody owns. So the knob ships first, and the sweep is written against "active > current limit" rather than "plan expired", which covers both causes (a lapsed plan, and an admin lowering the number).
+
+### `PlanSeeder` was rewriting admin configuration on every run
+
+It called `$plan->features()->sync($sync)`, which rewrites every pivot row. Harmless for as long as feature values were seed-only — and a live bug the instant this slice made them editable, because any deploy that seeded would silently revert an operator's configuration with no error and no log line.
+
+Now create-only: a pivot value is written only when the row does not exist. Fresh installs and the test suite are unaffected (no pivots exist yet, so seeded defaults still apply — pinned by a test that detaches the row and re-seeds).
+
+**The cost, taken knowingly:** a feature *removed* from the seeder array no longer detaches on the next run. That is the right trade — un-granting an entitlement should be a migration or an admin action, not a side effect of seeding.
+
+This is the same rule as #105, third seeder: **a seeder must not write a column an admin can edit.** One owner per field.
+
+### The trap: Laravel scoped a nested binding without being asked
+
+`PATCH /admin/plans/{plan}/features/{feature:slug}` 404'd on every feature a plan did not already carry, while working fine for ones it did.
+
+Declaring a custom route key (`:slug`) on a parameter nested under a parent turns on **automatic scoped implicit binding** — Laravel resolves `{feature}` through `$plan->features()` instead of `Feature::query()`. So the endpoint silently became "edit a feature this plan already has", which removes the ability to grant a feature to a tier that never had one — half of what it exists for.
+
+Fixed with `->withoutScopedBindings()`. Caught only because a test covered the not-yet-attached case; the happy path passed throughout. Worth remembering for any future nested admin route.
+
+### `-1` is a floor, not just a sentinel
+
+INT features validate `min:-1`. `-1` means unlimited; nothing below it has a meaning, and an unguarded `-5` would be stored happily and then read by `ListingQuotaService` as a limit no agent can ever be under — blocking publishing entirely, with no error anywhere to explain it. The floor lives in `FeatureValueType` so every INT feature inherits it, not just `max_active_listings`.
+
+### Audit metadata stores decoded values, not raw JSON text
+
+`PlatformSetting` records `from`/`to` as the stored strings. Here they are `json_decode`d first, so the trail reads `2 → 3` and `null → true` rather than `"2" → "3"`. The audit log is read by a human during an incident, and `"true"` vs `true` is exactly the ambiguity that costs them time.
+
+### The gate flush is defensive, not load-bearing
+
+`FeatureGateService` memoizes `{plan}:{feature}` per request, so it is flushed after a write. Note that `ListingQuotaService::limitFor()` reads the pivot **directly** and never consults that cache — so nothing in the quota path was actually stale. The flush protects any future caller that does use the gate later in the same request.
+
+### Tests
+
+13 new in `AdminPlanFeatureConfigTest`, including the pattern this repo uses for config endpoints — **prove the edit changes behaviour at the call site**: an agent blocked at the seeded allowance of 2 publishes successfully after an admin raises it to 3, through the real publish endpoint.
+
+Three existing tests pinned the old default of 5 (`FeatureGateServiceTest`, `ListingQuotaTest` ×2) and were updated to 2. They stay hardcoded on purpose — changing the free allowance *should* break a test and make whoever changed it look at the free tier's shape.
+
+### ▶️ Slice 2 will contradict one existing test
+
+`ListingQuotaTest` → *"leaves listings live when the allowance shrinks, but blocks new ones"* documents today's behaviour: nothing is retroactively unpublished. The sweep is precisely the change to that, so this test is rewritten in slice 2, not deleted quietly.
+
 ---
 
 ## [2026-07-26] Epic #83 · Slice 3 (#79) — agent registration + publishing gate. **Closes audit #25 [SEC-13].**

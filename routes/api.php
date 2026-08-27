@@ -5,6 +5,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminCampaignController;
 use App\Http\Controllers\Api\V1\Admin\AdminGrantController;
 use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
 use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
+use App\Http\Controllers\Api\V1\Admin\AdminPlanController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
@@ -297,6 +298,17 @@ Route::prefix('v1')->group(function () {
         Route::prefix('admin/notification-types')->middleware('role:admin')->group(function () {
             Route::get('/', [AdminNotificationTypeController::class, 'index']);
             Route::patch('/{notificationType}', [AdminNotificationTypeController::class, 'update']);
+        });
+
+        // Admin: plan entitlements — edit what each tier allows (#101)
+        Route::prefix('admin/plans')->middleware('role:admin')->group(function () {
+            Route::get('/', [AdminPlanController::class, 'index']);
+            // withoutScopedBindings: a nested parameter with a custom key is
+            // scoped to its parent by default, which would resolve {feature}
+            // through $plan->features() and 404 on any feature the plan does not
+            // already carry — exactly the case this endpoint needs to support.
+            Route::patch('/{plan}/features/{feature:slug}', [AdminPlanController::class, 'updateFeature'])
+                ->withoutScopedBindings();
         });
 
         // Admin: platform settings — slim DB override store (Phase 12.6)
