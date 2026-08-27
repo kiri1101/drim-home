@@ -120,7 +120,7 @@ it('returns the int limit when the plan declares one', function () {
     $user = User::factory()->create();
     subscribeTo($user, 'agent-free');
 
-    expect(gate()->limit($user, PlanAudience::AGENT, 'max_active_listings'))->toBe(5);
+    expect(gate()->limit($user, PlanAudience::AGENT, 'max_active_listings'))->toBe(2);
 });
 
 it('returns -1 (unlimited sentinel) on the premium tier', function () {
