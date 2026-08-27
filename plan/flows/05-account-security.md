@@ -61,7 +61,9 @@ flowchart TB
 | `/auth/email-changed` | `?status=success\|cancelled\|invalid\|unavailable` | outcome page, no input |
 | `/auth/reset-password` | `?token=` + `?email=` | **a real form** — collects and submits a new password |
 
-**Blocking config:** `FRONTEND_URL` in the backend `.env` is `https://drim-home.test` — the API domain. Until it points at the Nuxt app, all three flows dead-end. Nothing else in this document is blocked on configuration; this is.
+**✅ `FRONTEND_URL` is fixed.** It now points at the client app (`drim-home-fo`), and `app:verify-production-safety` rejects a value that is empty, comma-separated, path-carrying or scheme-less — six call sites read it and only the CORS config splits it on commas, so a multi-URL value used to pass the one check a human would run in a browser while silently breaking the other five.
+
+**What is still blocking:** the three pages themselves do not exist. The redirects now land exactly where they should, on three routes with nothing behind them.
 
 ## Why the email-change flow has this shape
 

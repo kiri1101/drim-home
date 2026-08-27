@@ -22,8 +22,9 @@ flowchart TB
   end
 
   subgraph SCHEDULED["Nightly jobs"]
-    J1["subscriptions:check-expiring 09:00<br/>fires 3 days ahead"]
-    J2["listings:enforce-quota<br/>#101 slice 2"]
+    J0["subscriptions:expire-lapsed 03:00<br/>status → EXPIRED, bookkeeping only"]
+    J1["subscriptions:check-expiring 09:00<br/>fires 3 days ahead + listings_at_risk"]
+    J2["listings:enforce-quota 04:00"]
     J3{"active listings ><br/>current limit?"}
     J4["ALL active listings → DRAFT<br/>+ mail with new allowance"]
   end
@@ -37,6 +38,7 @@ flowchart TB
   S3 -->|active grant or subscription| P1["Paid entitlements"]
   S3 -->|expired, within grace| P2["Paid entitlements<br/>+ upgrade banner"]
   S3 -->|grace closed| S4
+  S3 -.->|row past ends_at| J0
   J1 -->|SubscriptionExpiring| N1["Reminder notification"]
   N1 --> U3
   U3 --> S5 --> C1 --> U4 --> C2
@@ -68,6 +70,19 @@ Grace is `platform_setting('subscription.grace_days')`, default 7, admin-editabl
 
 **Payment leaves the app.** CinetPay is a hosted redirect, so the SPA needs a return-handling route and must tolerate the user closing the tab — activation happens on the *webhook*, not on the return. The return page should read state from `GET /subscriptions/current`, never assume success from the redirect.
 
-## Known gap
+## ✅ The status column now tells the truth (audit #51 — PR #112)
 
-Audit **#51**: `user_subscriptions.status` never leaves `ACTIVE` — a plan does not expire actively, it merely stops being current. Nothing fires at expiry or at grace-close, which is exactly why the quota enforcement had to be a scheduled sweep rather than an event listener. The UI must therefore treat `SubscriptionStatus` as unreliable and read entitlement from `GET /subscriptions/current` instead.
+`user_subscriptions.status` used to never leave `ACTIVE`: a subscription that ended last month still described itself as active. Entitlement was never affected — every resolver requires `ends_at > now` — but the column lied to anything reading it directly, including the admin metrics.
+
+`subscriptions:expire-lapsed` (daily **03:00 UTC**) now flips lapsed rows to `EXPIRED`. `CANCELLED` rows are left alone: cancellation is a deliberate act with its own timestamp, and rewriting it as the blander "expired" would erase the difference between *someone left* and *time ran out*.
+
+**What this does not change:** there is still no event at expiry or at grace-close. The sweep is bookkeeping, not a lifecycle hook — which is why quota enforcement remains a scheduled sweep of its own rather than an event listener.
+
+### It stays a read-model rule for the UI
+
+**Read entitlement from `GET /subscriptions/current`, never from `status`.** Two reasons survive the fix:
+
+1. **Status is daily-accurate; entitlement is instant.** A subscription lapsing at noon reads `ACTIVE` until 03:00 the next morning. `GET /subscriptions/current` is computed at request time and is never stale.
+2. **Status cannot express grace at all.** The three states a user experiences are active / in-grace / lapsed, and grace is resolved from `ends_at` plus a platform setting — it has no column. **A row marked `EXPIRED` may still be granting full paid entitlements.**
+
+The admin metric was corrected at the same time: it filters on `ends_at` as well as status, so the "active subscriptions" figure is right between sweeps rather than only after one has run.

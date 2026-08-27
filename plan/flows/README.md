@@ -8,7 +8,9 @@ These are **extracted from shipped backend code**, not designed from scratch. Ev
 
 The immediate evidence that this was needed: email verification, staged email change and password reset all ship and all redirect to SPA pages **that do not exist**. That gap was found by reading the backend, not by designing screens. These diagrams are how the rest of that class gets found before it becomes wireframe rework.
 
-They are **not** a specification of desired behaviour. Where a flow is incomplete, it is drawn incomplete and the gap is labelled — see the dangling end of [04 — report → moderation](04-report-moderation.md).
+They are **not** a specification of desired behaviour. Where a flow is incomplete, it is drawn incomplete and the gap is labelled.
+
+**They are also kept current.** Two gaps these diagrams surfaced have since been closed and the diagrams redrawn: [04 — report moderation](04-report-moderation.md) had no enforcement behind an upheld report (**#96**), and [03 — subscription paywall](03-subscription-paywall.md) had to tell readers to distrust `user_subscriptions.status`, which never left `ACTIVE` (**#51**). A diagram that has to say "ignore this column" is describing a defect, not documenting a design.
 
 ## Conventions
 
@@ -23,11 +25,13 @@ They are **not** a specification of desired behaviour. Where a flow is incomplet
 |---|---|---|
 | 01 | [Agent onboarding → publishing](01-agent-onboarding.md) | agent · admin · system |
 | 02 | [Visit booking → completion](02-visit-booking.md) | renter · agent · system · scheduled · admin |
-| 03 | [Subscription lifecycle → paywall](03-subscription-paywall.md) | user · system · scheduled · CinetPay |
-| 04 | [Report → moderation → enforcement](04-report-moderation.md) | reporter · admin · system |
+| 03 | [Subscription lifecycle → paywall](03-subscription-paywall.md) ✅ #51 | user · system · scheduled · CinetPay |
+| 04 | [Report → moderation → enforcement](04-report-moderation.md) ✅ #96 | reporter · admin · system |
 | 05 | [Account security](05-account-security.md) | user · system |
 | — | [Entity lifecycles](lifecycles.md) | state machines for `MarketActivity`, `Visit`, effective plan, `IdentityVerification` |
 
 ## Status
 
 Awaiting validation. Wireframing does not resume until these are approved — the client app sits at 6/25 screens and the backend has moved a long way past them.
+
+**Last reconciled against `main` on 2026-08-27**, after #96, #101 and #51 shipped. The one blocking item these diagrams surfaced that is *not* yet fixed is the three missing SPA auth pages — see [05 — account security](05-account-security.md). `FRONTEND_URL` itself has been corrected and is now checked at deploy time, so those redirects land on three routes that simply do not exist yet.
