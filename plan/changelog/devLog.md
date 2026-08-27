@@ -4,6 +4,45 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-27] Deploy guard — FRONTEND_URL must be exactly one absolute origin
+
+**Scope:** `VerifyProductionSafety::frontendUrlProblem()`, 6 tests, `.env.example` documentation. Suite **753 → 759 tests / 2057 → 2069 assertions**.
+
+### The near-miss that prompted it
+
+While wiring the two Nuxt apps, `FRONTEND_URL` was set to `"https://drim-home-fo.test, https://drim-home-fo-admin.test"` — two origins in one variable, which reads as reasonable because *something* in this codebase does treat it as a list.
+
+**Six call sites read `FRONTEND_URL`. Exactly one splits it.**
+
+| Consumer | Treatment | Result with a comma |
+|---|---|---|
+| `config/cors.php` | `explode(',')` + `trim` | ✅ correct |
+| Email-verification redirect | string concat | ❌ malformed |
+| Email-change redirect | string concat | ❌ malformed |
+| Password-reset link | string concat | ❌ malformed, **and it leaves by email** |
+| OAuth callback URIs | env interpolation | ❌ won't match the registered URI |
+| `PaymentService::resolveReturnUrl` | `parse_url(…, PHP_URL_HOST)` | ❌ host parses as `drim-home-fo.test, https` |
+
+### Why the CORS row is the dangerous one
+
+CORS is the only consumer a human would exercise in a browser, and it is the only one that works. So the misconfiguration **validates itself**: the check you would run passes, and five string-concatenation call sites quietly emit garbage.
+
+The payment row deserves its own note. `resolveReturnUrl` compares the caller's host against the parsed frontend host as an open-redirect defence. A host of `drim-home-fo.test, https` can never match anything real, so the guard does not fail open — it fails **closed permanently**, silently rejecting every legitimate return URL in favour of a default that is itself malformed. A security control that stops working without stopping *running* is worse than one that throws.
+
+### The guard
+
+`app:verify-production-safety` gains check 6. Rejects: empty, any comma, no scheme/host, a non-http(s) scheme, a path component, a query or fragment. Accepts a trailing slash, since every caller already `rtrim`s one.
+
+**A path is rejected deliberately.** Every consumer appends its own (`/auth/reset-password`, `/subscriptions`), so a base path would be dropped by all of them and doubled by none — a silent truncation rather than a visible error.
+
+### The durable fix is the guard, not the value
+
+The `.env` value was corrected in minutes. The guard is what stops the next person — or the next environment — repeating it, and it follows the pattern the audit work kept arriving at: convert a rule someone must remember into one the build enforces. `.env.example` now states the scalar-vs-list distinction outright rather than leaving it to be inferred from two adjacent variables.
+
+### Also fixed
+
+`CORS_ALLOWED_ORIGINS` was never set locally, so it fell back to `FRONTEND_URL` — meaning the admin app would have been blocked at preflight with a message pointing at neither variable.
+
 ## [2026-08-27] #101 · Slice 1 — plan entitlements become admin-editable, free allowance drops to 2
 
 **Scope:** `AdminPlanController`, `UpdatePlanFeatureRequest`, `FeatureValueType::validationRule()/serialize()`, `AuditAction::PlanFeatureUpdated`, 2 routes, `PlanSeeder` (default + clobbering fix). Suite **740 → 753 tests / 2010 → 2054 assertions**.
