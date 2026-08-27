@@ -146,9 +146,21 @@ it('keeps the lapsed allowance during grace, then drops to free', function () {
     expect($quota->limitFor($agent->fresh()))->toBe(2);
 });
 
-it('leaves listings live when the allowance shrinks, but blocks new ones', function () {
-    // Nothing is retroactively unpublished — an agent dropping to free keeps what
-    // is already visible and simply cannot add to it until back under the limit.
+it('blocks new listings the moment the allowance shrinks, before any sweep runs', function () {
+    /*
+     * This test used to assert that live listings stay live forever after an
+     * allowance shrinks — "nothing is retroactively unpublished". #101 slice 2
+     * deliberately reversed that: the nightly `listings:enforce-quota` sweep now
+     * returns an over-limit agent's listings to draft.
+     *
+     * What survives is the narrower and still-true half: publishing is blocked
+     * immediately, at request time, while the listings already up stay visible
+     * **until the sweep runs**. That gap is real and worth pinning — an agent whose
+     * grace closes at noon keeps their listings until 04:00 the next morning, and
+     * the API must refuse new ones throughout.
+     *
+     * The sweep's own behaviour is covered in ListingQuotaSweepTest.
+     */
     $agent = quotaAgent();
     grantPlan($agent, 'agent-pro');
     $live = listingsFor($agent, 8);

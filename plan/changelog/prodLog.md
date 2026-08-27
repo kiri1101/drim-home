@@ -4,6 +4,78 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-27] Listings — a nightly sweep now unpublishes over-limit agents (#101 slice 2)
+
+### TL;DR
+
+**No migration. No env change.** One **new scheduled command** that writes to `market_activities` and sends mail. ⚠️ **This is the first job that takes listings off the market without an admin action** — read the rollout note before the first run on populated data.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No `php artisan migrate`.
+- [ ] **A working scheduler is now load-bearing** — confirm `schedule:run` is in cron. Without it the quota is advisory and nothing is enforced.
+- [ ] **A queue worker and working mail are required** — swept agents are emailed, and that mail is the only thing telling them where their listings went.
+- [ ] **Dry-run before the first real pass** (see below).
+
+### What runs
+
+| Command | Schedule |
+|---|---|
+| `listings:enforce-quota` | daily **04:00 UTC**, `withoutOverlapping()` |
+
+For every agent whose active listing count exceeds their current allowance, **all** their active listings return to `DRAFT` and they are emailed. Agents on an unlimited plan (`-1`) are never swept. Drafts and archived listings are untouched.
+
+### Why all of them and not the excess
+
+An agent with three live listings and an allowance of two loses all three. Deliberate: trimming means the platform decides which of an agent's listings deserves to survive, and it has no basis for that. The agent does — the mail points them at their listings to choose what goes back up.
+
+Nothing is deleted. `DRAFT` means not visible, still owned, publishable again.
+
+### ⚠️ Rollout note — check the blast radius first
+
+This is a **new enforcement** of a rule that previously had no teeth, and slice 1 lowered the free allowance from 5 to 2. On any environment with real data, the first run could unpublish a lot at once.
+
+Before enabling the schedule, count who is affected:
+
+```sql
+SELECT u.id, u.email, COUNT(*) AS active_listings
+  FROM market_activities m
+  JOIN users u ON u.id = m.user_id
+ WHERE m.status = 'active' AND m.deleted_at IS NULL
+ GROUP BY u.id, u.email
+HAVING COUNT(*) > 2
+ ORDER BY active_listings DESC;
+```
+
+Agents on a paid plan resolve to `-1` and are exempt, so this over-counts — but it bounds the worst case. Production is unlaunched, so this is currently expected to return nothing.
+
+### Two causes, one condition
+
+The sweep asks **"are you over your current limit?"**, not "has your plan expired". The over-limit state has two causes and both are covered:
+
+1. a plan lapsed and its grace window closed, or
+2. an admin lowered the allowance via `PATCH /admin/plans/{plan}/features/max_active_listings` (slice 1)
+
+**So lowering an allowance in the admin API is now an action with delayed consequences** — agents above the new number are swept at the next 04:00 run. Worth knowing before tuning that value on a live platform.
+
+### Behaviour change: listings are no longer permanently safe
+
+Previously an agent who dropped to the free tier kept every live listing indefinitely and simply could not publish more. That is no longer true.
+
+The immediate block still applies at request time, so there is a **window**: an agent whose grace closes at noon keeps their listings until 04:00 the next morning, while the API refuses new ones throughout.
+
+### New warning in the expiry reminder
+
+`subscription_expiring` notifications gain **`listings_at_risk`** (integer). Non-zero only for agents who would actually lose listings if the plan lapsed; `0` for everyone else, including all renters.
+
+**For the frontend:** render the warning only when this is greater than zero, and state the number — these are listings that will be unpublished, not merely blocked. It fires three days ahead, which is the last point at which an agent can act before the sweep.
+
+### Deploy steps
+
+Deploy code. Verify cron runs `schedule:run` and that a queue worker is up. Run the count above; if it returns rows, decide whether to notify those agents before the first 04:00 pass.
+
+---
+
 ## [2026-08-27] Moderation — upholding a report can now freeze an agent's publishing (#96)
 
 ### TL;DR

@@ -9,6 +9,7 @@ use App\Enums\PlanAudience;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Plan;
 use App\Models\User;
+use App\Notifications\ListingsUnpublishedNotification;
 use App\Services\Subscription\FeatureGateService;
 
 /**
@@ -29,7 +30,13 @@ class ListingQuotaService
      */
     private const UNLIMITED = -1;
 
-    public function __construct(private FeatureGateService $featureGate) {}
+    /** Agents read per sweep iteration. Bounds peak memory on a full-platform pass. */
+    private const SWEEP_CHUNK_SIZE = 200;
+
+    public function __construct(
+        private FeatureGateService $featureGate,
+        private ListingTakedownService $takedown,
+    ) {}
 
     /**
      * @throws BusinessRuleException when publishing would exceed the agent's plan
@@ -74,9 +81,29 @@ class ListingQuotaService
      */
     public function limitFor(User $agent): int
     {
-        $plan = $this->featureGate->effectivePlan($agent, PlanAudience::AGENT)
-            ?? $this->freePlan();
+        return $this->limitFromPlan(
+            $this->featureGate->effectivePlan($agent, PlanAudience::AGENT) ?? $this->freePlan(),
+        );
+    }
 
+    /**
+     * The free tier's allowance — what an agent drops to once every paid plan and
+     * its grace window are behind them.
+     */
+    private function freePlanLimit(): int
+    {
+        return $this->limitFromPlan($this->freePlan());
+    }
+
+    /**
+     * Read `max_active_listings` off a plan's pivot.
+     *
+     * Deliberately reads the pivot directly rather than going through
+     * `FeatureGateService::limit()`: that resolves the *user's* effective plan,
+     * whereas both callers here have already decided which plan they mean.
+     */
+    private function limitFromPlan(?Plan $plan): int
+    {
         if ($plan === null) {
             return 0;
         }
@@ -99,6 +126,103 @@ class ListingQuotaService
         return $agent->marketActivities()
             ->where('status', MarketActivityStatus::ACTIVE->value)
             ->count();
+    }
+
+    /**
+     * Return every over-limit agent's live listings to draft, and tell them.
+     *
+     * **The condition is "active listings > current limit", not "plan expired".**
+     * The over-limit state has two causes — a lapsed plan, and an admin lowering an
+     * allowance through the plan-features API — and only the general form covers
+     * both. Writing it as an expiry check would silently ignore half the cases.
+     *
+     * There is also no event to hang this on: a plan does not expire actively, it
+     * stops being current (audit #51). `subscriptions:check-expiring` fires *before*
+     * expiry as a reminder; nothing fires at expiry or at grace-close. Hence a
+     * scheduled sweep.
+     *
+     * Naturally idempotent: after a sweep the agent's active count is 0, so the
+     * condition cannot match again until they republish. Proven by test rather than
+     * assumed.
+     *
+     * @return int the number of agents swept
+     */
+    public function sweepOverLimitAgents(): int
+    {
+        $swept = 0;
+
+        /*
+         * chunkById over agents, not listings — and it is load-bearing here rather
+         * than habit. The filter is "has at least one active listing", and sweeping
+         * an agent removes them from that set, so rows leave the result set as we
+         * work. An offset-paginated `chunk()` would skip agents (the #32 lesson).
+         */
+        User::query()
+            ->whereHas('marketActivities', fn ($q) => $q->where('status', MarketActivityStatus::ACTIVE->value))
+            ->with('profile')
+            ->chunkById(self::SWEEP_CHUNK_SIZE, function ($agents) use (&$swept): void {
+                foreach ($agents as $agent) {
+                    $swept += $this->sweepAgent($agent) ? 1 : 0;
+                }
+
+                /*
+                 * FeatureGateService memoizes plan resolution per user and is a
+                 * container singleton, so its cache is unbounded across a sweep of
+                 * every agent on the platform. Flushing per chunk keeps peak memory
+                 * proportional to the chunk rather than to the agent count.
+                 */
+                $this->featureGate->flush();
+            });
+
+        return $swept;
+    }
+
+    /**
+     * @return bool whether this agent was over the limit and swept
+     */
+    private function sweepAgent(User $agent): bool
+    {
+        $limit = $this->limitFor($agent);
+
+        if ($limit === self::UNLIMITED) {
+            return false;
+        }
+
+        if ($this->activeListingCount($agent) <= $limit) {
+            return false;
+        }
+
+        $uuids = $this->takedown->returnLiveListingsToDraft($agent);
+
+        if ($uuids === []) {
+            return false;
+        }
+
+        $agent->notify(new ListingsUnpublishedNotification(count($uuids), $limit));
+
+        return true;
+    }
+
+    /**
+     * How many listings an agent would lose if their plan lapsed right now.
+     *
+     * Feeds the expiry reminder so the warning reaches only agents who would
+     * actually lose something — a blanket warning is noise for the majority, who
+     * are already inside the free allowance and lose nothing.
+     */
+    public function listingsAtRiskOnLapse(User $agent): int
+    {
+        $freeLimit = $this->freePlanLimit();
+
+        if ($freeLimit === self::UNLIMITED) {
+            return 0;
+        }
+
+        $active = $this->activeListingCount($agent);
+
+        // All of them come down, not the excess — so the number at risk is the
+        // full live count, not the overshoot.
+        return $active > $freeLimit ? $active : 0;
     }
 
     /**
