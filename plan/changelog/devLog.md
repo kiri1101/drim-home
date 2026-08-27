@@ -4,6 +4,60 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-27] #101 · Slice 2 — the quota sweep, and the warning that makes it defensible
+
+**Scope:** new `ListingTakedownService`, `ListingQuotaService::sweepOverLimitAgents()` + `listingsAtRiskOnLapse()`, `ListingsUnpublishedNotification`, `listings:enforce-quota` command + 04:00 schedule, `SubscriptionExpiringNotification.listings_at_risk`, `AgentPublishingService` rewired. 15 new tests, 1 rewritten.
+
+### There is no event to hang this on
+
+A plan does not expire actively — it stops being current. `subscriptions:check-expiring` fires *before* expiry as a reminder; **nothing fires at expiry, and nothing at grace-close** (audit #51). So enforcement had to be a scheduled sweep rather than a listener.
+
+### The condition is "over the limit", not "plan expired"
+
+The over-limit state has **two** causes: a lapsed plan, and an admin lowering an allowance through the slice-1 API. Only the general form covers both, and a test pins each cause separately. Written as an expiry check, half the cases would pass through silently — and the half introduced by our own admin endpoint at that.
+
+### All of them, not the excess
+
+An agent with 3 live listings and an allowance of 2 loses **all 3**. Deliberate: the alternative is the platform choosing which of an agent's listings deserves to survive, and it has no basis for that judgement. The agent does.
+
+It also buys idempotence for free. After a sweep the active count is 0, so the condition cannot match again until the agent republishes — no cursor, no "already swept" flag, no second-run guard. Pinned by a test rather than assumed, per the issue.
+
+### The dependency graph decided where the take-down lives
+
+`returnLiveListingsToDraft()` was private on `AgentPublishingService` and now has a second caller. It could not move to `ListingService` or onto `ListingQuotaService`: **`ListingService` already injects `ListingQuotaService`**, so either placement closes a cycle and the container fails to resolve at all.
+
+Hence `ListingTakedownService` — one method, beneath both callers. The `UPDATE … RETURNING` reasoning travelled with it intact.
+
+### `chunkById` is load-bearing, not habit
+
+The sweep filters on "has at least one active listing", and sweeping an agent **removes them from that set**. Rows leave the result set as the loop runs, so an offset-paginated `chunk()` would skip agents — the #32 lesson, arriving from the opposite direction (there it was rows *staying*; here it is rows leaving).
+
+`FeatureGateService::flush()` runs per chunk. It memoizes plan resolution per user and is a **container singleton**, so across a pass over every agent on the platform its cache is unbounded. Flushing per chunk keeps peak memory proportional to the chunk, not the agent count.
+
+### The notification is mail-only and unregistered, on purpose
+
+Mirrors `AgentPublishingRevokedNotification` rather than the `notification_types` registry. **An event that takes an agent's listings off the market must not be silenceable by a preference** — the person most likely to mute platform mail is exactly the person who most needs this message. It is also the only prompt to act: nothing republishes on the agent's behalf, so an agent who never reads it simply has no live listings and no explanation.
+
+### The warning is scoped, and it is why the harsh rule is acceptable
+
+`SubscriptionExpiringNotification` gains `listings_at_risk`. Non-zero **only** for agents who would actually lose listings; renters and agents already inside the free allowance get 0.
+
+Blanket warnings are the failure mode here — a warning that does not apply teaches people to ignore the ones that do. And the reminder already reaches the right people at roughly the right time, so it carries the warning rather than a second notification competing with it.
+
+A number, not a sentence: this is a database notification, so the payload is data and the frontend owns the copy.
+
+### ⚠️ One test was rewritten, not deleted
+
+`ListingQuotaTest` → *"leaves listings live when the allowance shrinks, but blocks new ones"* asserted that **nothing is retroactively unpublished**. This slice reverses exactly that guarantee.
+
+It is now *"blocks new listings the moment the allowance shrinks, before any sweep runs"*, keeping the narrower half that is still true and pinning the **gap** that now exists: an agent whose grace closes at noon keeps their listings until 04:00 the next morning, and the API must refuse new ones throughout. The comment records what the test used to assert and why it changed, so the reversal is visible in the diff rather than looking like a deletion.
+
+### Schedule slot
+
+04:00 UTC — clear of the 02:00 visit sweep (no contention with trust-score recomputes) and **ahead of** the 09:00 expiry reminder, so an agent is never warned about listings that came down five hours earlier.
+
+---
+
 ## [2026-08-27] #96 — an upheld report can now freeze publishing
 
 **Scope:** `ReviewReportRequest` (+`freeze_publishing`), `ReportService::review()` + `targetUser()`, `AgentPublishingService::revoke()` gains `$context`, `ReportController`. 10 new tests. Suite **759 → 769 tests / 2069 → 2097 assertions**.
