@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-08-27] #96 — an upheld report can now freeze publishing
 
-**Scope:** `ReviewReportRequest` (+`freeze_publishing`), `ReportService::review()` + `targetUser()`, `AgentPublishingService::revoke()` gains `$context`, `ReportController`. 10 new tests. Suite **+10 tests / +28 assertions** — 740 → 750 on this branch's base. PRs #107 and #109 are in flight in parallel, so the absolute total depends on merge order.
+**Scope:** `ReviewReportRequest` (+`freeze_publishing`), `ReportService::review()` + `targetUser()`, `AgentPublishingService::revoke()` gains `$context`, `ReportController`. 10 new tests. Suite **759 → 769 tests / 2069 → 2097 assertions**.
 
 ### What the gap actually was
 
