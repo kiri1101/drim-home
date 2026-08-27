@@ -27,6 +27,27 @@ class MediaResource extends JsonResource
             'alt_text' => $this->alt_text,
             'is_primary' => $this->is_primary,
             'order' => $this->order,
+
+            /*
+             * Derivatives, keyed "{width}.{format}" — the client builds a srcset
+             * from these rather than being handed one, because the right widths
+             * depend on where the image is rendered and only the client knows
+             * that. An unprocessed row returns an empty map, which is the honest
+             * answer while the queue catches up.
+             */
+            'variants' => $this->variantUrls(),
+
+            /*
+             * Intrinsic dimensions, so the feed can reserve the right space
+             * before the image loads. Without them a masonry layout reflows as
+             * every tile arrives, which is the single worst thing a photo feed
+             * can do on a slow connection.
+             */
+            'width' => $this->width,
+            'height' => $this->height,
+
+            // Deliberately absent: exif_lat / exif_long. They are a review
+            // signal for admins, never a public field (#114).
         ];
     }
 }

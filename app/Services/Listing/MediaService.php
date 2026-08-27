@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Listing;
 
 use App\Enums\MediaType;
+use App\Jobs\ProcessMediaUpload;
 use App\Models\Media;
 use App\Models\Property;
 use Illuminate\Http\UploadedFile;
@@ -28,7 +29,7 @@ class MediaService
         foreach ($files as $index => $file) {
             $path = $file->store("properties/{$property->uuid}", 'public');
 
-            $media[] = $property->media()->create([
+            $record = $property->media()->create([
                 'type' => $this->resolveMediaType($file)->value,
                 'url' => $path,
                 'mime_type' => $file->getMimeType(),
@@ -37,6 +38,22 @@ class MediaService
                 'is_primary' => $existingCount === 0 && $index === 0,
                 'order' => $existingCount + $index,
             ]);
+
+            /*
+             * Queued rather than inline: encoding three widths in two formats
+             * takes seconds per photo, and an agent uploading ten at once would
+             * otherwise wait a minute on a spinner. The row exists immediately;
+             * the derivatives arrive behind it.
+             *
+             * Until the job runs, the raw upload is still on the public disk —
+             * which is why the EXIF window closes at processing time, not at
+             * upload time. On a working queue that window is seconds.
+             */
+            if ($record->type === MediaType::IMAGE) {
+                ProcessMediaUpload::dispatch($record);
+            }
+
+            $media[] = $record;
         }
 
         return $media;

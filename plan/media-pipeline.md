@@ -1,0 +1,121 @@
+# Media pipeline — setup, tuning, and why each number is what it is
+
+Reference for `app/Services/Media/`, `config/media.php` and `App\Jobs\ProcessMediaUpload`.
+Written for whoever has to change the ladder, swap the engine, or work out why an image did not process.
+
+## What it does
+
+An uploaded photo goes in; a set of files the product can actually serve comes out.
+
+```
+upload ──► queued job ──► dimensions read (no decode)
+                          │
+                          ├─ pixel-count guard
+                          ├─ GPS extracted from EXIF   ◄── must happen before any re-encode
+                          ├─ derivatives written        m/{uuid}/{width}.{ext}   → public disk
+                          ├─ original re-encoded        originals/{uuid}.jpg     → private disk
+                          └─ raw upload deleted         ◄── the moment #114 actually closes
+```
+
+**Order is load-bearing.** Re-encoding destroys EXIF, so the GPS read has to come first or the signal is lost along with the risk. The whole design is *extract, then strip* rather than *strip*.
+
+## Environment setup
+
+### Local (Windows / Laragon) and CI
+
+Nothing to install. `gd` ships with PHP and is already in the CI extension list, and this build has **WebP and AVIF** support plus the `exif` extension. Verify with:
+
+```bash
+php -r 'print_r(array_intersect_key(gd_info(), array_flip(["WebP Support","AVIF Support"])));'
+php -r 'var_dump(function_exists("exif_read_data"));'
+```
+
+**GD is the default deliberately.** Imagick and libvips are both faster and lighter on large files, and **neither is installed locally or in CI** — defaulting to one would produce a pipeline that cannot be tested where it is written. Correctness first, speed as an opt-in.
+
+### Production — switching engine
+
+```
+MEDIA_IMAGE_DRIVER=imagick
+```
+
+Requires `ext-imagick` on the host (`apt install php8.4-imagick`) and adding `imagick` to the CI extension list if tests should cover it. Worth doing once upload volume makes encode time visible; not before.
+
+A libvips driver (roughly 10× faster, far lower memory) is a third implementation of `ImageProcessor` and nothing else — the interface is three methods and leaks no engine types.
+
+### Production — storage
+
+```
+MEDIA_ORIGINALS_DISK=local          # private, never web-reachable
+MEDIA_DERIVATIVES_DISK=r2           # public, CDN-fronted
+```
+
+For **Cloudflare R2** add an S3-compatible disk in `config/filesystems.php`:
+
+```php
+'r2' => [
+    'driver' => 's3',
+    'key' => env('R2_ACCESS_KEY_ID'),
+    'secret' => env('R2_SECRET_ACCESS_KEY'),
+    'region' => 'auto',
+    'bucket' => env('R2_BUCKET'),
+    'endpoint' => env('R2_ENDPOINT'),   // https://{account}.r2.cloudflarestorage.com
+    'url' => env('R2_PUBLIC_URL'),      // custom domain, so the CDN fronts it
+    'use_path_style_endpoint' => true,
+],
+```
+
+**Why R2 and not S3:** egress is free. Storage cost is noise on an image feed; egress is the bill. At ~500 GB/month of image traffic that is roughly **$45/month on S3 versus $0**, and the gap grows with traffic — meaning the feed's density carries no cost penalty. R2 does **not** require the Workers Paid plan; it bills independently with a free tier of 10 GB storage, 1M Class A and 10M Class B operations.
+
+Serve derivatives through a **custom domain** so Cloudflare's CDN caches them. Cached hits never reach R2, which is what keeps Class B operations near zero.
+
+## The numbers, and why
+
+| Setting | Value | Reasoning |
+|---|---|---|
+| `widths` | `400, 800, 1600` | 400 = two-column phone tile at 2×. 800 = desktop feed column at 2×. 1600 = listing-detail hero. A fourth rung costs storage and encode time for a breakpoint nothing requests. |
+| `formats` | `webp, jpg` | WebP for everything that can take it, JPEG as the universal fallback. **AVIF is available but off**: it encodes far slower, and the saving over WebP does not pay for that on a queue that has to keep up with bulk uploads. |
+| `quality` | `82` | The knee of the curve for photographic content. 90+ roughly doubles file size for a difference few can see on a phone; below ~75 artefacts show on flat surfaces, which is most of a room photo. |
+| `max_source_pixels` | `50,000,000` | GD allocates ~4 bytes per pixel, so 50MP ≈ 200MB for one image on a worker that may run several. Checked **before** decoding — a guard that runs after the allocation is not a guard. |
+
+JPEG derivatives are **progressive**: the image resolves in passes rather than top-to-bottom, which is the difference between "loading" and "nearly there" on the slow mobile connections most users are on.
+
+## Addressing derivatives
+
+By convention, never by lookup:
+
+```
+m/{media_uuid}/{width}.{format}
+```
+
+Two things fall out of that:
+
+- **Adding a rung needs no schema change and no backfill.** `Media::availableWidths()` derives what exists from the source width and the configured ladder.
+- **A take-down is a single prefix operation** rather than a walk over stored paths — which is what #113 needs.
+
+`MediaResource` exposes `variants` as a `{width}.{format} => url` map plus intrinsic `width`/`height`. The client builds its own `srcset`, because the right widths depend on where the image is rendered and only the client knows that. The dimensions matter more than they look: without them a masonry feed reflows as every tile arrives, which is the worst thing a photo feed can do on a slow connection.
+
+**`exif_lat` / `exif_long` are never exposed.** They are an admin review signal (#114), not a public field.
+
+## Operating it
+
+**A queue worker is required.** Without one, uploads stay unprocessed: the raw file remains on the public disk with its EXIF intact, and no derivatives exist. This is the same hard requirement as #32/#76, not a new one.
+
+Find the backlog:
+
+```sql
+SELECT COUNT(*) FROM media WHERE processed_at IS NULL AND type = 'image';
+```
+
+The `media_unprocessed_index` partial index serves exactly this query, and shrinks toward nothing as the backlog clears.
+
+**Reprocessing is safe.** The pipeline is idempotent — it rewrites byte-identical derivatives and leaves the original where it is. It reads from the archived original when one exists, so a reprocess does not depend on the upload still being there. That is what makes a ladder change a re-run rather than a migration.
+
+⚠️ **EXIF is read exactly once**, on the first pass, from the raw upload. Every later source is a file this pipeline already stripped, so a reprocess that re-read it would find nothing and null out the stored coordinates — erasing the signal it exists to capture, with nothing to report it. The presence of `original_path` is the marker that the read has already happened, and a test pins the behaviour.
+
+**A permanently failing image** (`UnprocessableImageException`) fails its job rather than retrying: a structurally bad file fails identically every time, so retries are noise. The row stays unprocessed and keeps its upload, so the listing still shows something.
+
+## Known gaps at this slice
+
+- **#113 is not closed.** Originals are private now, but derivatives are not removed when a listing is taken down, frozen or swept. That is the next slice.
+- **No publish-time gates yet** — minimum resolution, blur detection, and pHash near-duplicate rejection. The last of those is not optional once the weighted feed ships: tile size is driven by photo count, so the rational move for an agent becomes uploading the same room eight times. **The design creates the incentive; the pipeline has to close it.**
+- **GPS is stored per image but not yet clustered.** Median-centroid corroboration and the admin mismatch flag are a later slice; the data is being captured now so it is not lost in the meantime.

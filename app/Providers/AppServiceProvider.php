@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Services\Media\ImageProcessor;
+use App\Services\Media\InterventionImageProcessor;
 use App\Services\Subscription\FeatureGateService;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
@@ -24,6 +26,16 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(FeatureGateService::class);
+
+        /*
+         * The image engine is a configuration choice, not a code one. Binding the
+         * interface here is what lets `media.driver` move between GD, Imagick and
+         * a future libvips driver without a caller changing.
+         *
+         * Singleton because a queue worker grinding through a backlog would
+         * otherwise rebuild the manager for every derivative of every image.
+         */
+        $this->app->singleton(ImageProcessor::class, fn (): ImageProcessor => new InterventionImageProcessor);
 
         $this->app->singleton(Reader::class, function (): Reader {
             $path = (string) config('geoip.database_path');
