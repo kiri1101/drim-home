@@ -4,6 +4,64 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-27] Plans — feature values become admin-editable; free agent allowance drops to 2 (#101 slice 1)
+
+### TL;DR
+
+**No migration.** No env var change. No breaking change to existing endpoints — new admin surface only. **The new default of 2 does NOT apply to an existing database** (see below); a fresh install gets it automatically.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No `php artisan migrate` needed.
+- [ ] **Decide whether existing environments should move to the new allowance** — this is a manual step, see below.
+- [ ] Nothing to do about `db:seed`: re-seeding is now safe against admin-configured plan features (that is part of this change).
+
+### New endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| `GET` | `/api/v1/admin/plans` | every plan with currency + feature values |
+| `PATCH` | `/api/v1/admin/plans/{plan}/features/{feature_slug}` | body `{"value": …}` |
+
+Both `role:admin`. The write is audited as `plan_feature.updated`, with `{plan, feature, from, to}` in the metadata.
+
+The submitted value is validated against the feature's declared `value_type` — `INT` features accept whole numbers `>= -1` (`-1` is the unlimited sentinel), `BOOL` accepts booleans, `STRING` accepts up to 1000 characters. Patching a feature the plan does not yet carry **creates** the entitlement rather than 404ing, which is how a feature is granted to a tier.
+
+### Behaviour change: the free agent allowance
+
+`agent-free.max_active_listings` is seeded at **2**, down from 5. `agent-pro` and `agent-premium` are unchanged (`-1`, unlimited).
+
+### ⚠️ Existing databases keep 5 — on purpose
+
+`PlanSeeder` no longer overwrites plan feature values that already exist; it only fills in missing ones. That fix is the point of this slice (see below), and its consequence is that **re-seeding an existing environment will not lower an existing `agent-free` row from 5 to 2.**
+
+To move an existing environment to the new default, set it explicitly through the new endpoint:
+
+```
+PATCH /api/v1/admin/plans/{agent-free-uuid}/features/max_active_listings
+{ "value": 2 }
+```
+
+That is the intended path — it is audited, and it is the same action an operator would take to tune the number later. Production is unlaunched, so no real agent is affected today.
+
+### The seeder bug this fixes
+
+`PlanSeeder` previously called `features()->sync()`, rewriting every plan's feature values on every run. Once those values became editable through the API, **any deploy that ran `db:seed` would have silently reverted an operator's configuration** — no error, no log line, discovered weeks later as "the quota changed by itself".
+
+Same class of bug as #105 (`PromotionalCampaignSeeder`, `NotificationTypeSeeder`), which is still open and still business-affecting: a deploy that seeds switches a running promotional campaign back off.
+
+**The rule:** a seeder must not write a column an admin can edit.
+
+### Note for the admin frontend
+
+`GET /admin/plans` returns `features` as a flat `slug => value` map per plan. Values are natively typed (`2`, `true`), not strings. Editing is one feature at a time — there is no bulk write.
+
+### Deploy steps
+
+Deploy code. Then, if this environment should use the new allowance, PATCH it as above.
+
+---
+
 ## [2026-07-26] Security — agent signup split out, publishing now requires approval (epic #83 slice 3 / audit #25)
 
 ### TL;DR

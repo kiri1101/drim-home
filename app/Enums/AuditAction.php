@@ -21,6 +21,7 @@ enum AuditAction: string
     case GrantIssued = 'grant.issued';
     case NotificationTypeUpdated = 'notification_type.updated';
     case SettingUpdated = 'setting.updated';
+    case PlanFeatureUpdated = 'plan_feature.updated';
 
     /*
      * Account-security events, actor = the account holder rather than an admin.
@@ -45,6 +46,7 @@ enum AuditAction: string
             self::GrantIssued => 'Grant issued',
             self::NotificationTypeUpdated => 'Notification type updated',
             self::SettingUpdated => 'Platform setting updated',
+            self::PlanFeatureUpdated => 'Plan feature updated',
         };
     }
 }
