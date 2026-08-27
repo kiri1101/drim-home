@@ -4,6 +4,49 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-27] Moderation — upholding a report can now freeze an agent's publishing (#96)
+
+### TL;DR
+
+**No migration. No env change. No breaking change** — one optional field added to an existing admin endpoint, defaulting to the current behaviour.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing else.
+- [ ] Mail must be working and a queue worker running — the frozen agent is notified. Same requirement the existing revoke endpoint already carries.
+
+### What changed
+
+`POST /api/v1/admin/reports/{report}/review` accepts an optional **`freeze_publishing`** (boolean, default `false`).
+
+When `true` **and** the outcome is `upheld` **and** the report resolves to an agent, the agent's publishing rights are withdrawn — exactly as if an admin had called `POST /admin/agents/{user}/publishing/revoke`. The agent is emailed the reason, and an `agent.publishing_revoked` audit row is written carrying the `report_uuid` that caused it.
+
+Reports against a **listing** resolve to the listing's owner, matching how the reputation penalty already worked.
+
+**Omitting the field changes nothing.** Every existing caller behaves exactly as before.
+
+### What it deliberately does not do
+
+- **It never fires automatically.** There is no "freeze after N upheld reports" threshold, by design — that would let anyone able to file N reports stop a competitor from trading.
+- **It does not take listings down.** Live listings stay visible. Pulling them remains available on the existing revoke endpoint via `take_down_listings`, which is the right place for it: most investigations end in nothing, and lost visibility cannot be given back.
+
+### New validation — two ways to get a 422
+
+| Request | Result |
+|---|---|
+| `freeze_publishing` with `status: dismissed` | `422` — *"Publishing can only be frozen on an upheld report."* |
+| `freeze_publishing` against a non-agent | `422` — *"Publishing can only be frozen when the report resolves to an agent."* |
+
+Both are refused rather than ignored, and **nothing is written** — the report stays `PENDING` so the admin can correct and resubmit. An ignored flag would leave the admin believing someone had been stopped from trading, with nothing anywhere to contradict them.
+
+### For the admin frontend
+
+The report-review screen gains one checkbox, and it should be presented as a deliberate escalation rather than a default. The two 422s above are real states worth rendering: the checkbox should be disabled when the outcome is "dismissed", and hidden entirely when the report's target is not an agent.
+
+### Deploy steps
+
+Deploy code. No migration, no configuration.
+
 ## [2026-08-27] Config — FRONTEND_URL is now deploy-checked; set CORS_ALLOWED_ORIGINS explicitly
 
 ### TL;DR

@@ -39,13 +39,18 @@ class AgentPublishingService
      * take-down is opt-in for the case where leaving them up is what causes harm:
      * a report alleging the listings themselves are fraudulent.
      *
+     * @param  array<string, mixed>  $context  extra audit metadata identifying what
+     *                                         prompted the revocation — e.g. the uuid of
+     *                                         the upheld report behind it (#96), so the
+     *                                         freeze and its cause are recoverable from
+     *                                         either end of the trail
      * @return array{listings_taken_down: list<string>, upcoming_visits: Collection<int, Visit>, upcoming_visit_count: int}
      */
-    public function revoke(User $agent, User $admin, string $reason, bool $takeDownListings = false): array
+    public function revoke(User $agent, User $admin, string $reason, bool $takeDownListings = false, array $context = []): array
     {
         $this->assertIsAgent($agent);
 
-        $takenDown = DB::transaction(function () use ($agent, $admin, $reason, $takeDownListings): array {
+        $takenDown = DB::transaction(function () use ($agent, $admin, $reason, $takeDownListings, $context): array {
             // forceFill: publishing_enabled_at gates a capability, so it is not
             // mass-assignable (SEC-11) and this service is its authorised writer.
             $agent->profile?->forceFill(['publishing_enabled_at' => null])->save();
@@ -53,6 +58,7 @@ class AgentPublishingService
             $uuids = $takeDownListings ? $this->returnLiveListingsToDraft($agent) : [];
 
             $this->audit->record($admin, AuditAction::AgentPublishingRevoked->value, $agent, [
+                ...$context,
                 'reason' => $reason,
                 'listings_taken_down' => count($uuids),
                 // The ids, not just the count: "which listings did we pull" is the
