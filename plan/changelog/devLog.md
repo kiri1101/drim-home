@@ -4,6 +4,54 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-27] #96 — an upheld report can now freeze publishing
+
+**Scope:** `ReviewReportRequest` (+`freeze_publishing`), `ReportService::review()` + `targetUser()`, `AgentPublishingService::revoke()` gains `$context`, `ReportController`. 10 new tests. Suite **+10 tests / +28 assertions** — 740 → 750 on this branch's base. PRs #107 and #109 are in flight in parallel, so the absolute total depends on merge order.
+
+### What the gap actually was
+
+Phase 9.3 built reports end to end: submission, an admin queue, three outcomes, a notification to the reporter. Upholding one incremented `trust_scores.reports_against` and recomputed the score.
+
+**That was the entire consequence.** A confirmed report of fraudulent listings moved a number by three points and left the listings in front of renters, the agent free to publish more, and the admin with no action available from the screen they were already on. The enforcement half has existed since #80 — `AgentPublishingService::revoke()` writes an audit row, notifies the agent and optionally pulls live listings — it simply was not reachable from the place where someone is judged guilty.
+
+### Opt-in, and never a threshold
+
+`freeze_publishing` defaults to false. One upheld report is not proof of a pattern, and an admin working a borderline case should not have to choose between "no consequence at all" and "stop their business".
+
+**An automatic threshold was explicitly rejected**, and the test `it('never freezes automatically, however many reports are upheld')` pins that. "Freeze after N upheld reports" hands anyone who can file N reports the power to stop a competitor trading — the enforcement becomes the attack. If a threshold is ever wanted it should raise a flag for a human, not act on its own.
+
+### Incoherent input is refused, not ignored
+
+`freeze_publishing` on a **dismissed** report, or against a target who is **not an agent**, returns 422 rather than being silently dropped.
+
+Silently ignoring it is the tempting option and it is the wrong one: the admin closes the screen believing someone has been stopped from trading, and nothing anywhere contradicts them. Unlike most validation failures this one is invisible — there is no missing record to notice later.
+
+Rejecting at the request layer also keeps the review atomic. Nothing is written, so the admin fixes the request and resubmits against a report that is still `PENDING`, instead of discovering the outcome is already recorded and the freeze is not.
+
+### One resolution, shared
+
+The guard needs to answer "is this report's target an agent?", and reports can point at a **listing** — in which case the answer is its owner. `ReportService::resolveTargetUserId()` already did exactly that mapping for the reputation penalty, so it was exposed as `targetUser()` rather than reimplemented. Two implementations of "whose report is this really" would eventually disagree, and the disagreement would be silent.
+
+The predicate matches `AgentPublishingService::assertIsAgent()` verbatim for the same reason: if the guard and the service ever diverge, validation passes and the service throws — a 500 on a request the API just called valid.
+
+### The freeze runs outside the review transaction
+
+`revoke()` opens its own transaction and notifies the agent **after** committing it. Called from inside `review()`'s transaction, that mail would go out while the outer transaction was still open — and a rollback would leave an agent told their publishing was frozen when it was not.
+
+The cost is that a failure in the freeze leaves an upheld report without one. That is the right way round: **a visible error an admin can retry beats an email that cannot be recalled.**
+
+### Linking the freeze to its cause
+
+`revoke()` gained an optional `$context` array merged into its audit metadata; the report review passes `report_uuid`. `audit_logs.metadata` is JSONB, so the row is reachable from both ends — by target user, or by the report that caused it — with no schema change and no second audit row to keep in step.
+
+### Live listings stay visible
+
+The freeze does **not** take listings down. `revoke()`'s own default, and its reasoning holds here: most investigations end in nothing, and pulling an innocent agent's listings costs visibility that cannot be given back. An admin who wants the take-down still has `POST /admin/agents/{user}/publishing/revoke` with `take_down_listings`.
+
+⚠️ **Worth a product decision later:** a report specifically alleging the *listings* are fraudulent is exactly the case that flag exists for, and it currently takes two API calls. Not added here because the issue did not scope it.
+
+---
+
 ## [2026-07-26] Epic #83 · Slice 3 (#79) — agent registration + publishing gate. **Closes audit #25 [SEC-13].**
 
 **Scope:** `profiles.publishing_enabled_at` migration, `RegisterAgentRequest`, `AuthController::registerAgent`, `EnsureAgentApproved` middleware, `MarketActivityPolicy::publish`, `AuthService::register` signature, `RegisterRequest`. Suite **672 → 681 tests / 1838 → 1863 assertions**.
