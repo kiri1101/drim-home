@@ -15,6 +15,8 @@ use App\Models\UserNotificationPreference;
  */
 class NotificationPreferenceService
 {
+    public function __construct(private NotificationTypeRegistry $registry) {}
+
     /**
      * A type is deliverable unless an admin has globally disabled it or the user
      * has muted it. Unknown/unregistered types are permissive (never silently
@@ -23,7 +25,9 @@ class NotificationPreferenceService
      */
     public function isAllowed(User $user, string $typeKey): bool
     {
-        $type = NotificationType::query()->where('key', $typeKey)->first();
+        // Through the registry so the type row is read once per send rather
+        // than twice — via() asks the same question moments later.
+        $type = $this->registry->find($typeKey);
 
         if ($type === null) {
             return true;

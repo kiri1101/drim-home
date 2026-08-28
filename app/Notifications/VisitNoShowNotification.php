@@ -17,14 +17,6 @@ class VisitNoShowNotification extends QueuedNotification
 {
     public function __construct(private readonly Visit $visit) {}
 
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
     public function databaseType(object $notifiable): string
     {
         return 'visit_no_show';

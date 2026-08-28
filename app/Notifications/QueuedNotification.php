@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Enums\NotificationChannel;
 use App\Services\Notification\NotificationDispatcher;
+use App\Services\Notification\NotificationTypeRegistry;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
@@ -48,4 +50,50 @@ abstract class QueuedNotification extends Notification implements ShouldQueue
      * @var array<int, int>
      */
     public array $backoff = [10, 60, 300];
+
+    /**
+     * Where this notification goes.
+     *
+     * Registry-driven when the type is registered, so enabling push or email on
+     * a notification type is an **admin config change rather than a deploy**.
+     * `NotificationType.default_channels` had existed since Phase 12.5 — seeded,
+     * returned by the API, and read by nothing that decided delivery. This is the
+     * reader it was always missing.
+     *
+     * **A subclass that overrides `via()` never reaches this**, and that is the
+     * mechanism, not an accident: the account-critical notifications (publishing
+     * revoked, listings unpublished, password reset, email verification) declare
+     * their own channels and are deliberately absent from the registry. An event
+     * that stops someone trading, or that is the only way back into an account,
+     * must not be silenceable by a preference. Under this design "has an explicit
+     * via()" and "is not configurable" are the same fact.
+     *
+     * @return list<string>
+     */
+    public function via(object $notifiable): array
+    {
+        $configured = method_exists($this, 'databaseType')
+            ? app(NotificationTypeRegistry::class)->channelsFor($this->databaseType($notifiable))
+            : null;
+
+        // Null means the type is not registered; an empty array means an admin
+        // has switched every channel off, which is a decision to respect.
+        $channels = $configured ?? $this->defaultChannels();
+
+        return array_values(array_filter(array_map(
+            static fn (string $channel): ?string => NotificationChannel::tryFrom($channel)?->driver(),
+            $channels,
+        )));
+    }
+
+    /**
+     * Channels to use when the registry has nothing to say. Overridden by
+     * notifications that are registered but want a different starting point.
+     *
+     * @return list<string>
+     */
+    protected function defaultChannels(): array
+    {
+        return [NotificationChannel::Database->value];
+    }
 }

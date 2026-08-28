@@ -6,6 +6,7 @@ namespace App\Providers;
 
 use App\Services\Media\ImageProcessor;
 use App\Services\Media\InterventionImageProcessor;
+use App\Services\Notification\NotificationTypeRegistry;
 use App\Services\Subscription\FeatureGateService;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
@@ -37,6 +38,14 @@ class AppServiceProvider extends ServiceProvider
          * Singleton because a queue worker grinding through a backlog would
          * otherwise rebuild the manager for every derivative of every image.
          */
+        /*
+         * Scoped, not singleton. The registry is admin-editable, and a singleton
+         * on a long-lived queue worker would keep serving the state it saw when
+         * the worker booted — an admin enabling push would take effect on the
+         * next deploy rather than the next job.
+         */
+        $this->app->scoped(NotificationTypeRegistry::class);
+
         $this->app->singleton(ImageProcessor::class, fn (): ImageProcessor => new InterventionImageProcessor);
 
         /*

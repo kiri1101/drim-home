@@ -16,14 +16,6 @@ class ReviewMilestoneNotification extends QueuedNotification
 {
     public function __construct(private readonly int $reviewCount) {}
 
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
     public function databaseType(object $notifiable): string
     {
         return 'review_milestone';

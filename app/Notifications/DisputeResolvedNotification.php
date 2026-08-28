@@ -22,14 +22,6 @@ class DisputeResolvedNotification extends QueuedNotification
         private readonly string $audience,
     ) {}
 
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
     public function databaseType(object $notifiable): string
     {
         return 'dispute_resolved';

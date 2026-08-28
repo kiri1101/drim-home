@@ -13,14 +13,6 @@ use App\Events\Grants\ProfileCompleted;
  */
 class ProfileCompletedNotification extends QueuedNotification
 {
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
     public function databaseType(object $notifiable): string
     {
         return 'profile_completed';
