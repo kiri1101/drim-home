@@ -4,6 +4,60 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-28] Payments — a provider abstraction, and a live finding that shaped it
+
+**Scope:** `PaymentProvider` contract, `PaymentIntent`/`PaymentRedirect`/`PaymentVerification`, `CinetPayProvider`, `PayUnitProvider`, `PaymentProviderFactory`, `config/payment.php`, `PaymentService` refactored onto the contract, PayUnit gateway row. 18 new tests. Suite **842 → 859 / 2237 → 2277**.
+
+### The routing layer was already waiting for this
+
+`payment_gateways`, the `country_currency_gateway` pivot and `PaymentGatewayResolver` all shipped in Phase 11 expecting a driver layer — and `PaymentService` had a `match ($gateway->code)` with exactly one arm and a `throw` for everything else. The abstraction is not new architecture; it is the half that was never written.
+
+### ⚠️ The finding: PayUnit reports SUCCESS for transactions nobody paid
+
+Probing the sandbox with real credentials, a transaction that had only been **initialised** came back as:
+
+```
+"transaction_status": "SUCCESS",
+"transaction_amount": null,
+"transaction_gateway": null,
+"message": "payment in progress"
+```
+
+Observed, not inferred. The documented status vocabulary is `PENDING | FAILED | CANCELLED | SUCCESS`, so the obvious implementation — map `SUCCESS` to completed — **hands a paid subscription to anyone who opens a checkout page and walks away**. Free plans for the price of one API call.
+
+Two guards, deliberately layered:
+
+1. `PayUnitProvider::verify()` refuses to report COMPLETED unless the amount **and** the gateway are both non-null. A missing amount means unpaid, whatever the status word says.
+2. `PaymentVerification::isSettled()` additionally requires the amount to **equal** what was charged.
+
+The second was already the CinetPay discipline — an amount mismatch flipped the payment to FAILED as a fraud signal. It stops being defensive and becomes load-bearing.
+
+**This tightened CinetPay too.** The old code compared amounts only when the gateway supplied one, and trusted `ACCEPTED` when it did not. That is the same hole; it is now closed for both providers.
+
+### The callback is a ping, not evidence
+
+PayUnit documents **no webhook signature, HMAC or verification header** — the docs have no webhook section at all. Normally that would make a provider unsafe to integrate.
+
+It does not here, because the interface makes callback authenticity irrelevant: `referenceFromCallback()` extracts one field and discards the rest, then `verify()` asks over an authenticated channel. A forged callback achieves exactly one thing — a redundant status lookup on a transaction the sender does not control.
+
+The old code already half-did this (`handleWebhook` called `verifyTransaction` internally). Making it the *interface* rather than an implementation detail is what lets the weaker provider stop being the weaker integration.
+
+The gateway is re-resolved **from the transaction row**, not from the caller: only the provider that issued a transaction can speak about it.
+
+### Mistake worth recording
+
+I wrote a fresh `PaymentMethod` mapping with invented case names (`CARD`, `MOBILE_MONEY`) instead of moving the existing one. The enum is `MTN_MOMO | ORANGE_MONEY | VISA | MASTERCARD`, and the original used substring matching precisely because providers return free-form labels like "MTN Mobile Money". Caught by an existing test on the first run; restored verbatim in both drivers.
+
+Refactoring means *moving* code, not retyping it from memory.
+
+### PayUnit ships inactive
+
+The row exists, the driver works, and `is_active` is `false`. Routing traffic there needs the flag flipped **and** the pivot repointed — two deliberate steps, not a deploy side effect.
+
+Confirmed available in the sandbox for Cameroon: `CM_MTNMOMO` and `CM_ORANGE`, both XAF, both ACTIVE, plus `WORLD_VISA`. KYC being under review did not block sandbox transactions. There is **no separate providers endpoint** — they come back inside the initialize response, scoped to the requested country and currency.
+
+---
+
 ## [2026-08-28] #115 — Web Push, the third notification channel
 
 **Scope:** `minishlink/web-push` v11, `push_subscriptions` table, `config/webpush.php`, `webpush:vapid` command, `WebPushChannel`, `WebPushMessage`, `PushSubscriptionController` + request, `User::pushSubscriptions()`, `openssl` added to the CI extension list. 13 new tests. Suite **829 → 842 / 2198 → 2237**.

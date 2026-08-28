@@ -4,6 +4,65 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-28] Payments — gateways are now pluggable; PayUnit available but off
+
+### TL;DR
+
+**No migration.** **No API change.** Behaviour for CinetPay is unchanged *except* one deliberate tightening (below). PayUnit is present and **inactive** — enabling it is a two-step operational decision.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No migration.
+- [ ] `php artisan db:seed --class=PaymentGatewaySeeder` to add the PayUnit row (inactive). Safe to re-run.
+- [ ] Set the PayUnit env vars **only if** you intend to enable it (below)
+- [ ] Nothing else. CinetPay keeps working exactly as before.
+
+### ⚠️ One behaviour change: a completed payment must now report a matching amount
+
+Previously, if CinetPay said `ACCEPTED` but returned **no amount**, the payment was accepted on the status alone. It now requires an amount that matches what was charged; a mismatch or a missing amount marks the payment `FAILED` and logs at `critical`.
+
+This closes a real hole rather than adding caution. It surfaced while integrating PayUnit, whose sandbox reports `transaction_status: SUCCESS` on a transaction that has only been **initialised** — nobody paid it, the amount is null, the gateway is null, and the message says "payment in progress". Trusting the status word alone would activate subscriptions for abandoned checkouts.
+
+Expect no change in practice: CinetPay returns an amount on real completions. If `critical` amount-mismatch logs appear, they are worth reading — that is the fraud signal doing its job.
+
+### Enabling PayUnit — two deliberate steps
+
+Adding the row does **not** route anything to it. Both are required:
+
+1. `UPDATE payment_gateways SET is_active = true WHERE code = 'payunit';`
+2. Repoint the `country_currency_gateway` pivot for the (country, currency) tuples that should use it, setting `is_default`
+
+Separated on purpose: activating a gateway and routing traffic to it are different decisions, and doing them in one step means a deploy can move real money to a new provider.
+
+```
+PAYMENT_PROVIDER=cinetpay          # fallback when routing yields no driver
+PAYUNIT_BASE_URL=https://gateway.payunit.net
+PAYUNIT_MODE=test                  # test | live
+PAYUNIT_API_USER=
+PAYUNIT_API_PASSWORD=
+PAYUNIT_APPLICATION_TOKEN=         # differs per mode — sandbox and live are not interchangeable
+```
+
+⚠️ **The application token is mode-specific.** Changing `PAYUNIT_MODE` without changing the token produces auth failures that look exactly like bad credentials.
+
+### Verified against the sandbox
+
+Cameroon providers are live and XAF-denominated: **`CM_MTNMOMO`** (MTN MoMo) and **`CM_ORANGE`** (Orange Money), plus `WORLD_VISA` for cards. KYC still under review did not block sandbox transactions.
+
+There is **no separate providers endpoint** — the available list comes back inside the `initialize` response, scoped to the country and currency requested.
+
+### Webhooks
+
+PayUnit publishes no signature or verification header. This does not weaken anything: the callback is treated as an untrusted *ping* — only the transaction reference is read from it, and the outcome comes from an authenticated status query. A forged callback causes one redundant lookup and nothing else.
+
+⚠️ **PayUnit cannot reach a `.test` domain**, so the callback leg cannot be exercised locally. Use a tunnel or the test VPS. The initialize → redirect → verify path works fine locally, because verification does not depend on the callback arriving.
+
+### Deploy steps
+
+Deploy code, run the gateway seeder. Leave PayUnit inactive until you decide to switch.
+
+---
+
 ## [2026-08-28] Notifications — Web Push channel added (#115)
 
 ### TL;DR
