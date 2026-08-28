@@ -2923,3 +2923,67 @@ The backend moved a long way while the frontend sat still, and some of it lands 
 None of this blocks anything today, since integration waits for design validation. But at 6/25 screens there is room to fold them into the wireframe set rather than bolt them on later.
 
 `main` = `ec33fcd`.
+
+---
+
+## 2026-08-27 → 2026-08-28 — the backlog clear-out, and the design sequence changing
+
+Fifteen PRs merged, eight issues closed. Suite **740 → 873 tests / 2010 → 2280 assertions**. `main` = `d41c790`, no open PRs.
+
+Closed: **#96** (report enforcement) · **#101** (admin-editable allowances + quota sweep) · **#51** (subscription lifecycle) · **#114** (media pipeline) · **#113** (take-down removes photos) · **#115** (Web Push + registry-driven channels) · plus publish gates, the payment provider abstraction, and the flow diagrams.
+
+### The design sequence gained a stage
+
+The user's rule, given mid-session: *"Before building wireframes we have to produce UML and BPMN diagrams for various user flows. Only after these have been validated shall we proceed with building the artefact for client app UI/UX."*
+
+So it is now **flows → UML/BPMN → validate → lo-fi wireframes → mockups → design system → validate → integration**. Nine Mermaid diagrams live in `plan/flows/` (merged, PR #108). Format chosen deliberately: Mermaid in-repo rather than true BPMN 2.0 `.bpmn` — versionable, diffable, editable directly, swimlanes via `subgraph`.
+
+**They were extracted from shipped code, not designed.** The backend is feature-complete and encodes rules the UI must respect rather than invent, so the diagrams *discover* behaviour. The proof it was needed: three SPA pages required by already-shipped flows were missing, found by reading the backend rather than by designing screens.
+
+Drawn **as-built, not as-desired**. Where the system was incomplete the diagram showed the dangling edge rather than inventing the missing half.
+
+⚠️ **And they decayed within days.** Two of the gaps they surfaced (#96 enforcement, #51 status column) were closed the same week, so the set had to be reconciled twice. `plan/flows/README.md` now carries a "last reconciled against main" date. A diagram still describing a fixed defect teaches something untrue with the authority of a picture.
+
+A related mistake: **#108 sat open waiting on a "validation" it never needed to merge.** It documented shipped behaviour and was CI-green throughout. Documentation should not be held behind a review gate that does not apply to it.
+
+### Findings that only surfaced by running things
+
+Several of the session's most useful results came from executing rather than reading:
+
+- **PayUnit reports `transaction_status: SUCCESS` on a transaction nobody has paid** — amount null, gateway null, message "payment in progress". Their documented vocabulary gives no hint. Mapping SUCCESS to completed would hand a paid subscription to anyone who opens a checkout and walks away. Found on the first sandbox call.
+- **The media pipeline was idempotent for files and destructive for data.** Wiring the queued job surfaced it: under the sync test queue the upload processes itself, and a second pass read the already-stripped archival original and overwrote the extracted GPS with null. Changing the ladder and re-running — which the docs recommend — would have erased every coordinate silently. Isolation tests structurally cannot see a bug whose cause is *being run twice*.
+- **`WebPush::flush()` returns a Generator, not an array.** A test double returning an array tripped the return type, and a broad `catch (Throwable)` swallowed it — so the symptom was a delete that silently never happened, and the evidence was in `laravel.log` rather than the test output.
+- **`FRONTEND_URL` is read by six call sites and only one splits it on commas.** A multi-URL value passed the single check a human would run in a browser (CORS) while breaking the password-reset link, the OAuth callback URIs, and the payment open-redirect guard — whose parsed host became `host, https` and matched nothing, failing *closed* permanently.
+- **`composer require` surfaced 12 pre-existing advisories**, one high (CVE-2026-69246, noncanonical host bypassing Guzzle's host checks — and Guzzle carries Socialite OAuth plus the payment client). Run `composer audit` after any dependency change.
+
+### Decisions worth not relitigating
+
+**Media.** GD, not Imagick — Imagick is installed in neither Laragon nor CI, so defaulting to it would produce a pipeline runnable in neither. Extract-then-strip for EXIF, read exactly once. Concealment is a **reference count, not a status copy** (a property can carry several listings, so hiding on "a listing left ACTIVE" would blind a live sibling). Wired as four explicit calls rather than an observer, because `ListingTakedownService` uses a raw bulk `UPDATE` and Eloquent events do not fire on those.
+
+**Publish gates.** Signals computed asynchronously, enforced synchronously. The duplicate gate exists because the weighted feed sizes tiles by photo count — the design creates the incentive, the gate closes it. The blur floor is deliberately low: a false positive costs an agent their listing, a false negative costs one soft photo.
+
+**Payments.** The callback is an untrusted *ping*; `verify()` over an authenticated channel is the only authority. That makes PayUnit's complete absence of webhook signing survivable. PayUnit ships **inactive** — enabling needs `is_active` flipped *and* the pivot repointed, two deliberate steps.
+
+**Notifications.** `via()` now reads `NotificationType.default_channels`, so enabling push per type is an admin `PATCH`. The key property: **a subclass overriding `via()` never reaches the base**, so "has an explicit `via()`" and "is not configurable" became the same fact — enforced by method resolution rather than by anyone remembering.
+
+### The seeder rule, proven three times
+
+Two of the three clobbering seeders were fixed as **side effects**: `PlanSeeder` fell out of #101, `NotificationTypeSeeder` out of #121. Both became mandatory the moment their column gained an admin editor.
+
+That is the rule working. A seeder writing a column nobody can edit is harmless; the bug becomes real when the editor arrives.
+
+⚠️ **`PromotionalCampaignSeeder` remains, and is the worst of the three** — its admin editor already exists, so the bug is **live now rather than latent**, and `updateOrCreate` rewrites the entire row including `is_active`, `starts_at`, `ends_at` and `config`. A deploy that seeds switches off a running promo with no error and no log line.
+
+### ▶️ Resume point
+
+**Next: `PromotionalCampaignSeeder`** (the last piece of #105), then **#102** (freeze published listings against edits), then the paused 2026-07 audit backlog — Wave 3 #33–#38, Wave 4 #39–#60.
+
+**Open on the user's side, none blocking backend work:**
+
+- the **VAPID public key** needs handing to the frontend (keys generated and verified server-side)
+- the **map placement** decision in the feed proposal — a four-way visual comparison is built and waiting
+- **four as-built policies** from the flow diagrams, which only matter if one contradicts intent
+- the **25-screen inventory re-baseline** — it predates the flows, and the visit flow alone needs ~7 screens absent from it
+- **PayUnit's callback leg** cannot be exercised from a `.test` domain; it needs a tunnel or the test VPS
+
+`main` = `d41c790`.
