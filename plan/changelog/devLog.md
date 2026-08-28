@@ -4,6 +4,59 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-27] #51 — the subscription lifecycle finally closes
+
+**Scope:** `ExpireLapsedSubscriptions` command + 03:00 schedule, `AdminMetricsService::subscriptions()` time guard. 8 new tests.
+
+### What was actually wrong
+
+`SubscriptionStatus` shipped with four cases and **only `ACTIVE` was ever written.** A subscription that ended last month still described itself as active.
+
+Entitlement was never affected — every resolver requires `ends_at > now`, so this was never an access-after-expiry hole. What it broke was everything that read the column *directly*: the admin metrics, and any future client told to trust it.
+
+### The audit offered a fork, and the two branches are not equivalent
+
+> *"implement the expiry/cancellation transitions … or drop the unused states + `cancelled_at`"*
+
+The three dead states are not dead in the same way:
+
+- **`EXPIRED`** is the only one that makes the column **lie**. Implemented.
+- **`PENDING`** is redundant by construction — `payment_transactions` owns the pre-payment state, and a `user_subscriptions` row only exists after a successful webhook.
+- **`CANCELLED`** is unused vocabulary that the resolver already handles correctly, and a shipped test exercises it. Dropping it means a migration to add it back the first time a cancel flow ships.
+
+**Unused is not the same as wrong.** Only `EXPIRED` was fixed; the vocabulary stays. Consistent with the standing note that this audit's diagnoses are reliable and its prescribed fixes often are not.
+
+### The check that made this safe to do at all
+
+Flipping `status` on live rows is only safe if nothing resolves entitlement through it. Two queries matter:
+
+| Query | Filters on status? | Effect of the flip |
+|---|---|---|
+| `resolveActive()` | yes, **plus** `ends_at > now` | none — a flipped row already failed the time clause |
+| `resolveMostRecentlyExpired()` | **no** — purely `ends_at` vs the grace cutoff | none |
+
+The second is the load-bearing one. **Grace is resolved on time alone**, so flipping a row does not end anyone's grace window. If that ever changes, this command would silently cut every user's grace period short — entitlements vanishing up to a week early, with nothing in the logs. Hence a dedicated regression test that asserts a user inside grace still resolves their plan *after* the sweep runs, rather than trusting the reading.
+
+### `CANCELLED` is excluded, deliberately
+
+The `UPDATE` filters `status = ACTIVE`, so a cancelled subscription past its end date keeps saying `CANCELLED`. Cancellation is a deliberate act with its own timestamp; rewriting it as the blander "expired" would erase the distinction between *someone left* and *time ran out* — which is exactly the question churn analysis asks.
+
+### One UPDATE, no chunking
+
+Unlike the visit and quota sweeps, there is nothing to compute per row and no side effect to fire — no notification, no event. Reading rows into PHP only to write them straight back would be pure cost. `updated_at` is allowed to move, because the row genuinely changed.
+
+### The metric is fixed independently of the sweep
+
+`AdminMetricsService` counted `status = ACTIVE` with **no date guard**, so every subscription ever sold stayed "active" forever (QUAL-9). It now filters on `ends_at` **as well as** status.
+
+Both guards, deliberately. The sweep runs once a day, so a status-only filter would still over-count between a subscription lapsing and the next 03:00 pass. **A number someone makes decisions from should not be correct only when a cron job has run.**
+
+### Schedule slot
+
+03:00 UTC — after the 02:00 visit sweep, before the 04:00 quota sweep, so anything downstream reading `status` sees honest state.
+
+---
+
 ## [2026-08-27] #101 · Slice 2 — the quota sweep, and the warning that makes it defensible
 
 **Scope:** new `ListingTakedownService`, `ListingQuotaService::sweepOverLimitAgents()` + `listingsAtRiskOnLapse()`, `ListingsUnpublishedNotification`, `listings:enforce-quota` command + 04:00 schedule, `SubscriptionExpiringNotification.listings_at_risk`, `AgentPublishingService` rewired. 15 new tests, 1 rewritten.
