@@ -15,14 +15,6 @@ use App\Events\Grants\IdentityVerified;
  */
 class IdentityVerifiedNotification extends QueuedNotification
 {
-    /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
     public function databaseType(object $notifiable): string
     {
         return 'identity_verified';

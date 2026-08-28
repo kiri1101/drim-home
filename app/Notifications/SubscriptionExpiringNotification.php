@@ -21,14 +21,6 @@ class SubscriptionExpiringNotification extends QueuedNotification
     ) {}
 
     /**
-     * @return array<int, string>
-     */
-    public function via(object $notifiable): array
-    {
-        return ['database'];
-    }
-
-    /**
      * Stable type slug stored in the `type` column, decoupled from the class
      * name so the frontend contract survives refactors.
      */

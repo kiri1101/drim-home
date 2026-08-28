@@ -10,11 +10,15 @@ use App\Http\Requests\Admin\UpdateNotificationTypeRequest;
 use App\Http\Resources\V1\NotificationTypeResource;
 use App\Models\NotificationType;
 use App\Services\Audit\AuditService;
+use App\Services\Notification\NotificationTypeRegistry;
 use Illuminate\Http\JsonResponse;
 
 class AdminNotificationTypeController extends Controller
 {
-    public function __construct(private AuditService $audit) {}
+    public function __construct(
+        private AuditService $audit,
+        private NotificationTypeRegistry $registry,
+    ) {}
 
     /**
      * List every notification type (active and disabled).
@@ -36,6 +40,10 @@ class AdminNotificationTypeController extends Controller
     {
         $changes = $request->validated();
         $notificationType->fill($changes)->save();
+
+        // The registry memoizes per request; drop it so anything sending a
+        // notification later in this same request sees the new channels.
+        $this->registry->forget();
 
         $this->audit->record(
             $request->user(),

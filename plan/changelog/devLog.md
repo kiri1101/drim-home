@@ -4,6 +4,53 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-28] Notification channels come from the registry, not from code
+
+**Scope:** `NotificationTypeRegistry` (scoped), `NotificationChannel` enum, `QueuedNotification::via()`, `via()` deleted from 8 notifications, `default_channels` editable via the admin API, `NotificationTypeSeeder` split by owner. 13 new tests. Suite **855 → 873 / 2256 → 2280** after merging the payment provider work in.
+
+### The column that looked like a control and wasn't
+
+`NotificationType.default_channels` shipped in Phase 12.5. It was seeded, returned by `NotificationTypeResource`, **editable by nobody** and **read by nothing that decided delivery** — every notification hardcoded its own `via()`.
+
+That is worse than an absent feature. Anyone adding a channel would reasonably set it and expect something to happen. This is the reader it was always missing: **enabling push or email on a type is now an admin config change rather than a deploy.**
+
+### The split made the change almost free
+
+Surveying the sixteen notifications produced a clean division:
+
+- **8 registered** (`databaseType()` present) — all `['database']`
+- **8 unregistered** — all `['mail']`
+
+And the division is exactly meaningful. The unregistered eight are account-critical: publishing revoked, listings unpublished, password reset, email verification. They are absent from the registry *on purpose* — an event that stops someone trading, or that is the only way back into an account, must not be silenceable by a preference.
+
+**A subclass that overrides `via()` never reaches the base class.** So putting the registry logic in `QueuedNotification::via()` meant the mail-only eight needed **no edit at all**, and the diff was deleting `via()` from the other eight.
+
+The property that falls out is worth keeping: **"has an explicit `via()`" and "is not configurable" are now the same fact**, enforced by method resolution rather than by anyone remembering. A test proves it holds even if someone registers a matching key.
+
+### Scoped, not singleton
+
+`NotificationTypeRegistry` memoizes within a request or job, because a single send asks the registry twice — once for the preference gate, once to resolve channels.
+
+It is bound with `scoped()` rather than `singleton()`, and the distinction matters on a queue worker: a singleton would keep serving the state it saw when the worker booted, so an admin enabling push would take effect on the next **deploy** rather than the next job.
+
+### Two decisions that could have gone the lazy way
+
+**An empty channel list is honoured, not defaulted.** Switching every channel off is a real decision, and distinct from muting the type — the type stays active and visible, it just has nowhere to go. Falling back to `['database']` would have quietly overruled the admin.
+
+**Unknown channels are dropped at delivery *and* rejected at the request.** The enum is a closed vocabulary because a stored value nobody implements produces a type that looks configured and sends nothing — the exact failure this whole change exists to remove.
+
+### Half of #105 falls out
+
+Making the column admin-editable *forced* the seeder fix: `NotificationTypeSeeder` was rewriting `default_channels` and `is_active` on every run, which was harmless while nothing could edit them and a live bug the moment something could.
+
+Now split by owner, the #105 rule: `name` and `category` are identity and still corrected on every run; `is_active` and `default_channels` are operator configuration and written on create only. `firstOrNew` rather than `updateOrCreate`, both because the two sets apply conditionally and because `default_channels` is NOT NULL and has to be present on the insert.
+
+**`PromotionalCampaignSeeder` remains** — the business-affecting half of #105, where a deploy silently switches off a running promo.
+
+### No shipped notification pushes yet
+
+The plumbing is complete and nothing is enabled. Turning push on for `subscription_expiring` or `visit_no_show` is now a `PATCH` an admin makes, which is the point — and a decision about noise, not about code.
+
 ## [2026-08-28] Payments — a provider abstraction, and a live finding that shaped it
 
 **Scope:** `PaymentProvider` contract, `PaymentIntent`/`PaymentRedirect`/`PaymentVerification`, `CinetPayProvider`, `PayUnitProvider`, `PaymentProviderFactory`, `config/payment.php`, `PaymentService` refactored onto the contract, PayUnit gateway row. 18 new tests. Suite **842 → 859 / 2237 → 2277**.

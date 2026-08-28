@@ -29,15 +29,34 @@ class NotificationTypeSeeder extends Seeder
         ];
 
         foreach ($types as $type) {
-            NotificationType::query()->updateOrCreate(
-                ['key' => $type['key']],
-                [
-                    'name' => $type['name'],
-                    'category' => $type['category'],
-                    'default_channels' => ['database'],
-                    'is_active' => true,
-                ],
-            );
+            /*
+             * Split by owner, the rule from #105: a seeder must not write a
+             * column an admin can edit.
+             *
+             * `name` and `category` are identity and are corrected on every run.
+             * `is_active` and `default_channels` are operator configuration — an
+             * admin muting a noisy type, or enabling push on one, must not have
+             * it reverted by the next `db:seed`, silently and with nothing in the
+             * logs. Both are written on create only.
+             *
+             * `firstOrNew` rather than `updateOrCreate` because the two sets have
+             * to be applied conditionally, and because `default_channels` is NOT
+             * NULL — it has to be present on the insert.
+             *
+             * Fresh installs and the test suite are unaffected: no row exists, so
+             * the defaults apply.
+             */
+            $record = NotificationType::query()->firstOrNew(['key' => $type['key']]);
+
+            $record->name = $type['name'];
+            $record->category = $type['category'];
+
+            if (! $record->exists) {
+                $record->default_channels = ['database'];
+                $record->is_active = true;
+            }
+
+            $record->save();
         }
     }
 }

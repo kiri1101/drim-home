@@ -4,6 +4,63 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-28] Notifications — channels are now admin-configurable per type
+
+### TL;DR
+
+**No migration. No API break.** One new editable field on an existing admin endpoint, and a seeder that stops reverting operator configuration. No user-visible change on deploy.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code
+- [ ] `php artisan db:seed --class=NotificationTypeSeeder` — safe, and now non-destructive
+- [ ] Optionally enable push on the types that warrant it (below)
+
+### What changes
+
+`NotificationType.default_channels` now **decides** where a notification goes. It has existed since Phase 12.5, was returned by the API, and was read by nothing.
+
+`PATCH /api/v1/admin/notification-types/{type}` accepts it:
+
+```json
+{ "default_channels": ["database", "webpush"] }
+```
+
+Allowed values: `database`, `mail`, `webpush`. Anything else is a `422` — storing an unimplemented channel would produce a type that looks configured and sends nothing.
+
+**Enabling push on a notification type is now a config change, not a deploy.** Nothing is enabled by default, so this release changes no behaviour.
+
+### ⚠️ Some notifications are deliberately out of reach
+
+Publishing revoked, listings unpublished, password reset, email verification and the other account-critical mails declare their own channels and are **absent from the registry**. They cannot be reconfigured or silenced, by design — an event that stops an agent trading, or that is the only way back into an account, must not be switchable off.
+
+Adding a registry row matching one of their keys does nothing. A test enforces it.
+
+### ⚠️ Seeder behaviour change (part of #105)
+
+`NotificationTypeSeeder` used to rewrite `is_active` and `default_channels` on every run. **Any deploy that seeded silently reverted an admin muting a noisy type** — no error, no log line.
+
+Now: `name` and `category` are still corrected on every run; `is_active` and `default_channels` are written **on create only**. Existing configuration survives seeding.
+
+Consequence: changing a seeded channel default no longer reaches existing environments. Apply it through the admin endpoint instead, which is audited.
+
+**Still outstanding:** `PromotionalCampaignSeeder` has the same defect and is the business-affecting one — a deploy that seeds switches off a running promotional campaign.
+
+### Suggested first use
+
+The types whose value decays fastest, once VAPID keys are set and users have subscribed:
+
+| Type | Why |
+|---|---|
+| `subscription_expiring` | fires 3 days out; the last moment an agent can act before the quota sweep |
+| `visit_no_show` | a permanent trust-score change they should hear about now |
+| `dispute_resolved`, `report_resolved` | outcomes people are waiting on |
+| `login_from_new_device` | security notice; value is proportional to speed |
+
+### Deploy steps
+
+Deploy, run the seeder, leave channels as they are until you decide to enable push.
+
 ## [2026-08-28] Payments — gateways are now pluggable; PayUnit available but off
 
 ### TL;DR
