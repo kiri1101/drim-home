@@ -26,10 +26,19 @@ describe('PaymentGatewaySeeder', function () {
             ->and(PaymentGateway::where('code', 'paystack')->where('is_active', false)->exists())->toBeTrue();
     });
 
+    it('seeds PayUnit present but inactive', function () {
+        // A driver exists for PayUnit, but routing traffic there is an
+        // operational decision rather than a deploy side effect: it needs
+        // is_active flipped *and* the country_currency_gateway pivot repointed.
+        $this->seed(PaymentGatewaySeeder::class);
+
+        expect(PaymentGateway::where('code', 'payunit')->where('is_active', false)->exists())->toBeTrue();
+    });
+
     it('is idempotent', function () {
         $this->seed(PaymentGatewaySeeder::class);
         $this->seed(PaymentGatewaySeeder::class);
 
-        expect(PaymentGateway::count())->toBe(3);
+        expect(PaymentGateway::count())->toBe(4);
     });
 });
