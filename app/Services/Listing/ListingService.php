@@ -12,11 +12,15 @@ use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\SavedListing;
 use App\Models\User;
+use App\Services\Media\MediaVisibilityService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
 class ListingService
 {
-    public function __construct(private ListingQuotaService $quota) {}
+    public function __construct(
+        private ListingQuotaService $quota,
+        private MediaVisibilityService $mediaVisibility,
+    ) {}
 
     /**
      * Create a new market activity (listing) in draft status.
@@ -64,6 +68,9 @@ class ListingService
 
         $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
 
+        // Photos come back with the listing (#113).
+        $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
+
         return $listing->fresh();
     }
 
@@ -73,6 +80,8 @@ class ListingService
     public function archive(MarketActivity $listing): MarketActivity
     {
         $listing->update(['status' => MarketActivityStatus::ARCHIVED->value]);
+
+        $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
 
         return $listing->fresh();
     }

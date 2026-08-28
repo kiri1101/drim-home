@@ -12,6 +12,7 @@ use App\Exceptions\Admin\AdminGuardException;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Audit\AuditService;
+use App\Services\Media\MediaVisibilityService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -21,7 +22,10 @@ use Illuminate\Support\Facades\DB;
  */
 class UserModerationService
 {
-    public function __construct(private AuditService $audit) {}
+    public function __construct(
+        private AuditService $audit,
+        private MediaVisibilityService $mediaVisibility,
+    ) {}
 
     /**
      * Suspend an account: flag the profile, revoke all tokens for immediate
@@ -106,7 +110,7 @@ class UserModerationService
      */
     private function archiveListings(User $target): int
     {
-        return DB::table('market_activities')
+        $archived = DB::table('market_activities')
             ->where('user_id', $target->id)
             ->where('status', MarketActivityStatus::ACTIVE->value)
             ->whereNull('deleted_at')
@@ -114,6 +118,18 @@ class UserModerationService
                 'status' => MarketActivityStatus::ARCHIVED->value,
                 'updated_at' => now(),
             ]);
+
+        /*
+         * The photos have to come down with the listings (#113), or the platform
+         * is still serving the images of an account it has just banned. A bulk
+         * UPDATE fires no model events, which is exactly why this is an explicit
+         * call rather than an observer.
+         */
+        if ($archived > 0) {
+            $this->mediaVisibility->syncForAgent($target->id);
+        }
+
+        return $archived;
     }
 
     /**

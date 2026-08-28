@@ -14,6 +14,7 @@ use App\Notifications\AgentPublishingRestoredNotification;
 use App\Notifications\AgentPublishingRevokedNotification;
 use App\Services\Audit\AuditService;
 use App\Services\Listing\ListingTakedownService;
+use App\Services\Media\MediaVisibilityService;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
@@ -31,6 +32,7 @@ class AgentPublishingService
     public function __construct(
         private AuditService $audit,
         private ListingTakedownService $takedown,
+        private MediaVisibilityService $mediaVisibility,
     ) {}
 
     /**
@@ -71,6 +73,16 @@ class AgentPublishingService
 
             return $uuids;
         });
+
+        /*
+         * Outside the transaction, and only when something actually came down.
+         * Moving files is not transactional, so doing it inside would leave
+         * objects moved with the database rolled back — photos missing from a
+         * listing that is still live, with nothing recording why.
+         */
+        if ($takenDown !== []) {
+            $this->mediaVisibility->syncForAgent($agent->id);
+        }
 
         $agent->notify(new AgentPublishingRevokedNotification($reason, count($takenDown)));
 

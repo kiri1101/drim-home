@@ -4,6 +4,57 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-28] #113 — taking a listing down now takes its photos down
+
+**Scope:** `MediaVisibilityService`, `media.concealed_at` migration, four call sites wired (`ListingService::publish/archive`, `AgentPublishingService::revoke`, `ListingQuotaService::sweepOverLimitAgents`, `UserModerationService::archiveListings`), `Media::variantUrls()` guard. 11 new tests.
+
+### The gap
+
+Media was served straight off the `public` disk with no authorization anywhere in the path. So every enforcement route removed the listing from search and left the photos serving at their original URLs indefinitely:
+
+| Action | Listing | Images |
+|---|---|---|
+| `revoke()` with take-down (#80) | `ACTIVE` → `DRAFT` | still served |
+| Report upheld with `freeze_publishing` (#96) | publishing frozen | still served |
+| `listings:enforce-quota` (#101) | `ACTIVE` → `DRAFT` | still served |
+| Ban (`UserModerationService`) | `ACTIVE` → `ARCHIVED` | still served |
+
+The take-down protocol from #80 exists for exactly one case: **a report alleging the listings themselves are fraudulent** — the case where leaving them up is what causes the harm. That is precisely the case this defect failed. The mechanism was weakest where it mattered most.
+
+### The trap: photos belong to the property, not the listing
+
+`Property hasMany MarketActivity`, and `MediaService::uploadForProperty` attaches media to the **property**. So the same flat can be listed for rent *and* for sale, sharing one set of photos.
+
+The obvious rule — "listing left `ACTIVE` → hide its photos" — would **blind a sibling listing that is live and innocent**. And it would pass every obvious test. You would find it when a real agent's live sale listing lost its images because their rent listing got swept.
+
+**The correct rule is a reference count, not a status copy: a file is concealed when nothing visible still points at it.** Property media is visible while the property has ≥1 `ACTIVE` listing; listing-attached media follows its own listing. A test pins the two-listing case in both directions.
+
+### Not an observer, and that is the interesting part
+
+A model observer on `MarketActivity` is the obvious mechanism, and it would have been wrong: `ListingTakedownService` deliberately uses one raw `UPDATE … RETURNING` — chosen in #101 because SELECT-then-UPDATE leaves a window where a listing is published between the read and the write — and **Eloquent events do not fire on bulk statements.**
+
+So an observer would silently miss the revoke path *and* the quota sweep: the two highest-volume, highest-stakes routes. It would give false confidence exactly where the guarantee matters. Four explicit calls are uglier and correct.
+
+### Moved, not deleted
+
+Derivatives go to `concealed/m/{uuid}/…` on the private disk. Restoring a wrongly-suspected agent then costs a file move rather than re-encoding their entire catalogue — the same reasoning that makes `AgentPublishingService::restore()` cheap enough that an admin will actually use it. A test asserts the restored bytes are identical, not merely equivalent.
+
+Flat, uuid-keyed derivative paths (chosen in the #114 slice) are what make this a fixed set of known keys rather than a directory walk.
+
+### File moves sit outside the transaction
+
+`revoke()` wraps its status change and audit row in `DB::transaction`. The media sync runs **after** it commits, because moving objects is not transactional: inside, a rollback would leave files moved and the database reverted — photos missing from a listing that is still live, with nothing recording why. The failure mode of the chosen order is the milder one.
+
+### #96 deliberately does not hide anything
+
+An upheld report with `freeze_publishing` stops the agent publishing **more** but leaves existing listings live — `revoke()`'s documented default, because most investigations end in nothing and lost visibility cannot be given back. So the photos stay up, and a test pins that. Taking them down remains the opt-in `take_down_listings` path.
+
+### The API stops advertising what it will not serve
+
+`Media::variantUrls()` returns `[]` for a concealed row. Returning URLs that 404 is worse than returning none — a client cannot distinguish "temporarily broken" from "deliberately withdrawn", and would retry.
+
+---
+
 ## [2026-08-27] #114 — the media pipeline, and the end of the EXIF leak
 
 **Scope:** `config/media.php`, `ImageProcessor` + `InterventionImageProcessor`, `ExifReader`, `MediaPipeline`, `ProcessMediaUpload`, `UnprocessableImageException`, media migration, `MediaResource` variants, `MediaService` dispatch. 11 new tests. Reference doc at `plan/media-pipeline.md`.

@@ -114,8 +114,18 @@ The `media_unprocessed_index` partial index serves exactly this query, and shrin
 
 **A permanently failing image** (`UnprocessableImageException`) fails its job rather than retrying: a structurally bad file fails identically every time, so retries are noise. The row stays unprocessed and keeps its upload, so the listing still shows something.
 
-## Known gaps at this slice
+## Take-down (#113)
 
-- **#113 is not closed.** Originals are private now, but derivatives are not removed when a listing is taken down, frozen or swept. That is the next slice.
+`MediaVisibilityService` keeps served photos in step with what is actually on the market. Derivatives are **moved** to `concealed/m/{uuid}/...` on the private disk, not deleted — restoring a wrongly-suspected agent costs a file move rather than re-encoding their whole catalogue.
+
+**The rule is a reference count, not a status copy.** Photos hang off the *property*, and a property can carry several listings (the same flat listed for rent and for sale). Concealing whenever *a* listing leaves `ACTIVE` would blind a sibling that is live and innocent. So: a file is concealed when **nothing visible still points at it** — property media stays while the property has ≥1 `ACTIVE` listing; listing-attached media follows its own listing.
+
+**Called explicitly, never via an observer.** `ListingTakedownService` uses one raw `UPDATE … RETURNING` for correctness, and Eloquent events do not fire on bulk statements — an observer would silently miss the single most important path. The four call sites are `ListingService::publish/archive`, `AgentPublishingService::revoke`, `ListingQuotaService::sweepOverLimitAgents` and `UserModerationService::archiveListings`.
+
+File moves happen **outside** the surrounding database transaction. Moving objects is not transactional, so doing it inside would leave files moved with the database rolled back — photos missing from a listing that is still live, with nothing recording why.
+
+A concealed row reports **no** `variants` from the API: returning URLs that 404 is worse than returning none.
+
+## Known gaps at this slice
 - **No publish-time gates yet** — minimum resolution, blur detection, and pHash near-duplicate rejection. The last of those is not optional once the weighted feed ships: tile size is driven by photo count, so the rational move for an agent becomes uploading the same room eight times. **The design creates the incentive; the pipeline has to close it.**
 - **GPS is stored per image but not yet clustered.** Median-centroid corroboration and the admin mismatch flag are a later slice; the data is being captured now so it is not lost in the meantime.
