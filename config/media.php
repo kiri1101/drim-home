@@ -84,4 +84,43 @@ return [
 
     'max_source_pixels' => (int) env('MEDIA_MAX_SOURCE_PIXELS', 50_000_000),
 
+    /*
+    |--------------------------------------------------------------------------
+    | Publish gates
+    |--------------------------------------------------------------------------
+    |
+    | Quality checks enforced when a listing is published, judged on signals the
+    | pipeline computed earlier. All deterministic — no model, no API.
+    |
+    */
+
+    'gates' => [
+
+        'enabled' => (bool) env('MEDIA_GATES_ENABLED', true),
+
+        /*
+         * Long edge in pixels. 800 matches the middle ladder rung: below it, the
+         * feed is serving an upscale, which looks worse than serving nothing.
+         */
+        'min_long_edge' => (int) env('MEDIA_GATE_MIN_LONG_EDGE', 800),
+
+        /*
+         * Variance-of-Laplacian floor. Deliberately low.
+         *
+         * Interiors in Douala are often dim, and a sharpness heuristic that
+         * rejects dim rooms rejects honest listings. A false positive costs an
+         * agent their listing; a false negative costs one soft photo. The
+         * threshold catches "clearly unusable", never "not studio quality" —
+         * tune it against `media.sharpness` on real uploads before raising it.
+         */
+        'min_sharpness' => (float) env('MEDIA_GATE_MIN_SHARPNESS', 12.0),
+
+        /*
+         * Maximum Hamming distance between two 64-bit hashes still counted as the
+         * same image. 6 of 64 tolerates rescaling and recompression while leaving
+         * genuinely different views of one room comfortably clear.
+         */
+        'duplicate_distance' => (int) env('MEDIA_GATE_DUPLICATE_DISTANCE', 6),
+    ],
+
 ];

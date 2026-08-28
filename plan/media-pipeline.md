@@ -126,6 +126,42 @@ File moves happen **outside** the surrounding database transaction. Moving objec
 
 A concealed row reports **no** `variants` from the API: returning URLs that 404 is worse than returning none.
 
-## Known gaps at this slice
-- **No publish-time gates yet** — minimum resolution, blur detection, and pHash near-duplicate rejection. The last of those is not optional once the weighted feed ships: tile size is driven by photo count, so the rational move for an agent becomes uploading the same room eight times. **The design creates the incentive; the pipeline has to close it.**
-- **GPS is stored per image but not yet clustered.** Median-centroid corroboration and the admin mismatch flag are a later slice; the data is being captured now so it is not lost in the meantime.
+## Publish gates
+
+Three checks when a listing is published, judged on signals the pipeline computed earlier. All deterministic — no model, no API, no service.
+
+| Gate | Signal | Default | Error code |
+|---|---|---|---|
+| Too small | `media.width/height` | long edge ≥ **800px** | `LISTING_PHOTO_TOO_SMALL` |
+| Too blurred | `media.sharpness` | ≥ **12.0** | `LISTING_PHOTO_TOO_BLURRED` |
+| Near-duplicate | `media.perceptual_hash` | Hamming ≤ **6** of 64 | `LISTING_PHOTO_DUPLICATE` |
+
+**Signals are computed asynchronously; enforcement is synchronous.** Both need a decode, which is the work the queue exists to absorb. Rejecting at upload would also give an agent uploading ten photos a confusing partial failure — publish is already where the platform decides (quota, publishing rights), so it is where one clear answer belongs.
+
+**Every refusal names the offending photo's uuid.** "One of your photos is too small" is not actionable when there are ten.
+
+### The duplicate gate is not optional once the weighted feed ships
+
+Tile size in search is driven by **photo count**, so the rational move for an agent becomes uploading the same room eight times. The design creates the incentive; this closes it. Ship the gate *before* the feed, or you end up enforcing against behaviour agents have already learned.
+
+Compared on **Hamming distance, never equality**: a duplicate that was rescaled or recompressed on the way in is a *near* match, and an equality check would miss precisely the case worth catching.
+
+### dHash, not DCT-based pHash
+
+`ImageSignature::perceptualHash()` compares each pixel with its right neighbour on a 9×8 greyscale thumbnail — 64 comparisons, 64 bits. It describes *gradient direction* rather than absolute values, which makes it naturally immune to rescaling, recompression and brightness shifts, in a few dozen lines with no DCT to get wrong.
+
+### The sharpness threshold is deliberately low
+
+Variance of the Laplacian, computed by hand rather than with `imageconvolution()` — that function clamps to 0–255 and would discard every negative response, destroying the signal being measured.
+
+The score is **unitless and content-dependent**: a photo of a blank wall scores low while being perfectly in focus. So the floor catches "clearly unusable", never "not studio quality". Interiors in Douala are often dim, and a heuristic that rejects dim rooms rejects honest listings — a false positive costs an agent their listing, a false negative costs one soft photo. **Tune against real `media.sharpness` values before raising it.**
+
+### Not taken here
+
+**A minimum photo count is a product decision, not a quality one.** Nothing to inspect means nothing to refuse, and a listing with no photos still publishes. If a floor is wanted, it belongs with the tile ladder.
+
+Everything is switchable: `MEDIA_GATES_ENABLED=false`, and each threshold has its own env var.
+
+## Known gaps
+
+- **GPS is stored per image but not yet clustered.** Median-centroid corroboration and the admin mismatch flag are a later slice; the data is being captured now so it is not lost in the meantime — and it cannot be recovered later, since the pipeline strips EXIF on first pass.
