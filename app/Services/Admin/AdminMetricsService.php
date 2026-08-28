@@ -81,7 +81,17 @@ class AdminMetricsService
      */
     private function subscriptions(Carbon $now): array
     {
-        $active = UserSubscription::query()->where('status', SubscriptionStatus::ACTIVE->value);
+        /*
+         * Both guards, deliberately (audit #51 / QUAL-9). `subscriptions:expire-lapsed`
+         * keeps `status` honest, but it runs once a day — so between a subscription
+         * lapsing and the next 03:00 sweep, a status-only filter would still count it
+         * as active. The `ends_at` guard makes the number correct at every moment,
+         * independent of whether a scheduled job has run, which is what a metric
+         * someone makes decisions from has to be.
+         */
+        $active = UserSubscription::query()
+            ->where('status', SubscriptionStatus::ACTIVE->value)
+            ->where('ends_at', '>', $now);
 
         return [
             'active' => (clone $active)->count(),

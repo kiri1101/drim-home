@@ -83,6 +83,50 @@ Frontend should build its own `srcset` from `variants`, and use `width`/`height`
 
 `composer install --no-dev` → `php artisan migrate` → confirm the worker → backfill.
 
+## [2026-08-27] Subscriptions — lapsed rows now become EXPIRED; the "active" metric is corrected (#51)
+
+### TL;DR
+
+**No migration. No env change. No API change.** One new scheduled command, and a **corrected admin metric** — the "active subscriptions" figure will drop on deploy, because it was over-counting.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No `php artisan migrate`.
+- [ ] Confirm cron runs `schedule:run` (already required by the #101 quota sweep).
+- [ ] **Expect the admin "active subscriptions" number to fall.** That is the fix, not a regression — see below.
+- [ ] Optionally run `php artisan subscriptions:expire-lapsed` once by hand to backfill historical rows immediately rather than waiting for 03:00.
+
+### What runs
+
+| Command | Schedule |
+|---|---|
+| `subscriptions:expire-lapsed` | daily **03:00 UTC**, `withoutOverlapping()` |
+
+Flips `user_subscriptions` rows that are `ACTIVE` with `ends_at` in the past to `EXPIRED`. **`CANCELLED` rows are left untouched** — cancellation is a deliberate act with its own timestamp, and overwriting it with "expired" would erase the difference between *someone left* and *time ran out*.
+
+### This changes no one's access
+
+Entitlement has always been time-based: every resolver requires `ends_at > now`, and the grace window is computed from `ends_at` plus `subscription.grace_days` **without reading `status` at all**. So this is bookkeeping — the column stops lying, and nothing about who can do what moves. A regression test pins that a user inside their grace window keeps full entitlements after the sweep runs.
+
+### ⚠️ The admin metric will show a smaller number
+
+`AdminMetricsService` counted `status = ACTIVE` with **no date guard**, so every subscription ever sold counted as active forever. It now also requires `ends_at > now`.
+
+On any environment with historical subscriptions, **"active subscriptions" will drop on deploy.** The new number is the true one. If anyone has been tracking that figure, tell them before they see it move.
+
+Both guards are applied rather than relying on the sweep alone: the sweep runs once a day, so a status-only filter would still over-count between a subscription lapsing and the next 03:00 pass.
+
+### For the frontend — unchanged guidance
+
+**Keep reading entitlement from `GET /subscriptions/current`, not from `status`.** Two reasons survive this fix:
+
+1. **Status is daily-accurate; entitlement is instant.** A plan lapsing at noon reads `ACTIVE` until 03:00 the next morning.
+2. **Status cannot express grace.** The three states a user experiences are active / in-grace / lapsed, and grace has no column. A row marked `EXPIRED` may still be granting full paid entitlements.
+
+### Deploy steps
+
+Deploy code. Optionally run `subscriptions:expire-lapsed` once to backfill. Warn whoever reads the admin dashboard that the active-subscription count is about to become accurate.
+
 ---
 
 ## [2026-08-27] Listings — a nightly sweep now unpublishes over-limit agents (#101 slice 2)
