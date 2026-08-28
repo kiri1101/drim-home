@@ -10,6 +10,7 @@ use App\Exceptions\BusinessRuleException;
 use App\Models\Plan;
 use App\Models\User;
 use App\Notifications\ListingsUnpublishedNotification;
+use App\Services\Media\MediaVisibilityService;
 use App\Services\Subscription\FeatureGateService;
 
 /**
@@ -36,6 +37,7 @@ class ListingQuotaService
     public function __construct(
         private FeatureGateService $featureGate,
         private ListingTakedownService $takedown,
+        private MediaVisibilityService $mediaVisibility,
     ) {}
 
     /**
@@ -197,6 +199,9 @@ class ListingQuotaService
         if ($uuids === []) {
             return false;
         }
+
+        // The listings are off the market; the photos have to follow (#113).
+        $this->mediaVisibility->syncForAgent($agent->id);
 
         $agent->notify(new ListingsUnpublishedNotification(count($uuids), $limit));
 

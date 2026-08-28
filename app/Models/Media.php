@@ -27,6 +27,7 @@ use Illuminate\Support\Facades\Storage;
  * @property bool $is_primary
  * @property int $order
  * @property Carbon|null $processed_at
+ * @property Carbon|null $concealed_at when derivatives were pulled off the public disk (#113)
  * @property int|null $width
  * @property int|null $height
  * @property string|null $original_path where the metadata-free archival copy lives on the private disk
@@ -62,6 +63,7 @@ class Media extends Model
             'type' => MediaType::class,
             'is_primary' => 'boolean',
             'processed_at' => 'datetime',
+            'concealed_at' => 'datetime',
             'exif_captured_at' => 'datetime',
             'width' => 'integer',
             'height' => 'integer',
@@ -89,7 +91,9 @@ class Media extends Model
      */
     public function availableWidths(): array
     {
-        if (! $this->isProcessed() || $this->width === null) {
+        // A concealed row must advertise nothing: returning URLs that 404 is
+        // worse than returning none (#113).
+        if (! $this->isProcessed() || $this->width === null || $this->concealed_at !== null) {
             return [];
         }
 

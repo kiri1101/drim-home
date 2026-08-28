@@ -4,6 +4,60 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-28] Media — enforcement now removes the photos too (#113)
+
+### TL;DR
+
+**One migration** (index built `CONCURRENTLY`). No env change, no API break. Closes a `sev:high` gap where **taking a listing down left its photos publicly served forever**.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate` — adds nullable `media.concealed_at` plus a partial index
+- [ ] Confirm the queue worker is running (already required by #114)
+- [ ] Confirm `MEDIA_ORIGINALS_DISK` points at a **private** disk — concealed derivatives are parked there
+- [ ] Nothing to backfill: existing live listings are unaffected
+
+### What was wrong
+
+Media was served straight off the `public` disk with no authorization in the path. Every enforcement route removed the listing from search and left the photos serving at their original URLs:
+
+| Action | Listing became | Images |
+|---|---|---|
+| Admin revoked publishing with take-down | `DRAFT` | still served |
+| Upheld report froze publishing | frozen | still served |
+| Quota sweep unpublished | `DRAFT` | still served |
+| Account banned | `ARCHIVED` | still served |
+
+URLs are uuid-based so not enumerable — but that is obscurity, not access control. Anyone who saw the listing before it was pulled, **including whoever reported it**, kept working links.
+
+### What happens now
+
+When nothing visible points at a photo any more, its derivatives are **moved** to `concealed/m/{uuid}/…` on the private disk and `media.concealed_at` is set. Publishing the listing again moves them back — byte-identical, no re-encode.
+
+**Moved rather than deleted on purpose:** restoring a wrongly-suspected agent costs a file move, not a re-encode of their whole catalogue. That is what keeps `restore()` cheap enough to actually use.
+
+### ⚠️ Behaviour worth knowing: photos survive while a sibling listing is live
+
+Photos belong to the **property**, and a property can carry more than one listing — the same flat listed for rent and for sale. A photo is concealed only when **no** listing on that property is still `ACTIVE`.
+
+So archiving one of two listings on a property changes nothing visually, which is correct: the other listing is live and needs its images.
+
+### Unchanged: an upheld report does not hide anything
+
+`freeze_publishing` (#96) stops an agent publishing **more**; it leaves existing listings live, which is `revoke()`'s documented default — most investigations end in nothing, and lost visibility cannot be given back. Photos therefore stay up. Taking them down is still the explicit `take_down_listings` action on `POST /admin/agents/{user}/publishing/revoke`.
+
+### API
+
+`MediaResource.variants` returns an **empty map** for a concealed photo. Returning URLs that 404 would be worse — a client cannot tell "temporarily broken" from "deliberately withdrawn", and would retry.
+
+`url`, `width` and `height` are unchanged. No field was removed.
+
+### Deploy steps
+
+`php artisan migrate`, deploy code. No backfill, no configuration change.
+
+---
+
 ## [2026-08-27] Media — uploads are now processed, and photos stop leaking GPS (#114)
 
 ### TL;DR
