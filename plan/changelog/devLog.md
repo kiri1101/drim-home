@@ -4,6 +4,55 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-28] #115 — Web Push, the third notification channel
+
+**Scope:** `minishlink/web-push` v11, `push_subscriptions` table, `config/webpush.php`, `webpush:vapid` command, `WebPushChannel`, `WebPushMessage`, `PushSubscriptionController` + request, `User::pushSubscriptions()`, `openssl` added to the CI extension list. 13 new tests. Suite **829 → 842 / 2198 → 2237**.
+
+### Why this was the gap
+
+The registry ships eight notification types with per-user preferences and exactly **two** channels. The types whose value decays fastest — a plan lapsing in three days, a visit outcome, a login from a new device — landed only in an inbox. Push is the channel that makes them worth having, and the channel that makes the PWA worth installing.
+
+### One payload for both platforms
+
+The **Declarative Web Push** shape (`web_push: 8030`) is emitted always. iOS 18.4+ renders it with no service worker at all; Chrome hands the raw JSON to the worker, which reads the same `notification` object.
+
+The alternative would be branching on a user agent — which the push service has already discarded by the time the message is delivered. There is no request to inspect. One payload is not a convenience here, it is the only thing that can work.
+
+### `updateOrCreate` keyed on the endpoint, not the user
+
+Two failures this prevents, both mundane and both certain:
+
+- **A browser re-subscribes on every service worker update.** Inserting each time gives a daily user one duplicate notification per deploy.
+- **On a shared phone**, the endpoint must follow whoever signed in last, or the device keeps delivering the previous user's notifications.
+
+The endpoint carries a **unique index in the database**, not just service-layer logic — the failure it prevents is one person's notifications reaching another, and that must not depend on a code path being taken. Hashed (`md5(endpoint)`) because a btree entry is capped near 2704 bytes and the spec sets no endpoint length.
+
+### Only 404/410 deletes a subscription
+
+Those mean the browser dropped it — cleared site data, uninstalled, revoked permission — so retrying is a growing pile of guaranteed failures.
+
+**Everything else is the push service having a bad day.** Deleting on any failure would silently unsubscribe users during an outage, and they would never know to re-enable it.
+
+### Two library traps, both caught only by running it
+
+**`flush()` returns a `Generator`, not an array.** A test double returning an array trips the declared return type — and my own `catch (Throwable)` swallowed it, so the symptom was a delete that silently never happened rather than an error. The diagnostic was in the log, not the failure output.
+
+**The constructor's third argument is a PSR-18 client, not a timeout.** Passing an int type-errors at construction, which surfaces only when something first tries to push. Timeouts are configured on the Guzzle instance instead.
+
+### The client is resolved lazily, and that is load-bearing
+
+Constructing `WebPush` validates the VAPID keypair and throws when there is none. Injecting it would run that check **before** the "is push configured" guard — so an environment without keys would fail at container resolution and take down every other channel on the same notification.
+
+An unconfigured environment must degrade to *no push*, never to an exception that stops the mail. Resolution still goes through the container, so a test double binds exactly as it would for a constructor dependency.
+
+### ⚠️ `default_channels` is still a Chekhov's gun
+
+The registry has a `default_channels` JSONB column that is seeded, exposed by `NotificationTypeResource`, editable by nobody, and **read by nothing that decides delivery**. `via()` remains hardcoded per notification class.
+
+It is also the right home for this: wiring `via()` to the registry would make enabling push on a type an admin config change rather than a deploy. Deliberately not done here — it changes `via()` for every notification at once, which is its own blast radius and its own PR. **This slice is infrastructure; no shipped notification pushes yet.**
+
+---
+
 ## [2026-08-28] Media publish gates — resolution, blur, and the duplicate vector the feed creates
 
 **Scope:** `ImageSignature` (dHash + variance-of-Laplacian), `ListingMediaGate`, `media.perceptual_hash` / `media.sharpness` migration, pipeline computes both, gate wired into `ListingService::publish()`, `media.gates` config. 14 new tests. Suite **815 → 829 / 2183 → 2198**.
