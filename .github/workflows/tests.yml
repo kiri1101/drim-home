@@ -64,7 +64,7 @@ jobs:
           php-version: '8.4'
           # gd → UploadedFile::fake()->image(); bcmath → PaymentService bccomp;
           # pdo_pgsql/pgsql → Postgres test DB; intl → libphonenumber region maps.
-          extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, pdo, pdo_pgsql, pgsql
+          extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, openssl, pdo, pdo_pgsql, pgsql
           coverage: none
 
       # v4 is required for Node 24: it bumps the transitive actions/cache to v5.

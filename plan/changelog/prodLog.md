@@ -4,6 +4,53 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-28] Notifications — Web Push channel added (#115)
+
+### TL;DR
+
+**One migration.** **New dependency** (`minishlink/web-push`). **New env vars, and nothing pushes until they are set.** No behaviour changes for existing notifications.
+
+### Pre-deployment checklist
+
+- [ ] `composer install --no-dev`
+- [ ] `php artisan migrate` — creates `push_subscriptions` (indexes built `CONCURRENTLY`)
+- [ ] **Generate a VAPID keypair per environment**: `php artisan webpush:vapid`, then set the three env vars it prints
+- [ ] Give the **public** key to the frontend — it is what the browser subscribes against
+- [ ] Confirm `ext-openssl` is present (it now appears explicitly in the CI extension list)
+
+### ⚠️ The VAPID keypair is effectively permanent
+
+Replacing it **invalidates every existing subscription silently**. Browsers keep their old endpoints, the push service rejects the new signature, and users stop receiving notifications with nothing anywhere to indicate why.
+
+Treat it like a signing secret, not a rotatable credential. The `webpush:vapid` command warns and requires confirmation if keys already exist.
+
+### New endpoints
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/api/v1/push-subscriptions` | body: `endpoint`, `public_key`, `auth_token` |
+| `DELETE` | `/api/v1/push-subscriptions` | body: `endpoint` |
+
+Both authenticated and behind `verified.email`. `DELETE` returns `204` whether or not the endpoint existed — a `404` for someone else's endpoint would confirm that device exists to a caller who does not own it.
+
+Registration is keyed on the **endpoint**, so a browser re-subscribing after a service worker update updates its row instead of adding one, and a shared device follows whoever signed in last.
+
+### Nothing pushes yet
+
+This ships the channel, not its adoption. **No shipped notification currently sends via push** — wiring specific types is the next slice, so this deploy changes no user-visible behaviour.
+
+An environment with no VAPID keys degrades to *no push* rather than erroring: the channel checks configuration before constructing anything, so mail and in-app delivery are unaffected.
+
+### iOS, verified 2026-08
+
+Push works on iOS **16.4+**, but only for sites the user has added to the Home Screen — there is no install prompt. iOS **18.4+** additionally supports Declarative Web Push, which this implementation emits, so notifications render without a service worker. The EU's DMA restriction on PWAs does not apply to Cameroon.
+
+### Deploy steps
+
+`composer install --no-dev` → `php artisan migrate` → `php artisan webpush:vapid` → set the env vars → hand the public key to the frontend.
+
+---
+
 ## [2026-08-28] Listings — photo quality is now checked at publish
 
 ### TL;DR

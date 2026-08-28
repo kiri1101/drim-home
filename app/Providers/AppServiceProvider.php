@@ -11,12 +11,14 @@ use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use GeoIp2\Database\Reader;
+use GuzzleHttp\Client as GuzzleClient;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
+use Minishlink\WebPush\WebPush;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -36,6 +38,32 @@ class AppServiceProvider extends ServiceProvider
          * otherwise rebuild the manager for every derivative of every image.
          */
         $this->app->singleton(ImageProcessor::class, fn (): ImageProcessor => new InterventionImageProcessor);
+
+        /*
+         * One WebPush client, configured from the VAPID keypair. Bound here so
+         * the channel can be handed a test double, and so an environment with no
+         * keys still resolves — the channel checks configuration itself and
+         * degrades to sending nothing rather than throwing.
+         */
+        $this->app->bind(WebPush::class, fn (): WebPush => new WebPush(
+            ['VAPID' => [
+                'subject' => (string) config('webpush.vapid.subject'),
+                'publicKey' => (string) config('webpush.vapid.public_key'),
+                'privateKey' => (string) config('webpush.vapid.private_key'),
+            ]],
+            [
+                'TTL' => (int) config('webpush.ttl'),
+                'urgency' => (string) config('webpush.urgency'),
+            ],
+            /*
+             * v11 takes a PSR-18 client here, not a timeout — per its own
+             * docblock, "configure timeouts/proxies/redirects directly on this
+             * client instance". Passing an int silently type-errors at
+             * construction, which surfaces only when something first tries to
+             * push.
+             */
+            new GuzzleClient(['timeout' => (int) config('webpush.timeout')]),
+        ));
 
         $this->app->singleton(Reader::class, function (): Reader {
             $path = (string) config('geoip.database_path');

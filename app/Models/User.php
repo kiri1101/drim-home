@@ -157,6 +157,14 @@ class User extends Authenticatable implements MustVerifyEmail
     /**
      * Get the market activities (listings) created by this user.
      */
+    /**
+     * Browsers this user has enabled notifications on (#115).
+     */
+    public function pushSubscriptions(): HasMany
+    {
+        return $this->hasMany(PushSubscription::class);
+    }
+
     public function marketActivities(): HasMany
     {
         return $this->hasMany(MarketActivity::class);

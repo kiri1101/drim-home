@@ -26,6 +26,7 @@ use App\Http\Controllers\Api\V1\Listing\PropertyTypeController;
 use App\Http\Controllers\Api\V1\Listing\SavedListingController;
 use App\Http\Controllers\Api\V1\Notification\NotificationController;
 use App\Http\Controllers\Api\V1\Notification\NotificationPreferenceController;
+use App\Http\Controllers\Api\V1\Notification\PushSubscriptionController;
 use App\Http\Controllers\Api\V1\Onboarding\RenterSituationController;
 use App\Http\Controllers\Api\V1\Onboarding\SearchPreferenceController;
 use App\Http\Controllers\Api\V1\Payment\PaymentWebhookController;
@@ -233,6 +234,16 @@ Route::prefix('v1')->group(function () {
             Route::get('/', [NotificationController::class, 'index']);
             Route::post('/read-all', [NotificationController::class, 'readAll']);
             Route::post('/{notification}/read', [NotificationController::class, 'read']);
+        });
+
+        /*
+         * Web push device registration (#115). Inside `verified.email` with the
+         * rest of the authenticated surface: an unconfirmed account should not be
+         * accumulating notification endpoints.
+         */
+        Route::prefix('push-subscriptions')->group(function () {
+            Route::post('/', [PushSubscriptionController::class, 'store']);
+            Route::delete('/', [PushSubscriptionController::class, 'destroy']);
         });
 
         // Notification preferences (Phase 12.5)
