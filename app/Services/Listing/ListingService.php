@@ -12,6 +12,7 @@ use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\SavedListing;
 use App\Models\User;
+use App\Services\Media\ListingMediaGate;
 use App\Services\Media\MediaVisibilityService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 
@@ -20,6 +21,7 @@ class ListingService
     public function __construct(
         private ListingQuotaService $quota,
         private MediaVisibilityService $mediaVisibility,
+        private ListingMediaGate $mediaGate,
     ) {}
 
     /**
@@ -65,6 +67,7 @@ class ListingService
     public function publish(MarketActivity $listing): MarketActivity
     {
         $this->quota->assertCanPublish($listing->user);
+        $this->mediaGate->assertPublishable($listing->load(['media', 'property.media']));
 
         $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
 

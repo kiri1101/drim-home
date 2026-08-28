@@ -27,6 +27,8 @@ use Illuminate\Support\Facades\Storage;
  * @property bool $is_primary
  * @property int $order
  * @property Carbon|null $processed_at
+ * @property string|null $perceptual_hash 64-bit dHash, hex; compared by Hamming distance, never equality
+ * @property float|null $sharpness variance of the Laplacian; unitless, content-dependent
  * @property Carbon|null $concealed_at when derivatives were pulled off the public disk (#113)
  * @property int|null $width
  * @property int|null $height
@@ -65,6 +67,7 @@ class Media extends Model
             'processed_at' => 'datetime',
             'concealed_at' => 'datetime',
             'exif_captured_at' => 'datetime',
+            'sharpness' => 'float',
             'width' => 'integer',
             'height' => 'integer',
         ];

@@ -27,6 +27,7 @@ class MediaPipeline
     public function __construct(
         private ImageProcessor $processor,
         private ExifReader $exif,
+        private ImageSignature $signature,
     ) {}
 
     /**
@@ -63,6 +64,15 @@ class MediaPipeline
             'width' => $dimensions['width'],
             'height' => $dimensions['height'],
             'processed_at' => now(),
+
+            /*
+             * Computed here, enforced at publish. Both need a decode, and the
+             * decode is the work this job exists to keep off the request.
+             * Recomputed on every pass: unlike EXIF they are derived from pixels,
+             * which survive the round trip.
+             */
+            'perceptual_hash' => $this->signature->perceptualHash($source),
+            'sharpness' => $this->signature->sharpness($source),
         ];
 
         if ($media->original_path === null) {

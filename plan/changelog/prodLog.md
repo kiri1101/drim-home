@@ -4,6 +4,76 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-28] Listings — photo quality is now checked at publish
+
+### TL;DR
+
+**One migration** (index built `CONCURRENTLY`). **New failure modes on an existing endpoint**: `POST /listings/{listing}/publish` can now refuse for photo reasons. Fully switchable by env.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate` — adds nullable `media.perceptual_hash` and `media.sharpness` plus a partial index
+- [ ] Confirm the queue worker is running (signals are computed there)
+- [ ] **Decide whether to backfill.** Existing photos have no signals and are therefore never refused — see below
+- [ ] Optionally soften or disable the gates for the first weeks (env vars below)
+
+### What changes
+
+Publishing a listing now checks its photos:
+
+| Refusal | Default threshold | Code |
+|---|---|---|
+| Photo too small | long edge < **800px** | `LISTING_PHOTO_TOO_SMALL` |
+| Photo too blurred | sharpness < **12.0** | `LISTING_PHOTO_TOO_BLURRED` |
+| Two photos are the same image | Hamming distance ≤ **6** of 64 | `LISTING_PHOTO_DUPLICATE` |
+
+All return `422`, and **every message names the offending photo's uuid** so the agent can act on it.
+
+### Configuration
+
+```
+MEDIA_GATES_ENABLED=true
+MEDIA_GATE_MIN_LONG_EDGE=800
+MEDIA_GATE_MIN_SHARPNESS=12.0
+MEDIA_GATE_DUPLICATE_DISTANCE=6
+```
+
+Setting `MEDIA_GATES_ENABLED=false` disables all three without a deploy.
+
+### ⚠️ Existing photos are exempt until reprocessed
+
+Signals are computed by the pipeline, and photos processed before this release have none. **A missing signal is never treated as a failure** — an agent is not blocked because a worker is behind, and an old listing does not become unpublishable overnight.
+
+To apply the gates to existing media, reprocess it (the command is in the #114 entry). Doing that will make some currently-publishable listings refuse to republish, so it is a deliberate decision rather than a default.
+
+### Tuning the blur threshold
+
+`media.sharpness` is **unitless and content-dependent** — a photo of a blank wall scores low while being perfectly in focus. The default of 12.0 is deliberately low: interiors here are often dim, and a heuristic that rejects dim rooms rejects honest listings. A false positive costs an agent their listing; a false negative costs one soft photo.
+
+Before raising it, look at the real distribution:
+
+```sql
+SELECT width, height, ROUND(sharpness::numeric, 1) AS sharpness
+  FROM media
+ WHERE type = 'image' AND sharpness IS NOT NULL
+ ORDER BY sharpness ASC
+ LIMIT 50;
+```
+
+Inspect the lowest-scoring images by eye before deciding the floor is too generous.
+
+### For the frontend
+
+Three new `422` codes on the publish action, each carrying a message that already names the photo. Surface them against the specific photo rather than as a generic listing error — the uuid in the message is there to be matched against the media list.
+
+**A listing with no photos still publishes.** A minimum photo count is a product decision and is not taken here.
+
+### Deploy steps
+
+`php artisan migrate`, deploy code. No backfill required; reprocess only if the gates should apply retroactively.
+
+---
+
 ## [2026-08-28] Media — enforcement now removes the photos too (#113)
 
 ### TL;DR

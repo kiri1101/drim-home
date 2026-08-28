@@ -4,6 +4,54 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-28] Media publish gates — resolution, blur, and the duplicate vector the feed creates
+
+**Scope:** `ImageSignature` (dHash + variance-of-Laplacian), `ListingMediaGate`, `media.perceptual_hash` / `media.sharpness` migration, pipeline computes both, gate wired into `ListingService::publish()`, `media.gates` config. 14 new tests. Suite **815 → 829 / 2183 → 2198**.
+
+### Signals async, enforcement sync
+
+Both signals need a decode, which is exactly the work #114 moved off the request — so they are computed in the queued job and merely *read* at publish.
+
+Rejecting at upload sounds friendlier and is not: an agent uploading ten photos would get a confusing partial failure mid-batch. Publish is already where the platform decides (quota, publishing rights), so it is where one clear, actionable answer belongs. Two integer columns replace opening ten files.
+
+### The duplicate gate exists because of a design decision elsewhere
+
+The weighted feed sizes tiles by **photo count**. That makes the rational move for an agent uploading the same room eight times — a bigger tile for no extra work.
+
+**The design creates the incentive; the pipeline has to close it.** Shipping the gate before the feed is the difference between preventing a behaviour and enforcing against one agents have already learned.
+
+Compared on **Hamming distance, never equality**. A duplicate arrives rescaled or recompressed — that is what an upload pipeline does to it — so it is a *near* match, and an equality check would miss precisely the case worth catching.
+
+### dHash, not a DCT-based pHash
+
+`perceptualHash()` compares each pixel with its right neighbour on a 9×8 greyscale thumbnail: 64 comparisons, 64 bits, hex encoded.
+
+It describes **gradient direction rather than absolute values**, which makes it naturally immune to rescaling, recompression and brightness shifts — the exact transformations a re-upload applies. A DCT-based pHash is more robust to rotation, which nobody does to a room photo, at the cost of a transform to get wrong. Tested against a real image and a half-size re-encode of it.
+
+### Laplacian by hand, because the built-in destroys the signal
+
+`imageconvolution()` clamps results to 0–255. A Laplacian is a second derivative and is **negative half the time**, so clamping discards half the response — the variance would be measuring the clipping, not the focus. Computed manually over a 256px greyscale downscale instead.
+
+Downscaled deliberately: an absolute measure would make the score depend on megapixels, so a large blurry photo could outscore a small sharp one.
+
+### The threshold is deliberately low, and that is the interesting decision
+
+The score is **unitless and content-dependent** — a photo of a blank wall scores near zero while being perfectly in focus.
+
+Interiors in Douala are frequently dim, and a sharpness heuristic that rejects dim rooms rejects honest listings. The asymmetry decides it: **a false positive costs an agent their listing; a false negative costs one soft photo.** So the floor catches "clearly unusable", never "not studio quality", and the raw score is stored so the number can be tuned against real uploads rather than guessed at twice.
+
+### What the gate must not do
+
+- **Never block on an unprocessed photo.** An upload waiting on the queue has no signals, and refusing to publish because a worker is behind would make queue lag indistinguishable from a rejected listing.
+- **Never block a listing with no photos.** A minimum photo count is a product decision, not a quality one, and is not taken here.
+- **Never say "one of your photos".** Every refusal names the offending uuid — the generic message is unactionable at ten photos.
+
+### Recomputed on every pass, unlike EXIF
+
+The signals are derived from pixels, which survive the archive round trip, so a reprocess recomputes them safely. That is the opposite of the EXIF rule from #114, and worth stating explicitly because the two live three lines apart in the same method.
+
+---
+
 ## [2026-08-28] #113 — taking a listing down now takes its photos down
 
 **Scope:** `MediaVisibilityService`, `media.concealed_at` migration, four call sites wired (`ListingService::publish/archive`, `AgentPublishingService::revoke`, `ListingQuotaService::sweepOverLimitAgents`, `UserModerationService::archiveListings`), `Media::variantUrls()` guard. 11 new tests.
