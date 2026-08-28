@@ -6,11 +6,13 @@ namespace App\Models;
 
 use App\Enums\MediaType;
 use App\Models\Concerns\HasUuid;
+use App\Services\Media\MediaPipeline;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * @property int $id
@@ -24,6 +26,13 @@ use Illuminate\Support\Carbon;
  * @property string|null $alt_text
  * @property bool $is_primary
  * @property int $order
+ * @property Carbon|null $processed_at
+ * @property int|null $width
+ * @property int|null $height
+ * @property string|null $original_path where the metadata-free archival copy lives on the private disk
+ * @property string|null $exif_lat GPS lifted out of EXIF before it was stripped (#114); never a public signal
+ * @property string|null $exif_long
+ * @property Carbon|null $exif_captured_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
@@ -52,7 +61,64 @@ class Media extends Model
         return [
             'type' => MediaType::class,
             'is_primary' => 'boolean',
+            'processed_at' => 'datetime',
+            'exif_captured_at' => 'datetime',
+            'width' => 'integer',
+            'height' => 'integer',
         ];
+    }
+
+    /**
+     * Whether this row has been through {@see MediaPipeline}.
+     * Video is never processed, so it is never "processed" either.
+     */
+    public function isProcessed(): bool
+    {
+        return $this->processed_at !== null;
+    }
+
+    /**
+     * Ladder rungs that actually exist for this image.
+     *
+     * Derived rather than stored: the pipeline skips any rung wider than the
+     * source, so "which files exist" is a function of the source width and the
+     * configured ladder. Storing it would be a second source of truth to keep in
+     * step every time the ladder changes.
+     *
+     * @return list<int>
+     */
+    public function availableWidths(): array
+    {
+        if (! $this->isProcessed() || $this->width === null) {
+            return [];
+        }
+
+        /** @var list<int> $ladder */
+        $ladder = array_values((array) config('media.widths'));
+        $fitting = array_values(array_filter($ladder, fn (int $w): bool => $w <= $this->width));
+
+        // A source narrower than every rung still gets the smallest one, written
+        // at its own size, so it has something to serve.
+        return $fitting !== [] ? $fitting : [min($ladder)];
+    }
+
+    /**
+     * Public URLs for every variant, keyed "{width}.{format}".
+     *
+     * @return array<string, string>
+     */
+    public function variantUrls(): array
+    {
+        $disk = Storage::disk(config('media.disks.derivatives'));
+        $urls = [];
+
+        foreach ($this->availableWidths() as $width) {
+            foreach ((array) config('media.formats') as $format) {
+                $urls["{$width}.{$format}"] = $disk->url(MediaPipeline::variantPath($this, $width, $format));
+            }
+        }
+
+        return $urls;
     }
 
     public function mediable(): MorphTo

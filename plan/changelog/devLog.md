@@ -4,6 +4,81 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-27] #114 — the media pipeline, and the end of the EXIF leak
+
+**Scope:** `config/media.php`, `ImageProcessor` + `InterventionImageProcessor`, `ExifReader`, `MediaPipeline`, `ProcessMediaUpload`, `UnprocessableImageException`, media migration, `MediaResource` variants, `MediaService` dispatch. 11 new tests. Reference doc at `plan/media-pipeline.md`.
+
+### What was actually there
+
+Nothing. `MediaService::uploadForProperty()` called `$file->store(...)` and that was the whole pipeline — the raw upload was what renters downloaded. No image library was installed. `StoreMediaRequest` allows 50MB × 10 files, so one listing could be half a gigabyte of untouched phone photos served at full resolution to mobile users on metered data.
+
+And those photos carried **GPS EXIF**, on a disk symlinked into `public/`.
+
+### Why that mattered more than "unoptimised images"
+
+The platform's entire contact model is that the address is not disclosed until a visit is booked: contact PII is chat-only, booking requires identity verification, the agent controls the viewing. A listing photo with intact EXIF hands anyone who downloads it the coordinates, bypassing all of it — with no record that it happened.
+
+### Extract, then strip
+
+The design is not "strip EXIF". It is **read the GPS into a column, then destroy the metadata everywhere including the original.**
+
+That keeps the signal (a location cross-check that feeds admin review) while removing the liability entirely: after processing, *no stored file carries coordinates*, so there is nothing left to leak through a future misconfiguration.
+
+**Order is load-bearing and easy to get backwards.** Re-encoding destroys EXIF, so the read has to happen before the first derivative is written. Get that order wrong and the code still runs, the tests on stripping still pass, and the signal is silently always null.
+
+### `strip: true` is passed explicitly, though it is redundant today
+
+Intervention's encoders take a `strip` flag. Decoding to a pixel buffer and re-encoding already discards metadata, so passing it changes nothing right now.
+
+It is passed anyway because **relying on a side effect for a privacy guarantee is how the guarantee quietly stops holding.** A future driver, or an encoder that learns to preserve EXIF, would reintroduce #114 with nothing in the code to contradict it.
+
+### The test had to build its own EXIF
+
+`UploadedFile::fake()->image()` produces a valid image and never any EXIF — so a test asserting "no GPS in the output" would pass against a file that never had any, proving nothing. The suite hand-builds a minimal APP1 segment with a GPS IFD, which also let the coordinates vary per test.
+
+That cost one debugging cycle: the first version put the GPS IFD pointer at the wrong byte offset, and the reader correctly returned null. Worth it — the stripping tests are now real.
+
+### GD is the default, and that is a correction
+
+The earlier recommendation was Imagick. **Imagick is not installed in Laragon and is not in the CI extension list**, so defaulting to it would have produced a pipeline that ran in neither environment.
+
+GD is present everywhere, and this build has **WebP *and* AVIF** support plus `exif`. It covers the entire ladder. Imagick and libvips stay available as a config swap — `ImageProcessor` is three methods and leaks no engine types.
+
+AVIF is deliberately **not** enabled despite being available: it encodes far slower, and the saving over WebP does not pay for that on a queue that has to keep up with bulk uploads.
+
+### Derivatives are addressed by convention
+
+`m/{uuid}/{width}.{ext}` — never stored per row. Two consequences:
+
+- adding a rung to the ladder needs **no schema change and no backfill**; `Media::availableWidths()` derives what exists from the source width and config
+- a take-down becomes a **single prefix operation** rather than a walk over stored paths, which is exactly what #113 needs next
+
+### Guards
+
+**Pixel count checked before decoding.** A JPEG that is small on disk can be enormous decoded; GD allocates ~4 bytes per pixel, so 50MP is ~200MB on a worker that may run several. `getimagesize()` reads the header only, which is what makes it safe to call on a file whose decoded size has not been vetted. A guard that runs after the allocation is not a guard.
+
+**Never upscales.** A source narrower than a rung skips it — writing an upscaled 1600px version of a 500px photo costs storage to deliver a worse image. A source narrower than *every* rung still gets the smallest one at its own size, so it has something to serve.
+
+### The dependency bump that came with it
+
+`composer require` surfaced 12 pre-existing advisories, one high: **CVE-2026-69246**, a noncanonical host bypassing Guzzle's host-based checks. Guzzle reaches this app through Socialite's OAuth calls and the CinetPay client — both talking to third-party hosts — so a host-check bypass is not theoretical. Patched to 7.15.5 with psr7 and promises; `composer audit` is clean.
+
+### The bug the integration run found
+
+The 11 tests passed in isolation and one failed once dispatch was wired in, because the test queue runs synchronously: the upload processes itself, and the test then processed it a second time.
+
+The second pass read from the **archived original, which this pipeline had already stripped**, and dutifully overwrote `exif_lat`/`exif_long` with null.
+
+So the pipeline was idempotent for *files* and destructive for *data*. Changing the ladder and re-running — a normal operation, and one `plan/media-pipeline.md` recommends — would have erased every extracted coordinate with nothing to report it.
+
+**EXIF is now read exactly once**, on the first pass, from the raw upload; the presence of `original_path` is the marker that the read has happened. A test pins it, and the doc that wrongly claimed reprocessing was wholly safe was corrected.
+
+Worth noting how it surfaced: not by review, and not by the unit tests, but by the moment the job was connected to real dispatch. Isolation testing cannot see a bug whose cause is *being run twice*.
+
+### Migration note
+
+Uses `CREATE INDEX CONCURRENTLY` and `$withinTransaction = false`, per the epic #83 invariant. Nearly shipped as a plain `$table->index()` — which would have made this the fourth entry on the pre-launch blocker list rather than the first one to comply.
+
 ## [2026-08-27] #51 — the subscription lifecycle finally closes
 
 **Scope:** `ExpireLapsedSubscriptions` command + 03:00 schedule, `AdminMetricsService::subscriptions()` time guard. 8 new tests.

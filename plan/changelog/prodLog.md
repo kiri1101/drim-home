@@ -4,6 +4,85 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-27] Media — uploads are now processed, and photos stop leaking GPS (#114)
+
+### TL;DR
+
+**One migration** (index-safe, uses `CONCURRENTLY`). **A queue worker becomes load-bearing for images.** **New dependency:** `intervention/image`. Also patches a **high-severity Guzzle CVE** that was already present.
+
+### Pre-deployment checklist
+
+- [ ] `composer install --no-dev` — brings `intervention/image` and the security bumps
+- [ ] `php artisan migrate` — adds nullable columns to `media` plus two indexes, built `CONCURRENTLY`
+- [ ] **Confirm the queue worker is running.** Without one, uploads are never processed: the raw file stays on the public disk with EXIF intact and no derivatives exist
+- [ ] Confirm `gd` is present with WebP support (it is in the CI list and ships with PHP)
+- [ ] Decide the disks — see below
+- [ ] Backfill existing media (below). **This is what actually closes the leak on existing photos.**
+
+### Security fix included
+
+`composer audit` found 12 pre-existing advisories, one high: **CVE-2026-69246** — a noncanonical host can bypass Guzzle's host-based checks. Guzzle is used for Socialite's OAuth calls and the payment client, both talking to third-party hosts.
+
+Patched: `guzzlehttp/guzzle` 7.13.2 → 7.15.5, plus `psr7` and `promises`, and `league/commonmark` 2.8.2 → 2.10.0. `composer audit` is now clean.
+
+### What changes at runtime
+
+Uploading a listing photo now queues `ProcessMediaUpload`, which:
+
+1. reads the GPS out of EXIF into `media.exif_lat` / `exif_long`
+2. writes derivatives at 400/800/1600px in WebP and progressive JPEG to `m/{uuid}/{width}.{ext}`
+3. re-encodes a metadata-free original onto the **private** disk
+4. **deletes the raw upload from the public disk**
+
+Step 4 is the moment the leak closes. Until the job runs, the untouched file is still public — on a working queue that window is seconds; with no worker it is forever.
+
+### ⚠️ Existing photos are not fixed until you backfill
+
+Every photo uploaded before this deploy still sits on the public disk with its EXIF. Reprocessing is idempotent and safe to re-run:
+
+```bash
+php artisan tinker --execute '
+App\Models\Media::query()
+    ->where("type", "image")
+    ->whereNull("processed_at")
+    ->chunkById(200, fn ($rows) => $rows->each(
+        fn ($m) => App\Jobs\ProcessMediaUpload::dispatch($m)
+    ));
+'
+```
+
+Track the backlog with `SELECT COUNT(*) FROM media WHERE processed_at IS NULL AND type = 'image';` — the new partial index serves exactly that query.
+
+### Configuration
+
+```
+MEDIA_IMAGE_DRIVER=gd                 # gd (default) | imagick
+MEDIA_ORIGINALS_DISK=local            # private, never web-reachable
+MEDIA_DERIVATIVES_DISK=public         # or an S3-compatible disk
+MEDIA_MAX_SOURCE_PIXELS=50000000
+```
+
+**GD is the default on purpose.** Imagick is faster on large files but is not installed locally or in CI, so it is an opt-in for hosts that have it, not a requirement.
+
+For **Cloudflare R2** (egress-free, S3-compatible) the disk config is in `plan/media-pipeline.md`. On an image feed, egress is the bill and storage is noise — roughly **$45/month on S3 versus $0** at 500 GB of image traffic. R2 does not require the Workers Paid plan.
+
+### API change — additive only
+
+`MediaResource` gains `variants` (a `{width}.{format} => url` map), `width` and `height`. `url` is unchanged. An unprocessed row returns an empty `variants` map, which is the honest answer while the queue catches up.
+
+Frontend should build its own `srcset` from `variants`, and use `width`/`height` to reserve layout space — without them a masonry feed reflows as each tile arrives.
+
+`exif_lat` / `exif_long` are **never exposed**. They are an admin review signal, not a public field.
+
+### Still open after this
+
+- **#113 — take-down does not remove derivatives.** Originals are private now, but a revoked, frozen or swept listing still serves its photos. Next slice.
+- **No publish-time quality gates yet** — minimum resolution, blur, near-duplicate detection.
+
+### Deploy steps
+
+`composer install --no-dev` → `php artisan migrate` → confirm the worker → backfill.
+
 ## [2026-08-27] Subscriptions — lapsed rows now become EXPIRED; the "active" metric is corrected (#51)
 
 ### TL;DR
