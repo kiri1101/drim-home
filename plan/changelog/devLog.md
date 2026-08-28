@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-08-28] Notification channels come from the registry, not from code
 
-**Scope:** `NotificationTypeRegistry` (scoped), `NotificationChannel` enum, `QueuedNotification::via()`, `via()` deleted from 8 notifications, `default_channels` editable via the admin API, `NotificationTypeSeeder` split by owner. 13 new tests. Suite **842 → 855 / 2237 → 2256**.
+**Scope:** `NotificationTypeRegistry` (scoped), `NotificationChannel` enum, `QueuedNotification::via()`, `via()` deleted from 8 notifications, `default_channels` editable via the admin API, `NotificationTypeSeeder` split by owner. 13 new tests. Suite **855 → 873 / 2256 → 2280** after merging the payment provider work in.
 
 ### The column that looked like a control and wasn't
 
