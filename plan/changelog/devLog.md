@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-08-28] #102 — live content is read-only
 
-**Scope:** `FreezesPublishedContent` trait, `MarketActivityPolicy`, `PropertyPolicy`, `MediaPolicy`, coded-403 rendering in `bootstrap/app.php`, unpublish warning on archive, derived `listing_allowance` on `AdminUserResource`. 14 new tests, **none existing changed**. Suite **873 → 887 / 2280 → 2309**.
+**Scope:** `FreezesPublishedContent` trait, `MarketActivityPolicy`, `PropertyPolicy`, `MediaPolicy`, coded-403 rendering in `bootstrap/app.php`, unpublish warning on archive, derived `listing_allowance` on `AdminUserResource`. 14 new tests, **none existing changed**. Suite **887 → 894 / 2309 → 2323** after merging the #105 seeder fix in.
 
 ### The lock is not the point
 
