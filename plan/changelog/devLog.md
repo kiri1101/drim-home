@@ -4,6 +4,59 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-02] The pre-launch index migrations, and the rule that stops a fourth
+
+**Scope:** three migrations rewritten to `CREATE INDEX CONCURRENTLY`, duplicate probes added to the Wave-1 one, an invalid-index check added to the deploy guard, `tests/Feature/Schema/ConcurrentIndexMigrationTest.php`. 4 new tests, **no schema change** — the ten indexes are byte-identical in name, columns and predicate. Suite **905 → 909 / 2344 → 2361**.
+
+### First, the part worth being honest about
+
+**On a production database that starts empty, none of these three would ever have blocked anything.** Every migration runs against an empty table on the first deploy, so the ACCESS EXCLUSIVE lock costs nothing. The "pre-launch blocker" framing was over-stated.
+
+What is real:
+
+- **The duplicate probes.** These matter the moment production is *not* built from empty — a data import, a promoted test database, a restore. Without them one duplicate row aborts a seven-index migration partway, and because it cannot run in a transaction there is no rollback.
+- **The standing rule becomes enforceable.** A migration written *after* launch has no excuse, and the codebase now teaches the right pattern instead of three counter-examples sitting in history.
+- **The invalid-index failure mode** is introduced by going concurrent and had no detection anywhere.
+
+### The trap that makes naive CONCURRENTLY worse than what it replaced
+
+`CREATE INDEX CONCURRENTLY` does not clean up after itself. A failed build leaves the index in place with `indisvalid = false`: **never used by the planner, still maintained on every insert** — the worst of both states.
+
+And it is still visible to `IF NOT EXISTS`. So the obvious retry — re-run the migration — reports success and builds nothing, leaving a permanently dead index that everyone believes is working. Each migration now drops an invalid namesake before building, which is what makes them safe to simply run again.
+
+Detection is a new **check 7 in `app:verify-production-safety`**, which is generic (`pg_index.indisvalid`) rather than a list of index names, so it catches this for every future concurrent build without needing to be maintained. It reports WARN rather than FAIL when the database is unreachable — a connection problem is not this check's business to diagnose, and it must not silently claim to have passed.
+
+### Why the probes refuse to clean up
+
+They abort with a report naming the invariant, the count, and up to ten offending keys. They delete nothing.
+
+Which duplicate grant to void, or which of two live visits to cancel, is a decision with a person on the other end. A schema migration making that call silently at 03:00 is how you turn a blocked deploy into a support incident. The probes run **before any index is built**, so a hit means nothing has changed and a retry starts from a known state.
+
+Each probe mirrors its index's `WHERE` clause exactly — a probe broader or narrower than the index it guards either reports a problem that cannot happen or clears a build that will fail. One detail load-bearing enough to write down: every grouped column is NOT NULL except `conversations.visit_id`, whose predicate already excludes NULL. **PostgreSQL allows repeated NULLs in a unique index**, so grouping a nullable column would report duplicates the index itself would have accepted.
+
+### The sweep found four more than the memory recorded — and none of them should be fixed
+
+The note said three migrations. A comment-stripped scan of `up()` across all migrations found **seven** more that add an index or unique constraint to an existing table. Two grounds cover all seven, and both are good reasons rather than excuses:
+
+- **COLUMN** (6 of them) — the index is added in the same `ALTER TABLE` as the column it indexes. A concurrent build needs that column already committed, so complying means splitting one migration into two, for a lock that was instantaneous on the empty table it ran against.
+- **CONSTRAINT** (`add_unique_user_id_to_profiles`, `migrate_wallets_to_per_currency_unique`) — **`$table->unique()` compiles to `ADD CONSTRAINT`, not `CREATE INDEX`.** Verified in `pg_constraint`: `profiles_user_id_unique` is `contype = 'u'`. A constraint has no concurrent form; complying means `CREATE UNIQUE INDEX CONCURRENTLY` followed by `ADD CONSTRAINT … USING INDEX`, which changes the object type and the `down()` that drops it.
+
+`add_unique_user_id_to_profiles` was the near-miss: index-only, no column, superficially identical to the three. It is allowlisted on the constraint ground, which is the kind of distinction that only survives if it is written down next to the decision.
+
+### Comments defeat the obvious scan
+
+The first version of the sweep flagged the three migrations that had just been *fixed* and stayed silent about the ones that had not — because each rewritten file *discusses* `CREATE INDEX` and `Schema::table()->index()` in its docblock, explaining why it no longer does that.
+
+`token_get_all()` with `T_COMMENT`/`T_DOC_COMMENT` dropped makes it exact rather than approximate. Scanning only `up()` removes the second false positive: `down()` legitimately rebuilds what `up()` dropped (the escrow migration re-creates the index it removes), and a rollback is supervised.
+
+Both violation shapes were confirmed to fail the test on purpose — an allowlist entry removed, and `CONCURRENTLY` stripped from a rewritten migration.
+
+### Blast radius
+
+`migrate:fresh` verified end to end: all ten indexes rebuild, all `indisvalid = true`, uniqueness unchanged. No test needed changing.
+
+---
+
 ## [2026-09-02] #33 + #34 — the two admin queries with no usable index
 
 **Scope:** two CONCURRENTLY migrations, `AdminMetricsService` cached, `User::SEARCH_EXPRESSION` + `scopeSearch`, `AdminUserController::index` search rewritten, `tests/Feature/Schema/AdminQueryIndexTest.php`. 11 new tests, **none existing changed**. Suite **894 → 905 / 2323 → 2344**.

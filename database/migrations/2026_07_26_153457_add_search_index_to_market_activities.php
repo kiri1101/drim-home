@@ -3,8 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Audit HIGH-2 (#30) — composite index for the geo-fenced listing browse.
@@ -26,21 +25,56 @@ use Illuminate\Support\Facades\Schema;
  * `created_at` is indexed ASC even though the query sorts DESC — a btree scans
  * backwards at no cost, so a separate DESC index would be redundant.
  *
- * @see plan/audit/performance-findings.md — HIGH-2
+ * ⚠️ Reworked before the first deploy onto populated data: `Schema::table()
+ * ->index()` emits a plain `CREATE INDEX`, which holds an ACCESS EXCLUSIVE lock
+ * on `market_activities` for the whole build. That table carries every listing
+ * on the platform and this index exists to serve the *public browse*, so the
+ * build would have taken the site down for exactly as long as it ran.
+ *
+ * Written as raw SQL because the schema builder has no `CONCURRENTLY`. The index
+ * name is the one the builder generated, so environments that already ran the
+ * original are unaffected and `tests/Feature/Performance/SearchIndexTest.php`
+ * still matches.
  */
 return new class extends Migration
 {
+    /**
+     * CREATE INDEX CONCURRENTLY cannot run inside a transaction block, and
+     * Laravel wraps PostgreSQL migrations in one by default.
+     */
+    public $withinTransaction = false;
+
+    private const INDEX = 'market_activities_country_id_status_created_at_index';
+
     public function up(): void
     {
-        Schema::table('market_activities', function (Blueprint $table) {
-            $table->index(['country_id', 'status', 'created_at']);
-        });
+        $this->dropInvalidNamesake(self::INDEX);
+
+        DB::statement('CREATE INDEX CONCURRENTLY IF NOT EXISTS '.self::INDEX.'
+            ON market_activities (country_id, status, created_at)');
     }
 
     public function down(): void
     {
-        Schema::table('market_activities', function (Blueprint $table) {
-            $table->dropIndex(['country_id', 'status', 'created_at']);
-        });
+        DB::statement('DROP INDEX CONCURRENTLY IF EXISTS '.self::INDEX);
+    }
+
+    /**
+     * A failed concurrent build leaves the index behind marked invalid: ignored
+     * by the planner, still maintained on every write, and still visible to
+     * `IF NOT EXISTS` — so a retry quietly succeeds without building anything.
+     */
+    private function dropInvalidNamesake(string $name): void
+    {
+        $invalid = DB::selectOne(
+            'SELECT 1 FROM pg_class c
+               JOIN pg_index i ON i.indexrelid = c.oid
+              WHERE c.relname = ? AND i.indisvalid = false',
+            [$name],
+        );
+
+        if ($invalid !== null) {
+            DB::statement("DROP INDEX CONCURRENTLY IF EXISTS {$name}");
+        }
     }
 };

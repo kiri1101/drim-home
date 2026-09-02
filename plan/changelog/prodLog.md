@@ -4,6 +4,75 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-02] Index migrations no longer lock their tables (pre-launch rework)
+
+### TL;DR
+
+**No schema change.** The same ten indexes, built without locking the table. Two things are new for operators: the Wave-1 migration now **refuses to run** if duplicate rows exist, and the deploy guard gained a check for indexes left broken by a failed build.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing to configure.
+- [ ] `php artisan migrate` — unchanged command; these migrations are already applied on every existing environment, so this is a no-op there
+- [ ] `php artisan app:verify-production-safety` — now includes check 7, invalid indexes
+- [ ] ⚠️ **If production is being built from imported or restored data rather than empty**, read "If the migration refuses to run" below *before* the deploy window
+
+### What changed
+
+Three migrations built their indexes with a plain `CREATE INDEX`, which holds an `ACCESS EXCLUSIVE` lock on the table for the whole build — every read and write to that table blocks until it finishes:
+
+| Migration | Tables affected |
+|---|---|
+| `2026_07_07_120000_add_wave1_concurrency_constraints` | `user_grants`, `identity_verifications`, `visits`, `media`, `conversations` |
+| `2026_07_26_153457_add_search_index_to_market_activities` | `market_activities` — every listing on the platform |
+| `2026_07_26_160632_add_participant_lookup_indexes_to_conversations` | `conversation_participants`, `conversations` |
+
+All three now build `CONCURRENTLY`, outside a transaction. **The indexes themselves are identical** — same names, columns and predicates — so an environment that already ran them sees no difference at all.
+
+### ⚠️ If the migration refuses to run
+
+The Wave-1 migration now checks for rows that already violate its seven unique invariants, **before building anything**, and stops with a report like:
+
+```
+Cannot build the Wave-1 unique indexes: existing rows already violate them.
+
+  media_one_primary_per_parent_unique
+    3 group(s): more than one primary image on the same parent record
+    App\Models\Property/41 (x2), App\Models\Property/88 (x2), ...
+
+Nothing has been changed.
+```
+
+**Nothing has been changed when you see this.** Resolve the listed groups, then run the migration again.
+
+It deliberately does not clean up for you. Deciding which duplicate grant to void, or which of two live visits to cancel, affects a real person's account — that is not a call a migration should make unattended.
+
+Why this matters more than it looks: a concurrent unique build validates existing rows at the *end* of its work, and these migrations cannot run in a transaction. Without the up-front check, one bad row aborts the run after the earlier indexes have already been committed — a half-migrated schema at the worst possible moment.
+
+### New: check 7 in the deploy guard
+
+`php artisan app:verify-production-safety` now fails if any index is marked invalid.
+
+A failed `CREATE INDEX CONCURRENTLY` leaves its index behind in a broken state: **the planner never uses it, but every write still maintains it** — you pay the cost and get none of the benefit. Worse, re-running the migration reports success without rebuilding it, because `IF NOT EXISTS` sees the broken one.
+
+If check 7 fails, drop the named index and re-run its migration:
+
+```sql
+DROP INDEX CONCURRENTLY <name>;
+```
+
+The check reports `[WARN]` rather than `[FAIL]` when the database is unreachable — it will not claim to have passed.
+
+### Rollback
+
+`down()` now uses `DROP INDEX CONCURRENTLY`. Same indexes removed, no lock.
+
+### Deploy steps
+
+Deploy and migrate as usual. If you are migrating onto anything other than an empty database, run the Wave-1 migration first and keep the checklist above to hand.
+
+---
+
 ## [2026-09-02] Admin dashboard and user search are now indexed (#33, #34)
 
 ### TL;DR
