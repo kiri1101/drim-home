@@ -4,6 +4,76 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-02] #33 + #34 — the two admin queries with no usable index
+
+**Scope:** two CONCURRENTLY migrations, `AdminMetricsService` cached, `User::SEARCH_EXPRESSION` + `scopeSearch`, `AdminUserController::index` search rewritten, `tests/Feature/Schema/AdminQueryIndexTest.php`. 11 new tests, **none existing changed**. Suite **894 → 905 / 2323 → 2344**.
+
+Taken together because they share one table and one index: `users`.
+
+### The audit's diagnoses were right; its prescribed fix would not have worked
+
+Both findings described the problem accurately. The fix in #34 would have produced a GIN index the planner never touches, for three separate reasons — worth writing down because each is invisible until you `EXPLAIN`.
+
+1. **`concat_ws` cannot be indexed.** It is STABLE, not IMMUTABLE (`pg_proc.provolatile = 's'`, because it depends on type-output functions), and PostgreSQL only indexes immutable expressions. `||` (`textcat`) is immutable, so the concatenation is spelled by hand.
+2. **`phone` is nullable, and `NULL || 'x'` is `NULL`.** The proposed expression would have collapsed to NULL for every phoneless user, dropping them out of every search — while the query still returned plausible-looking results. Hence `coalesce(phone, '')`. It is the failure mode of this change that would never have been noticed, so it has its own test.
+3. **The proposed expression omitted `phone` while the query still searched it.** An expression index is only consulted when the query is written against *that same expression*, so indexing `(a || b || c)` while the code runs `a ILIKE … OR b ILIKE …` yields an index the planner correctly ignores. The query had to be rewritten to match, which is the actual work in #34.
+
+### One expression index, not four column indexes
+
+Four separate GIN trigram indexes would also have worked — Postgres would `BitmapOr` the scans — and would have left the query untouched. Rejected: GIN maintenance is not cheap and `users` is written on every signup and every profile edit, so that is four indexes to update on the fastest-growing table, versus one.
+
+The concatenation also buys a real behaviour improvement: **`"jane doe"` now matches a row storing the names in separate columns.** Four OR'd column matches never could, and that is exactly what an admin types. The `' '` separators are what stop a term matching across a field boundary.
+
+While rewriting the predicate, LIKE wildcards in the term are now escaped. Unescaped, an admin searching `50%` silently matched every user in the table.
+
+### The dashboard cache, and the invalidation deliberately not written
+
+`Cache::remember` on the whole snapshot, 60 seconds, no write-path busting.
+
+The tempting case against that is an admin clearing a moderation queue and watching the tile lag. It does not hold: **every queue has a live endpoint of its own** — `GET /admin/verifications`, `GET /admin/reports`, the disputes list — and that is where the work is actually done. The dashboard is a landing indicator. Scattering `Cache::forget()` through a dozen unrelated services to keep a tile a minute fresher is the kind of invalidation that rots the first time someone adds a thirteenth.
+
+**`generated_at` stays inside the cached payload**, so it records when the snapshot was taken rather than when it was served. A dashboard that renders it shows its true age instead of claiming every response is live — which is the difference between a cache and a lie.
+
+`flush()` exists for tests and for an explicit operator bust, mirroring `PlatformSettingService`.
+
+### ⚠️ The bug the test suite structurally could not have caught
+
+Caching is one of the few changes where the test driver and the production driver differ **in kind**. `phpunit.xml` sets `CACHE_STORE=array` and `ArrayStore` does not serialise at all; production runs `CACHE_STORE=database`, which does.
+
+`config/cache.php` sets **`serializable_classes => false`** — Laravel 13's hardened deserialisation default — so the database store refuses to unserialise *any* class and returns `__PHP_Incomplete_Class`. Two values in the snapshot were `Illuminate\Support\Collection`s off a `pluck()`. Every test passed; a live dashboard would have rendered
+
+```json
+"by_role": { "__PHP_Incomplete_Class_Name": "Illuminate\\Support\\Collection" }
+```
+
+on every cache **hit** — so it would have looked fine for the first request after each deploy and broken for the next sixty seconds, repeatedly.
+
+Found by round-tripping the service through the real driver in tinker before committing, not by any test. The fix is `->all()`: **cache data, not objects.** The guard is a test that flips `cache.default` to `database` for the duration, which is the only way to exercise the production path; it was confirmed to fail against the pre-fix code.
+
+Seeding `by_audience` with every `PlanAudience` at zero came out of the same pass. An empty PHP array encodes as `[]` where a populated one encodes as `{}`, so a grouped count with no rows would have flipped the JSON type under the frontend — a second shape bug that only appears when there are no subscriptions, i.e. on day one.
+
+### A free win on the way past
+
+`users.created_at` was indexed for the two new-user counts. The admin user directory orders by `latest()` on every page and was doing an unindexed sort; the planner now walks the same index backwards. One index, three call sites.
+
+### The test that can actually fail
+
+Plan assertions are usually theatre: test tables hold a handful of rows, where a sequential scan genuinely *is* the cheapest plan, so an unpenalised `EXPLAIN` proves nothing. `SET LOCAL enable_seqscan = off` changes the question from "is the index cheapest?" to "can this query reach the index at all?" — which is the property that breaks.
+
+It matters most for the search: edit `User::SEARCH_EXPRESSION` without shipping a matching migration and the search keeps returning **correct rows** while quietly reverting to a full scan of the largest table. Nothing else catches that. Verified by breaking the constant on purpose and confirming the test fails, because a guard nobody has seen fail is not a guard.
+
+`SET LOCAL` keeps the setting inside the RefreshDatabase transaction so it cannot leak into a neighbouring test.
+
+### Verified plans
+
+- `users_search_trgm_index` — `Bitmap Index Scan`, search
+- `users_created_at_index` — `Bitmap Index Scan`, new-user counts; `Index Scan Backward`, directory ordering
+- `user_subscriptions_status_ends_at_index` — `Index Scan`, both predicates in the `Index Cond`
+
+`user_subscriptions` already had `(user_id, status)` and `(ends_at)`, and neither serves `status = 'active' AND ends_at > now()`: a btree is only searchable from its leading column, so the first cannot start at `status` and the second cannot narrow on it.
+
+---
+
 ## [2026-08-28] #102 — live content is read-only
 
 **Scope:** `FreezesPublishedContent` trait, `MarketActivityPolicy`, `PropertyPolicy`, `MediaPolicy`, coded-403 rendering in `bootstrap/app.php`, unpublish warning on archive, derived `listing_allowance` on `AdminUserResource`. 14 new tests, **none existing changed**. Suite **887 → 894 / 2309 → 2323** after merging the #105 seeder fix in.

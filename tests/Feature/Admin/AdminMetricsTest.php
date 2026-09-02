@@ -11,8 +11,10 @@ use App\Models\User;
 use App\Models\UserGrant;
 use App\Models\UserSubscription;
 use App\Models\Visit;
+use App\Services\Admin\AdminMetricsService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
@@ -94,4 +96,85 @@ it('aggregates the dashboard metrics accurately', function () {
         ->assertJsonPath('data.grants.active', 1)
         ->assertJsonPath('data.revenue.0.currency', 'XAF')
         ->assertJsonPath('data.revenue.0.all_time', 5000);
+});
+
+// ---- Caching (#33) ----------------------------------------------------------
+
+it('serves a repeated dashboard load from the cached snapshot', function () {
+    $admin = User::factory()->withRole('admin')->create();
+
+    $first = $this->actingAs($admin)->getJson('/api/v1/admin/metrics/overview')->assertOk();
+
+    User::factory()->count(3)->create();
+
+    $queries = [];
+    DB::listen(function ($query) use (&$queries): void {
+        $queries[] = $query->sql;
+    });
+
+    $second = $this->actingAs($admin)->getJson('/api/v1/admin/metrics/overview')->assertOk();
+
+    expect($second->json('data.users.total'))->toBe($first->json('data.users.total'))
+        /*
+         * generated_at sits inside the cached payload on purpose: it reports
+         * when the snapshot was taken, so a dashboard shows its true age rather
+         * than claiming every response is live.
+         */
+        ->and($second->json('data.generated_at'))->toBe($first->json('data.generated_at'))
+        /*
+         * The audit's acceptance criterion — no aggregate re-runs within the
+         * TTL. payment_transactions is touched by the revenue aggregate and by
+         * nothing else on this request, so it is the cleanest single witness.
+         */
+        ->and(implode(' ', $queries))->not->toContain('payment_transactions');
+});
+
+it('recomputes the snapshot once it is flushed', function () {
+    $admin = User::factory()->withRole('admin')->create();
+
+    $before = $this->actingAs($admin)
+        ->getJson('/api/v1/admin/metrics/overview')
+        ->json('data.users.total');
+
+    User::factory()->count(3)->create();
+    app(AdminMetricsService::class)->flush();
+
+    $after = $this->actingAs($admin)
+        ->getJson('/api/v1/admin/metrics/overview')
+        ->json('data.users.total');
+
+    expect($after)->toBe($before + 3);
+});
+
+it('caches a snapshot that survives the cache store production actually uses', function () {
+    /*
+     * config/cache.php sets `serializable_classes => false`, so the `database`
+     * store refuses to unserialize *any* class and hands back
+     * __PHP_Incomplete_Class. This suite runs the `array` store, which does not
+     * serialize at all — so an object slipping into the snapshot (a Collection
+     * off a `pluck()`, say) passes every other test in this file and breaks the
+     * live dashboard on every cache hit. Only running the real store catches it.
+     */
+    config(['cache.default' => 'database']);
+
+    $metrics = app(AdminMetricsService::class);
+    $metrics->flush();
+
+    $computed = $metrics->overview();   // miss: computes, serialises, stores
+    $cached = $metrics->overview();     // hit: comes back through unserialize()
+
+    expect($cached)->toEqual($computed)
+        ->and(json_encode($cached))->not->toContain('__PHP_Incomplete_Class');
+});
+
+it('reports every plan audience even when nobody is subscribed', function () {
+    // A grouped count returns no rows when there are no subscriptions, and an
+    // empty PHP array encodes as `[]` where a populated one encodes as `{}`.
+    // Seeding the audiences at zero keeps one shape for the client.
+    $admin = User::factory()->withRole('admin')->create();
+
+    $this->actingAs($admin)
+        ->getJson('/api/v1/admin/metrics/overview')
+        ->assertOk()
+        ->assertJsonPath('data.subscriptions.by_audience', ['agent' => 0, 'renter' => 0]);
 });

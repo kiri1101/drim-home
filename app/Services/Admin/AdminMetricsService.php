@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Admin;
 
 use App\Enums\PaymentStatus;
+use App\Enums\PlanAudience;
 use App\Enums\ProfileStatus;
 use App\Enums\ReportStatus;
 use App\Enums\SubscriptionStatus;
@@ -19,18 +20,71 @@ use App\Models\UserGrant;
 use App\Models\UserSubscription;
 use App\Models\Visit;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 
 /**
- * Builds the admin dashboard overview snapshot. Plain live aggregate queries —
- * exact and simple at launch volume; caching can be layered later without
- * changing the contract.
+ * Builds the admin dashboard overview snapshot.
+ *
+ * A dozen COUNT/aggregate queries across the four fastest-growing tables, so
+ * the whole snapshot is cached for a minute rather than recomputed per hit
+ * (#33). Two of those aggregates also gained indexes in the same change; the
+ * cache keeps the rebuild rare, the indexes keep it cheap when it happens.
+ *
+ * **`generated_at` is inside the cached payload on purpose.** It records when
+ * the snapshot was taken, not when it was served, so a dashboard reading it
+ * shows its true age instead of claiming to be live.
+ *
+ * **No write-path invalidation, deliberately.** The tempting case is an admin
+ * clearing a moderation queue and seeing the count lag, but every queue has a
+ * live endpoint of its own (`GET /admin/verifications`, `GET /admin/reports`,
+ * the disputes list) and that is where the work is actually done. Scattering
+ * `Cache::forget()` across a dozen unrelated services to keep a landing-page
+ * tile a minute fresher would rot the first time someone adds a thirteenth.
+ * {@see flush()} exists for tests and for an explicit operator bust.
+ *
+ * ⚠️ **The snapshot must contain only scalars and arrays — no objects.**
+ * `config/cache.php` sets `serializable_classes => false`, so the `database`
+ * store used in production refuses to unserialize any class and hands back
+ * `__PHP_Incomplete_Class`. The test suite runs the `array` store, which does
+ * not serialize at all, so nothing else would catch an object slipping in.
+ * That is why the two grouped counts below end in `->all()`.
  */
 class AdminMetricsService
 {
+    public const CACHE_KEY = 'admin.metrics.overview';
+
+    /**
+     * Short enough that the dashboard still feels live, long enough that a
+     * refreshing admin does not re-run the aggregates.
+     */
+    public const CACHE_TTL_SECONDS = 60;
+
     /**
      * @return array<string, mixed>
      */
     public function overview(): array
+    {
+        return Cache::remember(
+            self::CACHE_KEY,
+            self::CACHE_TTL_SECONDS,
+            fn (): array => $this->snapshot(),
+        );
+    }
+
+    /**
+     * Drop the cached snapshot so the next read recomputes.
+     */
+    public function flush(): void
+    {
+        Cache::forget(self::CACHE_KEY);
+    }
+
+    /**
+     * The live aggregates, run only on a cache miss.
+     *
+     * @return array<string, mixed>
+     */
+    private function snapshot(): array
     {
         $now = Carbon::now();
 
@@ -53,7 +107,7 @@ class AdminMetricsService
     {
         return [
             'total' => User::query()->count(),
-            'by_role' => Role::query()->withCount('users')->get()->pluck('users_count', 'name'),
+            'by_role' => Role::query()->withCount('users')->get()->pluck('users_count', 'name')->all(),
             'suspended' => User::query()
                 ->whereHas('profile', fn ($query) => $query->where('status', ProfileStatus::SUSPENDED->value))
                 ->count(),
@@ -95,11 +149,24 @@ class AdminMetricsService
 
         return [
             'active' => (clone $active)->count(),
-            'by_audience' => (clone $active)
-                ->join('plans', 'plans.id', '=', 'user_subscriptions.plan_id')
-                ->selectRaw('plans.audience, COUNT(*) as total')
-                ->groupBy('plans.audience')
-                ->pluck('total', 'audience'),
+            /*
+             * Every audience is present with an explicit zero rather than
+             * omitted. Two reasons: the client never has to read an absent key
+             * as a zero, and an empty PHP array JSON-encodes as `[]` where a
+             * populated one encodes as `{}` — so the seeded keys are what stop
+             * the JSON type flipping under the frontend when nobody is
+             * subscribed.
+             */
+            'by_audience' => array_merge(
+                array_fill_keys(array_column(PlanAudience::cases(), 'value'), 0),
+                (clone $active)
+                    ->join('plans', 'plans.id', '=', 'user_subscriptions.plan_id')
+                    ->selectRaw('plans.audience, COUNT(*) as total')
+                    ->groupBy('plans.audience')
+                    ->pluck('total', 'audience')
+                    ->map(fn ($total): int => (int) $total)
+                    ->all(),
+            ),
             'expiring_within_7_days' => (clone $active)
                 ->whereBetween('ends_at', [$now, $now->copy()->addDays(7)])
                 ->count(),

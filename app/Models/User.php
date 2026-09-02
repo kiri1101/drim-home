@@ -17,6 +17,7 @@ use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -63,6 +64,19 @@ class User extends Authenticatable implements MustVerifyEmail
 {
     /** @use HasFactory<UserFactory> */
     use HasApiTokens, HasFactory, HasUuid, Notifiable, SoftDeletes;
+
+    /**
+     * The exact SQL expression `users_search_trgm_index` is built on.
+     *
+     * ⚠️ Changing this string without shipping a matching index migration
+     * silently returns the admin search to a sequential scan of `users`.
+     *
+     * `coalesce` is required because `phone` is nullable and `NULL || 'x'` is
+     * `NULL`, which would drop every phoneless user out of every search.
+     * `concat_ws` cannot be used: it is STABLE, and PostgreSQL only indexes
+     * IMMUTABLE expressions.
+     */
+    public const SEARCH_EXPRESSION = "(first_name || ' ' || last_name || ' ' || email || ' ' || coalesce(phone, ''))";
 
     /**
      * Send the verification link.
@@ -256,6 +270,28 @@ class User extends Authenticatable implements MustVerifyEmail
     public function grants(): HasMany
     {
         return $this->hasMany(UserGrant::class);
+    }
+
+    /**
+     * Free-text match across the identifying columns, for the admin directory.
+     *
+     * Matches one concatenated string rather than four separate `ILIKE`s so the
+     * `users_search_trgm_index` GIN index can serve it — an expression index is
+     * only consulted when the query is written against that same expression, so
+     * {@see self::SEARCH_EXPRESSION} and the migration that created the index
+     * have to stay identical. `AdminUserSearchIndexTest` fails if they drift.
+     *
+     * The concatenation also makes `"jane doe"` match a row storing the two
+     * names in separate columns; the `' '` separators keep a term from matching
+     * across a field boundary.
+     */
+    public function scopeSearch(Builder $query, string $term): Builder
+    {
+        // `%` and `_` are LIKE wildcards: an admin searching a literal "50%"
+        // would otherwise get an unbounded match rather than the row they meant.
+        $escaped = addcslashes($term, '%_\\');
+
+        return $query->whereRaw(self::SEARCH_EXPRESSION.' ILIKE ?', ['%'.$escaped.'%']);
     }
 
     /**
