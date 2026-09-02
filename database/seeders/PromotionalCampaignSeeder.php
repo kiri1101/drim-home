@@ -87,10 +87,45 @@ class PromotionalCampaignSeeder extends Seeder
         }
 
         foreach ($campaigns as $campaign) {
-            PromotionalCampaign::updateOrCreate(
-                ['slug' => $campaign['slug']],
-                $campaign,
-            );
+            /*
+             * Split by owner, the rule from #105 — and this was the worst of the
+             * three seeders it applies to, because its admin editor already
+             * existed. `updateOrCreate` rewrote the **entire row** on every run,
+             * including the four columns `PATCH /admin/campaigns/{campaign}`
+             * edits.
+             *
+             * The concrete failure: `launch-promo-*` ships inactive and is
+             * *started* by flipping `is_active`. Any deploy that seeded therefore
+             * switched a running promotional campaign back off — no error, no log
+             * line, and diagnosed weeks later as "conversions dropped".
+             *
+             * Seeder-owned (identity, corrected every run): slug, name, type,
+             * plan_id. UpdateCampaignRequest states outright that type, plan and
+             * slug are not editable, so there is no contest over them.
+             *
+             * Admin-owned (written on create only): is_active, starts_at,
+             * ends_at, config.
+             *
+             * The cost, taken knowingly: a config key added to this seeder later
+             * will not reach environments that already have the row. That is the
+             * right trade — an operator's tuning surviving a deploy matters more
+             * than a new default arriving automatically, and the admin API is
+             * audited where a silent seeder rewrite is not.
+             */
+            $record = PromotionalCampaign::query()->firstOrNew(['slug' => $campaign['slug']]);
+
+            $record->name = $campaign['name'];
+            $record->type = $campaign['type'];
+            $record->plan_id = $campaign['plan_id'];
+
+            if (! $record->exists) {
+                $record->config = $campaign['config'];
+                $record->starts_at = $campaign['starts_at'];
+                $record->ends_at = $campaign['ends_at'];
+                $record->is_active = $campaign['is_active'];
+            }
+
+            $record->save();
         }
     }
 }

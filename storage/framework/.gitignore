@@ -7,3 +7,6 @@ routes.php
 routes.scanned.php
 schedule-*
 services.json
+
+# Scratch files written by the PHP language server; machine-local, never shared.
+lsp-*.php
