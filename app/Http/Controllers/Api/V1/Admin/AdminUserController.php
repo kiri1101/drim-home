@@ -37,14 +37,13 @@ class AdminUserController extends Controller
              */
             ->with(['roles', 'profile', 'trustScore', 'subscriptions.plan', 'grants.plan'])
             ->withCount(['marketActivities as active_listings_count' => fn ($q) => $q->where('status', MarketActivityStatus::ACTIVE->value)])
-            ->when($request->validated('search'), function ($query, $search) {
-                $query->where(function ($q) use ($search) {
-                    $q->where('first_name', 'ilike', "%{$search}%")
-                        ->orWhere('last_name', 'ilike', "%{$search}%")
-                        ->orWhere('email', 'ilike', "%{$search}%")
-                        ->orWhere('phone', 'ilike', "%{$search}%");
-                });
-            })
+            /*
+             * One concatenated ILIKE rather than four OR'd ones, so the
+             * `users_search_trgm_index` GIN index can serve it (#34). Four
+             * separate leading-wildcard ILIKEs could not use any index and
+             * sequentially scanned the largest table on every keystroke.
+             */
+            ->when($request->validated('search'), fn ($query, $search) => $query->search($search))
             ->when($request->validated('role'), fn ($query, $role) => $query->whereHas('roles', fn ($q) => $q->where('name', $role)))
             ->when($request->validated('status'), fn ($query, $status) => $query->whereHas('profile', fn ($q) => $q->where('status', $status)))
             ->when($request->has('verified'), function ($query) use ($request) {

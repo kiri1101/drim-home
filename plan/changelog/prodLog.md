@@ -4,6 +4,66 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-02] Admin dashboard and user search are now indexed (#33, #34)
+
+### TL;DR
+
+**Two migrations, both `CONCURRENTLY` — safe to run on a live database.** One of them installs the `pg_trgm` extension, which is the only step that can fail on a restricted database user. No env vars, no config.
+
+### Pre-deployment checklist
+
+- [ ] **Confirm the application's database user can `CREATE EXTENSION pg_trgm`.** It is a *trusted* extension on PostgreSQL 13+, so the database **owner** needs no superuser rights — but a user that merely has write access is not enough. Verify with `SELECT rolname FROM pg_roles WHERE oid = (SELECT datdba FROM pg_database WHERE datname = current_database());`
+- [ ] If that user is not the owner, have a DBA run `CREATE EXTENSION IF NOT EXISTS pg_trgm;` once, **before** deploying. The migration is `IF NOT EXISTS`, so it then succeeds unchanged.
+- [ ] `php artisan migrate` — both migrations build indexes `CONCURRENTLY` and run outside a transaction
+- [ ] Nothing to restart, nothing to seed
+
+### What changes
+
+**Admin dashboard** (`GET /admin/metrics/overview`) is cached for **60 seconds**. It was running about a dozen aggregate queries on every load, several of them sequential scans of the biggest tables.
+
+⚠️ **The numbers can be up to a minute old, and `generated_at` tells you exactly how old.** It is the time the snapshot was taken, not the time it was served. **The dashboard should display it** — otherwise an admin reads a stale count as live.
+
+There is no cache busting on admin actions, deliberately. Clearing a moderation queue will not move the dashboard tile for up to a minute; the live lists (`GET /admin/verifications`, `GET /admin/reports`, the disputes list) are unaffected and are where queues are actually worked.
+
+**Admin user search** (`GET /admin/users?search=`) is now served by a trigram index instead of scanning the whole `users` table. Two behaviour changes come with it:
+
+| Before | Now |
+|---|---|
+| `jane doe` matched nothing (each column searched separately) | matches a user whose first and last names are stored separately |
+| `50%` matched every user (`%` read as a wildcard) | matches the literal text `50%` |
+
+Results are otherwise the same: still case-insensitive, still an infix match across first name, last name, email and phone.
+
+ℹ️ Trigram indexes need **three characters** to work from. One- and two-character searches still return correct results, just without index acceleration. Not worth blocking; worth knowing if someone reports a slow single-letter search.
+
+### One payload shape change
+
+`subscriptions.by_audience` now always lists **every** audience, with an explicit `0` where there are no subscriptions:
+
+```json
+"by_audience": { "agent": 0, "renter": 0 }
+```
+
+Previously an audience with no active subscriptions was simply absent, and with none at all the value encoded as `[]` rather than `{}`. A client that reads a missing key as zero keeps working; one that switched on the JSON type no longer has to.
+
+### New indexes
+
+| Index | Table | Serves |
+|---|---|---|
+| `users_search_trgm_index` | `users` | admin user search (GIN, trigram) |
+| `users_created_at_index` | `users` | dashboard new-user counts **and** the admin directory's ordering |
+| `user_subscriptions_status_ends_at_index` | `user_subscriptions` | active / expiring subscription counts |
+
+### Rollback
+
+`php artisan migrate:rollback` drops the three indexes. **The `pg_trgm` extension is left installed** — it is shared and cheap to keep, and dropping it would cascade into anything else that has adopted it.
+
+### Deploy steps
+
+Check the extension permission, migrate, deploy. Then make sure the dashboard renders `generated_at`.
+
+---
+
 ## [2026-08-28] Listings — live content is now read-only (#102)
 
 ### TL;DR

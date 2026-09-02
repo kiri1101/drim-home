@@ -190,3 +190,46 @@ it('lets an admin strip another admins role when others remain', function () {
 
     expect($otherAdmin->fresh()->hasRole('admin'))->toBeFalse();
 });
+
+// ---- Search semantics after the trigram rewrite (#34) ------------------------
+
+it('matches a first and last name typed together', function () {
+    // Search now runs against one concatenated string, so a term spanning two
+    // columns matches — which is how an admin actually types a name. The four
+    // separate ILIKEs this replaced could never match it.
+    $admin = User::factory()->withRole('admin')->create();
+    User::factory()->create(['first_name' => 'Jane', 'last_name' => 'Doe']);
+    User::factory()->create(['first_name' => 'John', 'last_name' => 'Smith']);
+
+    $this->actingAs($admin)
+        ->getJson('/api/v1/admin/users?search=jane+doe')
+        ->assertOk()
+        ->assertJsonCount(1, 'data');
+});
+
+it('still finds a user who has no phone number', function () {
+    /*
+     * The one way the concatenation could fail silently: `NULL || 'x'` is NULL
+     * in PostgreSQL, so without `coalesce(phone, '')` every phoneless user would
+     * drop out of every search while the query still looked perfectly correct.
+     */
+    $admin = User::factory()->withRole('admin')->create();
+    User::factory()->create(['email' => 'nophone@example.com', 'phone' => null]);
+
+    $this->actingAs($admin)
+        ->getJson('/api/v1/admin/users?search=nophone')
+        ->assertOk()
+        ->assertJsonCount(1, 'data')
+        ->assertJsonPath('data.0.email', 'nophone@example.com');
+});
+
+it('treats LIKE wildcards in the search term as literal characters', function () {
+    // Unescaped, a term containing % silently matches every user in the table.
+    $admin = User::factory()->withRole('admin')->create();
+    User::factory()->count(3)->create();
+
+    $this->actingAs($admin)
+        ->getJson('/api/v1/admin/users?search=%25')
+        ->assertOk()
+        ->assertJsonCount(0, 'data');
+});
