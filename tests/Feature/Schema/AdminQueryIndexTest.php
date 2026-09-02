@@ -8,6 +8,7 @@ use App\Models\UserSubscription;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
@@ -76,7 +77,34 @@ it('serves the active-subscription count from the status/ends_at composite', fun
      * composite leads with the equality predicate and closes with the range one.
      */
     $plan = Plan::factory()->forAgents(7)->create();
-    UserSubscription::factory()->count(3)->create(['plan_id' => $plan->id]);
+    $user = User::factory()->create();
+
+    /*
+     * Seeded and ANALYZEd rather than asserted on three rows, because unlike the
+     * `users` cases above this one has a genuine competitor: the pre-existing
+     * `(ends_at)` index *can* answer the range predicate on its own. On an empty
+     * table the two cost within a rounding error of each other and the winner is
+     * decided by cost-model noise — which is exactly how the sibling
+     * `SearchIndexTest` assertion passed locally on PostgreSQL 15 and failed on
+     * CI's 16. With real statistics the composite wins because it is better.
+     */
+    $rows = [];
+
+    for ($i = 0; $i < 300; $i++) {
+        $rows[] = [
+            'uuid' => (string) Str::uuid(),
+            'user_id' => $user->id,
+            'plan_id' => $plan->id,
+            'status' => $i % 3 === 0 ? 'active' : 'expired',
+            'started_at' => now()->subDays(60),
+            'ends_at' => now()->addDays($i - 150),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+    }
+
+    DB::table('user_subscriptions')->insert($rows);
+    DB::statement('ANALYZE user_subscriptions');
 
     $query = UserSubscription::query()
         ->where('status', 'active')

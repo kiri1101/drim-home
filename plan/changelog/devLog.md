@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-09-02] The pre-launch index migrations, and the rule that stops a fourth
 
-**Scope:** three migrations rewritten to `CREATE INDEX CONCURRENTLY`, duplicate probes added to the Wave-1 one, an invalid-index check added to the deploy guard, `tests/Feature/Schema/ConcurrentIndexMigrationTest.php`. 4 new tests, **no schema change** — the ten indexes are byte-identical in name, columns and predicate. Suite **905 → 909 / 2344 → 2361**.
+**Scope:** three migrations rewritten to `CREATE INDEX CONCURRENTLY`, duplicate probes added to the Wave-1 one, an invalid-index check added to the deploy guard, `tests/Feature/Schema/ConcurrentIndexMigrationTest.php`, plus two plan assertions hardened after CI caught one of them flipping. 4 new tests, **no schema change** — the ten indexes are byte-identical in name, columns and predicate. Suite **905 → 909 / 2344 → 2361**.
 
 ### First, the part worth being honest about
 
@@ -51,9 +51,26 @@ The first version of the sweep flagged the three migrations that had just been *
 
 Both violation shapes were confirmed to fail the test on purpose — an allowlist entry removed, and `CONCURRENTLY` stripped from a rewritten migration.
 
+### ⚠️ CI found a plan assertion that was a coin flip
+
+The first push went red on one pre-existing test — `SearchIndexTest > can serve the geo-fenced browse from an index without sorting` — while the same suite passed locally.
+
+**Local is PostgreSQL 15.17; CI is 16.** The test EXPLAINed a query against a table with **zero rows**, where the composite index and the plain `status` index cost within `0.04` of each other. On 15 the composite won; on 16, once this change perturbed the estimates, the planner took `market_activities_status_index` plus a sort. Nothing about the index changed — the same ten indexes, same names, same columns — only the rounding.
+
+A plan assertion on an empty table does not test the index. It tests the cost model.
+
+**Two fixes, both making the test more truthful rather than more permissive:**
+
+1. **600 rows across four countries and three statuses, then `ANALYZE`.** With real statistics the composite wins because it is better, not because it rounded down.
+2. **The EXPLAIN now includes `LIMIT 15`.** The browse is paginated, and pagination is *why* the ordering is worth indexing: without a limit the planner may reasonably bitmap-scan and sort the whole match set; with one, walking the index in order and stopping after a page is decisively cheaper. The old assertion was pinning a query the application never runs.
+
+The same defect was in `AdminQueryIndexTest`'s subscription assertion, written earlier the same day, so it got the same treatment. The other assertions in both files were left alone deliberately — a plan assertion is only fragile where **more than one index can serve the query**. `users_search_trgm_index` (the only GIN), `users_created_at_index` (the only index on that column) and `conversation_participants_user_id_conversation_id_index` (the unique cannot lead with `user_id`) each have no competitor, so there is no tie to break and no noise to lose to.
+
 ### Blast radius
 
-`migrate:fresh` verified end to end: all ten indexes rebuild, all `indisvalid = true`, uniqueness unchanged. No test needed changing.
+`migrate:fresh` verified end to end: all ten indexes rebuild, all `indisvalid = true`, uniqueness unchanged.
+
+**Two existing tests changed**, both plan assertions hardened as described above — no behaviour test was touched, and no assertion was weakened to make it pass.
 
 ---
 
