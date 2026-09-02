@@ -72,6 +72,55 @@ Also: the listing leaves search during the edit. Seconds in practice, but in-fli
 
 Deploy. Then tell your agents.
 
+## [2026-08-28] Seeding is now safe to run on a configured environment (#105 closed)
+
+### TL;DR
+
+**No migration. No API change.** `db:seed` stops reverting operator configuration. If you have ever avoided seeding a live environment for fear of what it would overwrite, that fear is now resolved.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code
+- [ ] `php artisan db:seed --class=PromotionalCampaignSeeder` is now safe on any environment
+- [ ] Nothing else
+
+### What was wrong
+
+`PromotionalCampaignSeeder` used `updateOrCreate`, which rewrites the **entire row** — including the four columns `PATCH /admin/campaigns/{campaign}` edits: `is_active`, `starts_at`, `ends_at`, `config`.
+
+The failure that mattered: **`launch-promo-*` ships inactive and is started by flipping `is_active`.** So any deploy that seeded **switched a running promotional campaign back off**, silently. No error, no log line. The symptom would appear weeks later as a drop in conversions with no obvious cause.
+
+Two more it would have undone: a shortened trial window (`config`), and a scheduled campaign's start/end dates.
+
+### What changes
+
+| Columns | Owner | Behaviour |
+|---|---|---|
+| `slug`, `name`, `type`, `plan_id` | seeder | corrected on every run |
+| `is_active`, `starts_at`, `ends_at`, `config` | admin | written **on create only** |
+
+Fresh installs are unaffected — no row exists, so the seeded defaults apply exactly as before.
+
+### ⚠️ One consequence to know
+
+**Changing a seeded campaign default no longer reaches environments that already have the row.** If a config knob needs to change on a live environment, do it through `PATCH /admin/campaigns/{campaign}` — which is audited, where a seeder rewrite is not.
+
+That trade is deliberate: an operator's tuning surviving a deploy matters more than a new default arriving automatically.
+
+### The rest of the seeders were audited
+
+Twelve seeders use `updateOrCreate`. The rule only applies where an admin can edit the same column, and every remaining one is correct:
+
+- `PlatformSettingSeeder` — already wrote only `value_type` and `description`, never the admin's `value`
+- `PlanSeeder` and `NotificationTypeSeeder` — fixed earlier in #101 and #121
+- Currency, Country, PaymentGateway, PropertyType, Amenity, Location, Role, Feature — **no admin editor exists**, so `updateOrCreate` remains the correct shipping mechanism for reference-data corrections
+
+**#105 closes rather than shrinking.**
+
+### Deploy steps
+
+Deploy, seed if you want to. That is the whole change.
+
 ---
 
 ## [2026-08-28] Notifications — channels are now admin-configurable per type

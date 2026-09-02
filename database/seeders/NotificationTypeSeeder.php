@@ -10,8 +10,11 @@ use Illuminate\Database\Seeder;
 
 /**
  * Registers the eight notification types shipped in Phase 10. `key` matches each
- * Notification's databaseType() slug. In-app only at launch, so default_channels
- * is ['database'] across the board. Idempotent (updateOrCreate on key).
+ * Notification's databaseType() slug, and `default_channels` seeds to
+ * ['database'] — in-app only until an admin enables more.
+ *
+ * Idempotent, and **split by owner**: identity is corrected on every run while
+ * operator configuration is written on create only. See the note in run().
  */
 class NotificationTypeSeeder extends Seeder
 {

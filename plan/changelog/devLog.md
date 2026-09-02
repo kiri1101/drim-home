@@ -66,6 +66,52 @@ Keeping `price` editable in place was considered and rejected: a whitelist of "s
 
 **No existing test needed changing.** The issue predicted this — most `active()` fixtures are browse/search rather than edit — and it held, which is the strongest available evidence the freeze lands only where intended.
 
+## [2026-08-28] #105 closed — the seeder that switched off running promos
+
+**Scope:** `PromotionalCampaignSeeder` split by owner, `NotificationTypeSeeder` docblock corrected, 7 new tests, plus an audit of every remaining seeder. Suite **873 → 880 / 2280 → 2294**.
+
+### The worst of the three, and why
+
+`PlanSeeder` and `NotificationTypeSeeder` were latent — their columns gained an admin editor in the same change that fixed them. This one was **live**, because `PATCH /admin/campaigns/{campaign}` already existed and `updateOrCreate` rewrote the **entire row** on every run, including all four columns that endpoint edits.
+
+The concrete failure is specific rather than theoretical: **`launch-promo-*` ships inactive and is *started* by flipping `is_active`.** So any deploy that ran `db:seed` switched a running promotional campaign back off — no error, no log line, and diagnosed weeks later as "conversions dropped".
+
+Two more the same call would have undone: a shortened trial window (`config` is a merge-patch on the admin side, so a rewrite wipes tuning) and a scheduled campaign's `starts_at`/`ends_at`.
+
+### The split
+
+**Seeder-owned, corrected every run:** `slug`, `name`, `type`, `plan_id`. No contest — `UpdateCampaignRequest` states outright that type, plan and slug are not editable.
+
+**Admin-owned, written on create only:** `is_active`, `starts_at`, `ends_at`, `config`.
+
+`firstOrNew` rather than `updateOrCreate`, the shape `PlatformSettingSeeder` had right all along.
+
+**The cost, taken knowingly:** a config key added to this seeder later will not reach environments that already have the row. That is the right trade — an operator's tuning surviving a deploy matters more than a new default arriving automatically, and the admin API is audited where a silent seeder rewrite is not.
+
+### The audit that lets #105 actually close
+
+Twelve seeders use `updateOrCreate`. The rule only bites where an admin can edit the same column, so the question was which tables have an editor:
+
+| Seeder | Verdict |
+|---|---|
+| `PlatformSettingSeeder` | already correct — writes `value_type` and `description`, never the admin's `value` |
+| `PlanSeeder` | `updateOrCreate` on the plan row is fine; no plan **column** is admin-editable, only the pivot features, fixed in #101 |
+| `NotificationTypeSeeder` | fixed in #121 |
+| `PromotionalCampaignSeeder` | fixed here |
+| Currency, Country, PaymentGateway, PropertyType, Amenity, AmenityCategory, Location, Role, Feature | **no admin controller exists**, so `updateOrCreate` is the shipping mechanism for corrections and is correct |
+
+Nothing else clobbers. The issue closes rather than shrinking.
+
+### Comment rot, caught in passing
+
+`NotificationTypeSeeder`'s docblock still said "Idempotent (updateOrCreate on key)" after #121 changed the mechanism to `firstOrNew`. Corrected. A docblock describing the mechanism it used to use is the kind of thing that sends the next reader looking for a bug that is not there.
+
+### The pattern, now proven three times
+
+**A seeder writing a column nobody can edit is harmless. The bug is created by adding the editor, not by writing the seeder.**
+
+That is why two of the three were fixed as side effects rather than as this issue: making a column admin-editable *forces* the split. The check belongs on every future "make X admin-editable" task — which is exactly when it is easy to miss, because the seeder looks untouched and innocent.
+
 ---
 
 ## [2026-08-28] Notification channels come from the registry, not from code
