@@ -4,6 +4,76 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-08-28] Listings — live content is now read-only (#102)
+
+### TL;DR
+
+**No migration.** **Behaviour change agents will notice:** a published listing, its property and its photos cannot be edited or deleted while live. Unpublish → edit → publish again.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No migration, no configuration.
+- [ ] **Tell agents before they hit it** — this is the one change in recent releases that alters their daily workflow
+- [ ] Frontend should handle the new `403` code `CONTENT_IS_PUBLISHED` with an "Unpublish to edit" prompt rather than a generic error
+
+### What changes
+
+A listing that is `ACTIVE` cannot be edited or deleted. Neither can its **property** (title, rooms, location, amenities) or its **photos** — attaching, deleting, or changing which is primary.
+
+Affected endpoints, all returning `403` with `code: CONTENT_IS_PUBLISHED`:
+
+| Endpoint | When |
+|---|---|
+| `PUT /listings/{listing}` | listing is ACTIVE |
+| `DELETE /listings/{listing}` | listing is ACTIVE |
+| `PUT /properties/{property}` | **any** listing on it is ACTIVE |
+| `DELETE /properties/{property}` | same |
+| `POST /properties/{property}/media` | same |
+| `POST /media/{medium}/primary` | same |
+| `DELETE /media/{medium}` | same |
+
+Ownership failures still return a **bare 403 with no code** — telling a stranger that content is "live and cannot be changed" would confirm it exists.
+
+### Why
+
+Nothing re-ran when a published listing was edited — not the publishing clearance, not the quota. So the content renters saw could drift without limit from what was live when they found it.
+
+Under Pure SaaS the visit fee is cash, agent to renter, with no escrow to reverse. Publish something attractive, collect bookings, swap in the bait: the renter's only protection is that what they booked is what they turn up to.
+
+The lock is not really the point. Routing every change through unpublish → publish means each one is re-authorised rather than silently written.
+
+### ⚠️ New: the unpublish response can carry a warning
+
+`POST /listings/{listing}/archive` now returns a `meta` block when the agent is **still at or above their allowance afterwards**:
+
+```json
+"meta": { "republish_blocked": true, "message": "Your plan allows 2 active listings and you still have 3. …" }
+```
+
+This matters. Agents above the allowance are grandfathered — nothing sweeps them — but because a live listing can only be changed by unpublishing it, republishing then runs the quota check and **that slot is gone for good**.
+
+That convergence is intended and gentle: driven by the agent's own choices, at their own pace. It stops being either if they discover it afterwards. **The frontend must surface this warning before or alongside the unpublish action**, or the agent experiences it as the platform confiscating a listing.
+
+### New admin field
+
+`AdminUserResource` gains `listing_allowance: { limit, active, over_limit }` for agents (`null` for everyone else). Derived on read, never stored — a flag column would drift the moment a quota changed or a subscription lapsed.
+
+`over_limit` is how an admin spots a grandfathered agent.
+
+### ⚠️ Cost worth knowing before agents report it
+
+**Price changes now cost a publish cycle.** Dropping a price is frequent and legitimate, and it now requires unpublish → edit → publish — which for an over-limit agent fires the ratchet on a harmless edit.
+
+Keeping `price` editable in place was considered and rejected: a whitelist of "safe" fields rots as fields are added, and the next person adding one would not know the list was a security boundary. **Revisit if agents complain** — it is a real friction, accepted knowingly.
+
+Also: the listing leaves search during the edit. Seconds in practice, but in-flight renter interest is lost.
+
+### Deploy steps
+
+Deploy. Then tell your agents.
+
+---
+
 ## [2026-08-28] Notifications — channels are now admin-configurable per type
 
 ### TL;DR

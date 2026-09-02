@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Controllers\Api\V1\Admin;
 
+use App\Enums\MarketActivityStatus;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\AssignRoleRequest;
@@ -28,7 +29,14 @@ class AdminUserController extends Controller
         $perPage = (int) $request->validated('per_page', 15);
 
         $users = User::query()
-            ->with(['roles', 'profile', 'trustScore'])
+            /*
+             * subscriptions.plan and grants.plan are loaded because
+             * AdminUserResource resolves each agent's listing allowance, which
+             * walks the effective-plan chain. withCount saves a second query per
+             * row on top of that (#102).
+             */
+            ->with(['roles', 'profile', 'trustScore', 'subscriptions.plan', 'grants.plan'])
+            ->withCount(['marketActivities as active_listings_count' => fn ($q) => $q->where('status', MarketActivityStatus::ACTIVE->value)])
             ->when($request->validated('search'), function ($query, $search) {
                 $query->where(function ($q) use ($search) {
                     $q->where('first_name', 'ilike', "%{$search}%")
