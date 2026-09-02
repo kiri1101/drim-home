@@ -7,6 +7,8 @@ namespace App\Policies;
 use App\Enums\MarketActivityStatus;
 use App\Models\MarketActivity;
 use App\Models\User;
+use App\Policies\Concerns\FreezesPublishedContent;
+use Illuminate\Auth\Access\Response;
 
 /**
  * Listing (market activity) management is owner-only. Public browsing and
@@ -15,24 +17,25 @@ use App\Models\User;
  */
 class MarketActivityPolicy
 {
+    use FreezesPublishedContent;
+
     /**
-     * Owners may edit their listings — except a **live** one while their publishing
-     * rights are withdrawn.
+     * Owners may edit their own listings — but **not while they are live**.
      *
-     * Without this, an agent under investigation could rewrite the price, contact
-     * details or photos of a listing renters can still see, after a reviewer had
-     * already looked at it. "Leave the listings up while we review" only means
-     * something if what renters see stays the thing that was reviewed. Drafts stay
-     * editable, so the agent can still work on and respond about their inventory.
+     * This replaces the narrower rule from #80, which denied edits to an ACTIVE
+     * listing only while the agent's publishing rights were withdrawn. That is now
+     * a special case of the general one, so the clause is gone rather than
+     * duplicated.
      */
-    public function update(User $user, MarketActivity $listing): bool
+    public function update(User $user, MarketActivity $listing): Response|bool
     {
         if ($user->id !== $listing->user_id) {
             return false;
         }
 
-        return $listing->status !== MarketActivityStatus::ACTIVE
-            || $user->profile?->publishing_enabled_at !== null;
+        return $listing->status === MarketActivityStatus::ACTIVE
+            ? $this->deniedBecausePublished('listing')
+            : true;
     }
 
     /**
@@ -52,8 +55,19 @@ class MarketActivityPolicy
         return $user->id === $listing->user_id;
     }
 
-    public function delete(User $user, MarketActivity $listing): bool
+    /**
+     * Deleting a live listing is the same problem as editing one, in its most
+     * complete form: a renter holding a booking would find the thing they booked
+     * simply gone. Unpublish first.
+     */
+    public function delete(User $user, MarketActivity $listing): Response|bool
     {
-        return $user->id === $listing->user_id;
+        if ($user->id !== $listing->user_id) {
+            return false;
+        }
+
+        return $listing->status === MarketActivityStatus::ACTIVE
+            ? $this->deniedBecausePublished('listing')
+            : true;
     }
 }

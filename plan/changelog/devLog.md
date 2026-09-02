@@ -4,6 +4,68 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-08-28] #102 — live content is read-only
+
+**Scope:** `FreezesPublishedContent` trait, `MarketActivityPolicy`, `PropertyPolicy`, `MediaPolicy`, coded-403 rendering in `bootstrap/app.php`, unpublish warning on archive, derived `listing_allowance` on `AdminUserResource`. 14 new tests, **none existing changed**. Suite **887 → 894 / 2309 → 2323** after merging the #105 seeder fix in.
+
+### The lock is not the point
+
+An agent could publish a listing and then rewrite it freely. **Nothing re-ran on an edit** — not the publishing clearance from #80, not the quota from #81 — so the content renters saw could diverge without limit from the content that was live when they found it.
+
+The value is that **unpublish → edit → republish routes every content change back through `publish`**, which already re-checks clearance and quota. A content change becomes a re-authorisation instead of a silent write.
+
+It matters more here than on most marketplaces: under Pure SaaS the visit fee is cash, agent to renter, with no escrow to reverse. The bait-and-switch — publish something attractive, collect bookings, swap in the bait — is an ordinary attack, and a renter's only protection is that what they booked is what they turn up to.
+
+### Freezing the listing alone would have been decorative
+
+Media hangs off the **property**, and the renter-facing payload embeds the whole property — title, rooms, location, amenities, photos. Locking the listing while leaving `PATCH /properties/{property}` open means the bait-and-switch walks straight through the property with the listing sitting "locked".
+
+So the property is frozen while **any** of its listings is live, and that turned out to cover more than expected: `MediaController::store()` authorizes `update` against the *property*, so one rule stops both the title being rewritten and the photos being swapped. `MediaPolicy` covers the remaining two verbs — deleting a photo, and re-prioritising which one renters see first.
+
+### Ownership is checked before the freeze, deliberately
+
+A stranger gets a bare 403; only the owner is told the content is published. Explaining "this is live and cannot be changed" to someone who does not own it confirms the thing exists.
+
+### ⚠️ The rendering trap that cost a debugging cycle
+
+The policy needed to return a **code**, because a client cannot tell "not yours" from "unpublish first" when both arrive as a bare 403 — and only one of those is worth rendering a button for.
+
+`Response::deny($message, $code)` carries one, and a tinker probe confirmed it survives onto the exception. The renderer still never fired.
+
+**`Handler::render()` runs `prepareException()` *before* the render callbacks**, converting `AuthorizationException` into Symfony's `AccessDeniedHttpException`. A callback hinted on the original type never matches — and fails silently, producing a response indistinguishable from a policy that forgot to set a code.
+
+Retargeted onto `AccessDeniedHttpException`, reading the original from `getPrevious()`. Worth knowing generally: **custom render callbacks see the prepared exception, not the thrown one.**
+
+### The #80 clause is gone, not duplicated
+
+`MarketActivityPolicy::update` carried a rule denying edits to an ACTIVE listing *while publishing was revoked*. That is now a strict special case of the general rule, so it was removed rather than left to rot beside it.
+
+### The ratchet, and the warning that stops it being a trapdoor
+
+Changing the free allowance left existing agents above the new limit. They are grandfathered — nothing sweeps them, and the publish gate simply stops them adding more.
+
+This rule converges them without any punitive event: a legacy agent at 5 with an allowance of 2 keeps all 5 as long as they never touch them, but the moment they unpublish one to edit it, republishing hits the quota and that slot is gone. **A ratchet driven by their own choices, at their own pace.**
+
+That is only fair if they are told *before* it happens. The archive response now carries `meta.republish_blocked` when the agent is still at or above the limit after unpublishing. Without it the agent experiences the ratchet as the platform confiscating a listing.
+
+Asked after the archive on purpose, so the count already reflects the freed slot: still at the limit means it is not coming back.
+
+### Admin visibility, derived not stored
+
+`AdminUserResource.listing_allowance` = `{ limit, active, over_limit }`, computed on read. **No flag column** — a stored badge is a cached copy of a derived fact and drifts the moment a quota changes or a subscription lapses, with nothing to recompute it. Same reasoning that rejected an `isVerified` boolean in #80: a badge that can be wrong is worse than no badge, because it is trusted.
+
+The admin index eager-loads `subscriptions.plan` and `grants.plan` and `withCount`s active listings, since resolving each row's effective plan would otherwise make that page an N+1 hotspot.
+
+### Cost accepted knowingly
+
+**Price changes get expensive.** Dropping a price is frequent and legitimate, and now costs a publish cycle plus a quota re-check — which for a legacy agent fires the ratchet on a harmless edit.
+
+Keeping `price` editable in place was considered and rejected: a whitelist of "safe" fields rots as fields are added, and the next person to add one will not know the list is a security boundary. **Worth revisiting if agents complain.**
+
+### Blast radius
+
+**No existing test needed changing.** The issue predicted this — most `active()` fixtures are browse/search rather than edit — and it held, which is the strongest available evidence the freeze lands only where intended.
+
 ## [2026-08-28] #105 closed — the seeder that switched off running promos
 
 **Scope:** `PromotionalCampaignSeeder` split by owner, `NotificationTypeSeeder` docblock corrected, 7 new tests, plus an audit of every remaining seeder. Suite **873 → 880 / 2280 → 2294**.
