@@ -4,6 +4,47 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-16] The S3 filesystem adapter was never installed
+
+**Scope:** `league/flysystem-aws-s3-v3` added, `simplexml` added to the CI extension list, `tests/Feature/Media/S3DiskTest.php`. No application code or config changed. Suite **909 → 910 / 2361 → 2364**, all green.
+
+### Why this came up
+
+`plan/media-pipeline.md` describes moving derivatives to Cloudflare R2 as a driver swap: point `MEDIA_DERIVATIVES_DISK` at an `s3` disk and nothing else changes. The code does keep that promise. `MediaVisibilityService` only ever calls `get`, `put`, `exists` and `delete` on fixed keys and never lists a prefix, so any S3-compatible backend works unchanged.
+
+**The dependency didn't keep it.** Only `league/flysystem` and `league/flysystem-local` were in the lock file, so there was no adapter and no AWS SDK. Every test passes on local disks, which is exactly why nothing noticed; the first upload in an environment configured for R2 would have thrown. Found while answering a question about self-hosting MinIO, not by any test.
+
+### What was installed, and why the extra upgrades are fine
+
+Installed with `composer require league/flysystem-aws-s3-v3 "^3.0" --with-all-dependencies`, the command the Laravel 13 docs give:
+
+| Package | Change |
+|---|---|
+| `league/flysystem-aws-s3-v3` | + 3.35.3 |
+| `aws/aws-sdk-php` | + 3.395.4 |
+| `aws/aws-crt-php`, `mtdowling/jmespath.php`, `symfony/filesystem` | + (SDK dependencies) |
+| `league/flysystem` | 3.35.2 → 3.36.0 |
+| `league/flysystem-local` | 3.31.0 → 3.35.3 |
+| `league/mime-type-detection` | 1.16.0 → 1.17.0 |
+| `symfony/process` | 8.1.0 → 8.1.7 |
+| `symfony/polyfill-intl-idn`, `-normalizer` | 1.38 → 1.42 |
+
+`--with-all-dependencies` is what allowed the five upgrades. All are minor or patch releases within their current major, and the Flysystem core and local adapter have to move together with the new adapter anyway. `composer audit` reports no advisories. The full suite, which exercises the local adapter through the whole media pipeline, is the check that the upgrades changed nothing.
+
+### CI
+
+The AWS SDK requires `ext-simplexml`. The setup-php images ship it, but the workflow's extension list is where this project records what each extension is for, so it is listed explicitly with its reason, as the memory note on keeping that list in sync asks.
+
+### The test, and what it deliberately doesn't do
+
+`S3DiskTest` builds an `s3` disk on demand with R2-shaped config and asserts the Flysystem S3 adapter and the configured endpoint. Building a disk only constructs the client, so there is no network call and no credentials. If someone removes the package, this fails on the next CI run instead of on the first production upload.
+
+**No `r2` disk was added to `config/filesystems.php`.** Which S3-compatible backend to use is still an open decision: a MinIO fork was proposed, and R2 is what the media doc recommends. Adding a disk now would decide it by default.
+
+### Noticed, not touched
+
+`composer dump-autoload` warns that `TestPushNotification` in `tests/Feature/Notification/WebPushTest.php` doesn't comply with PSR-4. It predates this change and has no effect on the suite.
+
 ## [2026-09-02] The pre-launch index migrations, and the rule that stops a fourth
 
 **Scope:** three migrations rewritten to `CREATE INDEX CONCURRENTLY`, duplicate probes added to the Wave-1 one, an invalid-index check added to the deploy guard, `tests/Feature/Schema/ConcurrentIndexMigrationTest.php`, plus two plan assertions hardened after CI caught one of them flipping. 4 new tests, **no schema change** — the ten indexes are byte-identical in name, columns and predicate. Suite **905 → 909 / 2344 → 2361**.

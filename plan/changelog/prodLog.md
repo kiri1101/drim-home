@@ -4,6 +4,32 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-16] S3 filesystem adapter installed
+
+### TL;DR
+
+**New Composer dependency, no behaviour change.** Media still uses the local disks. This makes S3-compatible storage (Cloudflare R2 or similar) usable when it's configured later; before this, pointing a media disk at an `s3` driver would have failed on the first upload.
+
+### Pre-deployment checklist
+
+- [ ] Confirm the server's PHP has `simplexml`: `php -m | grep -i simplexml` (the AWS SDK requires it; standard builds include it)
+- [ ] Deploy code. `composer install` picks up the new packages from the lock file.
+- [ ] No migrations, no new env vars, no config changes
+
+### What changed
+
+| Package | Change |
+|---|---|
+| `league/flysystem-aws-s3-v3` | added (3.35.3) |
+| `aws/aws-sdk-php` | added (3.395.4), plus `aws/aws-crt-php`, `mtdowling/jmespath.php`, `symfony/filesystem` |
+| `league/flysystem`, `league/flysystem-local`, `league/mime-type-detection`, `symfony/process`, two Symfony polyfills | minor/patch upgrades |
+
+`composer audit`: no advisories.
+
+### Not yet done
+
+No S3 disk is configured. Moving media to object storage later means adding the disk to `config/filesystems.php`, setting its credentials, and changing `MEDIA_DERIVATIVES_DISK`. `plan/media-pipeline.md` has the R2 example. Which provider to use is still undecided.
+
 ## [2026-09-02] Index migrations no longer lock their tables (pre-launch rework)
 
 ### TL;DR
