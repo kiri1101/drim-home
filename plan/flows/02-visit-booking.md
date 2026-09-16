@@ -82,6 +82,17 @@ flowchart TB
 | Confirmable state | `VisitService:99` | `422 VISIT_NOT_CONFIRMABLE` / `VISIT_ALREADY_CONFIRMED` |
 | Disputable state | `VisitService:174` | `422 VISIT_NOT_DISPUTABLE` |
 
+## ⚠️ One branch above can't happen (found 2026-09-16, open as wireframe decision D2)
+
+The diagram draws `A1` as a single agent action, and as built that's accurate: there is only `POST /visits/{id}/confirm`. When the agent calls it on a `PENDING` visit, it moves the visit to `SCHEDULED` **and** stamps `agent_confirmed_at`. Accepting a request and attending the visit are the same write.
+
+So every `SCHEDULED` visit the nightly job sees already carries the agent's confirmation, and **`N2 → "only renter" → N4` (agent no-show) is unreachable**. The job can only ever penalise the renter. Two more consequences follow:
+
+- a renter can confirm straight after acceptance, before the visit time, which completes the visit and unlocks a review
+- `scheduled_at` is optional at booking and nothing sets it later; `processOverdue()` skips null times, so an untimed visit never expires
+
+`NoShowMechanicTest` covers the agent branch with `VisitFactory::scheduled()`, which builds a `SCHEDULED` visit without `agent_confirmed_at`, a state the API can't produce. The proposed fix (separate `accept` and `confirm`, with the time required) is waiting on the user's decision in the round-2 wireframes. Until then this diagram stays as-built.
+
 ## What this changes for the UI
 
 **Six distinct refusals on one button.** Booking can fail six ways with six codes, and they need six different messages — "verify your identity" and "you already have too many pending visits" are unrelated problems with unrelated remedies. A generic error toast wastes all of this.
@@ -96,4 +107,4 @@ flowchart TB
 
 ## Not yet covered by wireframes
 
-None of it. There is no visit screen at 6/25 — no booking, no visit list, no confirm action, no dispute. This is the largest single gap in the client app.
+~~None of it.~~ Covered as of the round-2 wireframes (2026-09-16): booking sheet with all six refusals, the role-aware visit list, and visit detail in every state. They're drawn with D2's accept/confirm split, not with today's single action.

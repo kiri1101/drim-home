@@ -2987,3 +2987,83 @@ That is the rule working. A seeder writing a column nobody can edit is harmless;
 - **PayUnit's callback leg** cannot be exercised from a `.test` domain; it needs a tunnel or the test VPS
 
 `main` = `d41c790`.
+
+
+---
+
+## 2026-08-28 → 2026-09-16: backlog closed, index rework, S3 adapter, wireframes round 2
+
+**State:** `main` = `bb011ec`, **910 tests / 2364 assertions**, no open PRs. Frontend: 34-screen lo-fi wireframes published and **awaiting the user's review**.
+
+This entry supersedes the resume point above. Everything listed there as "next" has merged.
+
+### What merged
+
+| PR | Closes | What |
+|---|---|---|
+| #123 | #105 | `PromotionalCampaignSeeder` became create-only, the last seeder that clobbered admin-edited rows |
+| #124 | #102 | Live listings frozen against edits, the property included |
+| #125 | #33, #34 | Admin dashboard cached 60 s and indexed; user search moved to one `pg_trgm` expression index |
+| #126 | — | The three pre-launch index migrations now build `CONCURRENTLY`, and a test enforces it for every future migration |
+| #127 | — | `league/flysystem-aws-s3-v3` installed; it had never been in the lock file |
+
+### Decisions worth not relitigating
+
+**#102, freeze.** The freeze covers the *property*, not just the listing: media hangs off `Property`, so locking only the listing would let a bait-and-switch walk straight through. Ownership is checked before the freeze, so a stranger gets a bare 403 rather than confirmation the listing exists. **Cost accepted:** a price change now costs a publish cycle. A "safe fields" whitelist was rejected because the next person to add a field wouldn't know it's a security boundary. Archiving returns `meta.republish_blocked` when republishing would exceed the plan, and **the frontend must show that warning**.
+
+**#125, dashboard.** No cache invalidation on writes: every moderation queue has its own live endpoint. `generated_at` sits inside the cached payload so staleness is visible, and **the frontend must render it**. `concat_ws` can't be indexed (STABLE, not IMMUTABLE), so the search expression is spelled with `||` and `coalesce`. Query-plan tests need `SET LOCAL enable_seqscan = off`, because on small test tables a sequential scan really is cheapest.
+
+**#126, indexes.** The "pre-launch blocker" label overstated the risk: a production database built from empty would never have hit the lock. What the rework actually bought:
+- **Duplicate probes that abort and delete nothing.** Which duplicate grant to void is a business decision.
+- **A defence against the invalid-index trap.** A failed concurrent build leaves an index the planner ignores but every write maintains, and it is still visible to `IF NOT EXISTS`, so a plain retry "succeeds" without building anything. Each migration drops an invalid namesake first, and `app:verify-production-safety` check 7 detects invalid indexes on any table.
+- **A sweep test with a written allowlist.** It has two grounds: the index is added in the same `ALTER TABLE` as its column, or `$table->unique()` compiles to a constraint, which has no concurrent form.
+
+**Local PostgreSQL is 15.17 and CI runs 16.** That drift flipped a plan assertion on an empty table, so plan tests now seed rows, run `ANALYZE`, and assert the paginated query the app actually sends.
+
+**#127, S3 adapter.** `plan/media-pipeline.md` promised R2 as a driver swap, and the code keeps that promise (`MediaVisibilityService` uses fixed-key get/put/exists/delete, never a listing). The dependency didn't: without the adapter, the first upload to an `s3` disk would have thrown while every local test passed. `S3DiskTest` now guards it and CI lists `simplexml`. **No s3/r2 disk is configured**, because the backend choice is still open.
+
+### Storage backend: MinIO proposed, recommended against (open)
+
+The user proposed forking MinIO (`kiri1101/minio`) and self-hosting it as the S3 bucket. Findings:
+- **Upstream `minio/minio` was archived on 25 Apr 2026.** It had been in maintenance mode since Dec 2025, is distributed as source only with no binaries, and development moved to the commercial AIStor.
+- **Nothing the app needs requires changing the server's source.** Bucket policy, CORS and lifecycle rules are configuration, and a modified AGPL server reached over the network carries source obligations.
+- **A single VPS gives worse durability and costs bandwidth**, while R2 serves downloads for free (the media doc's figure: about $45/month on S3 vs $0 at 500 GB).
+
+**Recommendation:** R2 for production. If self-hosting ever becomes a hard requirement, use Garage or SeaweedFS, not an archived MinIO. Waiting on the user.
+
+### Wireframes round 2
+
+**https://claude.ai/artifact/K6mUmHbTtkxUwsnwvsjb7a**, source `drim-home-fo/design/wireframes/lofi-review.html` (`ebc5d63`, pushed). It supersedes the 6-of-25 kit, which stays on disk.
+
+- **Re-baselined, not extended.** 34 screens were derived from `plan/flows/` plus `php artisan route:list`: 14 new, 16 reworked, 4 kept. The old inventory had 24 cards (the hub called it 25). Dropped: billing & receipts (no API), agent profile setup and agent first listing. The agent's visit requests and subscription screens were merged into role-aware screens.
+- **Every Tailwind breakpoint is reviewable.** Breakpoints are container queries on a scaled frame, so each screen reflows at `<sm`…`2xl` inside one page.
+- **Review state lives in the artifact's database**, not in chat: `reviews/<screenId>` and `decisions/<D1..D6>`. Read it before revising anything.
+- **Three claims in the old wireframes were false.** Saved searches don't send alerts (`SavedSearchAlert` exists and nothing uses it). The "verified only" filter has no parameter and would do nothing, since every live listing already comes from an ID-approved agent. For the same reason, an "Unverified" badge can never appear.
+
+**The six decisions** (each screen is drawn as if accepted):
+
+- **D1, map placement:** masonry feed beside a sticky map at `xl`+, and a floating Map toggle below. This settles the Pinterest-vs-Variant-A tension without reopening the layout.
+- **D2, backend defect:** `POST /visits/{id}/confirm` both accepts a request and records the agent's attendance, so the no-show sweep can never penalise an agent. A renter can confirm before the visit happens, and untimed visits never expire. **Proposed:** separate `accept` and `confirm`, with the time required. See the note added to `plan/flows/02-visit-booking.md`.
+- **D3, missing API:**
+  - **Build:** a public plans list; `has_password`, `pending_email` and publishing status on `/auth/me` (`publishing_enabled_at` is admin-only today); a public agent profile with live listings; mark rented/sold; avatar upload.
+  - **Defer:** payment status and saved-search alerts.
+  - **Drop:** the "verified only" filter.
+- **D4, product:** only 1 of 16 seeded plan features (`max_active_listings`) is enforced anywhere. Agent Pro (5,000 FCFA) and Premium (10,000) are both unlimited, so Premium buys nothing extra, and renter paid tiers buy nothing at all. **Proposed:** pricing shows only enforced entitlements.
+- **D5:** tile ladder 3–5 photos standard, 6–9 tall, 10+ with a photo strip; at least 3 photos to publish.
+- **D6:** keep the four as-built policies (neither-confirms falls on the renter, the sweep drafts all listings, freezes are opt-in, agents are productive before approval).
+
+**Don't start implementing any of these until the user validates.** D2 and D4 are open decisions, not approved work, so don't file issues for them either.
+
+### Also reconciled
+
+`plan/flows/lifecycles.md` still said the subscription status column never leaves `ACTIVE`, which #51 fixed. Flow 02 now flags its unreachable branch. `plan/flows/README.md` is marked reconciled on 2026-09-16.
+
+### ▶️ Resume point
+
+**Waiting on the user's wireframe review.** On return: read the artifact's `db` (`reviews/*`, `decisions/*`) and its comments, then revise the screens. Implementation waits for validation.
+
+**Backend work that follows the decisions, once made:** D2 (visit accept/confirm split, plus a factory and test that model reachable states), D3 (the endpoints marked Build), D4 (pricing entitlements).
+
+**Still open on the user's side:** storage backend (R2 recommended), the VAPID public key for the frontend, and PayUnit's callback leg (needs a tunnel or the test VPS).
+
+**Paused audit backlog:** Wave 3 #35–#38, Wave 4 #39–#60. All `sev:low`/`sev:info`.
