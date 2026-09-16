@@ -63,8 +63,9 @@ jobs:
         with:
           php-version: '8.4'
           # gd → UploadedFile::fake()->image(); bcmath → PaymentService bccomp;
-          # pdo_pgsql/pgsql → Postgres test DB; intl → libphonenumber region maps.
-          extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, openssl, pdo, pdo_pgsql, pgsql
+          # pdo_pgsql/pgsql → Postgres test DB; intl → libphonenumber region maps;
+          # simplexml → aws/aws-sdk-php (S3 filesystem driver).
+          extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, openssl, pdo, pdo_pgsql, pgsql, simplexml
           coverage: none
 
       # v4 is required for Node 24: it bumps the transitive actions/cache to v5.
