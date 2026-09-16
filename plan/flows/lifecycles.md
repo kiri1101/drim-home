@@ -74,7 +74,7 @@ stateDiagram-v2
   end note
 ```
 
-⚠️ **This is not `SubscriptionStatus`.** That column never leaves `ACTIVE` (audit #51) — a plan does not expire actively, it stops being current. This machine is resolved on read by `FeatureGateService`. **The UI must read `GET /subscriptions/current`, never the status column.**
+⚠️ **This is not `SubscriptionStatus`.** Since #51 the nightly `subscriptions:expire-lapsed` job does move lapsed rows to `EXPIRED`, but that is bookkeeping: the column is only accurate once a day, and it has no way to express grace. This machine is resolved on read by `FeatureGateService`. **The UI must read `GET /subscriptions/current`, never the status column.**
 
 Inside the grace window the *most recently expired* record wins, not the highest tier. An active plan beats a grace-window plan even at a lower tier.
 
