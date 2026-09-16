@@ -3,8 +3,7 @@
 declare(strict_types=1);
 
 use Illuminate\Database\Migrations\Migration;
-use Illuminate\Database\Schema\Blueprint;
-use Illuminate\Support\Facades\Schema;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Audit MED-1 (#31) — index the chat inbox lookup.
@@ -28,29 +27,66 @@ use Illuminate\Support\Facades\Schema;
  * `latest('updated_at')`, which without an index is a sort over every
  * conversation row on every request.
  *
- * @see plan/audit/performance-findings.md — MED-1
+ * ⚠️ Reworked before the first deploy onto populated data: `Schema::table()
+ * ->index()` emits a plain `CREATE INDEX`, holding an ACCESS EXCLUSIVE lock on
+ * each table for the whole build. Chat is the one surface where a stall is
+ * immediately visible — a renter and an agent are mid-conversation — and
+ * `conversations.updated_at` is written on every message sent, so the lock
+ * blocks writes that are actively arriving rather than idle rows.
+ *
+ * Written as raw SQL because the schema builder has no `CONCURRENTLY`. Both
+ * index names are the ones the builder generated, so environments that already
+ * ran the original are unaffected and
+ * `tests/Feature/Performance/ChatIndexTest.php` still matches.
  */
 return new class extends Migration
 {
+    /**
+     * CREATE INDEX CONCURRENTLY cannot run inside a transaction block, and
+     * Laravel wraps PostgreSQL migrations in one by default.
+     */
+    public $withinTransaction = false;
+
+    /**
+     * @var array<string, string> index name => table and column list
+     */
+    private array $indexes = [
+        'conversation_participants_user_id_conversation_id_index' => 'conversation_participants (user_id, conversation_id)',
+        'conversations_updated_at_index' => 'conversations (updated_at)',
+    ];
+
     public function up(): void
     {
-        Schema::table('conversation_participants', function (Blueprint $table) {
-            $table->index(['user_id', 'conversation_id']);
-        });
+        foreach ($this->indexes as $name => $target) {
+            $this->dropInvalidNamesake($name);
 
-        Schema::table('conversations', function (Blueprint $table) {
-            $table->index('updated_at');
-        });
+            DB::statement("CREATE INDEX CONCURRENTLY IF NOT EXISTS {$name} ON {$target}");
+        }
     }
 
     public function down(): void
     {
-        Schema::table('conversation_participants', function (Blueprint $table) {
-            $table->dropIndex(['user_id', 'conversation_id']);
-        });
+        foreach (array_keys($this->indexes) as $name) {
+            DB::statement("DROP INDEX CONCURRENTLY IF EXISTS {$name}");
+        }
+    }
 
-        Schema::table('conversations', function (Blueprint $table) {
-            $table->dropIndex(['updated_at']);
-        });
+    /**
+     * A failed concurrent build leaves the index behind marked invalid: ignored
+     * by the planner, still maintained on every write, and still visible to
+     * `IF NOT EXISTS` — so a retry quietly succeeds without building anything.
+     */
+    private function dropInvalidNamesake(string $name): void
+    {
+        $invalid = DB::selectOne(
+            'SELECT 1 FROM pg_class c
+               JOIN pg_index i ON i.indexrelid = c.oid
+              WHERE c.relname = ? AND i.indisvalid = false',
+            [$name],
+        );
+
+        if ($invalid !== null) {
+            DB::statement("DROP INDEX CONCURRENTLY IF EXISTS {$name}");
+        }
     }
 };

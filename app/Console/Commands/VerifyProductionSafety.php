@@ -6,11 +6,14 @@ namespace App\Console\Commands;
 
 use Dedoc\Scramble\Scramble;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * Deployment guard: asserts that nothing which is safe only in development has
  * followed the code into production — dev packages, debug output, placeholder
- * credentials from `.env.example`, or developer origins on the CORS allow-list.
+ * credentials from `.env.example`, or developer origins on the CORS allow-list —
+ * and that the last migration run did not leave the schema damaged.
  *
  * Run as part of the deploy pipeline: `php artisan app:verify-production-safety`
  * Returns exit code 1 if any check fails — blocks deployment.
@@ -77,6 +80,18 @@ class VerifyProductionSafety extends Command
             $failed = true;
         } else {
             $this->info('[PASS] FRONTEND_URL is a single absolute origin.');
+        }
+
+        // Check 7: no index left behind invalid by a failed concurrent build
+        $invalidIndexes = $this->invalidIndexes();
+
+        if ($invalidIndexes === null) {
+            $this->warn('[WARN] Could not check for invalid indexes — the database was not reachable.');
+        } elseif ($invalidIndexes !== []) {
+            $this->error('[FAIL] Invalid indexes present: '.implode(', ', $invalidIndexes).'. A CREATE INDEX CONCURRENTLY failed and left them behind — the planner ignores them but every write still maintains them. Drop each one, then re-run its migration.');
+            $failed = true;
+        } else {
+            $this->info('[PASS] No invalid indexes.');
         }
 
         if ($failed) {
@@ -175,5 +190,40 @@ class VerifyProductionSafety extends Command
             return in_array($host, ['localhost', '127.0.0.1', '::1', '[::1]'], true)
                 || str_ends_with($host, '.localhost');
         }));
+    }
+
+    /**
+     * Indexes PostgreSQL has marked invalid.
+     *
+     * `CREATE INDEX CONCURRENTLY` does not clean up after itself: a build that
+     * fails — a duplicate row, a cancelled session, a disk hiccup — leaves the
+     * index in place with `indisvalid = false`. It is the worst of both states,
+     * never used to answer a query but still updated on every insert. Worse, it
+     * remains visible to `CREATE INDEX ... IF NOT EXISTS`, so re-running the
+     * migration reports success and builds nothing.
+     *
+     * Every index migration in this project is concurrent by standing rule
+     * (#90), so this is the failure mode to watch for after any deploy that
+     * migrated.
+     *
+     * @return list<string>|null the invalid index names, or null if the database could not be reached
+     */
+    private function invalidIndexes(): ?array
+    {
+        try {
+            $rows = DB::select(
+                "SELECT c.relname
+                   FROM pg_class c
+                   JOIN pg_index i ON i.indexrelid = c.oid
+                   JOIN pg_namespace n ON n.oid = c.relnamespace
+                  WHERE i.indisvalid = false
+                    AND n.nspname NOT IN ('pg_catalog', 'information_schema')
+               ORDER BY c.relname"
+            );
+        } catch (Throwable) {
+            return null;
+        }
+
+        return array_map(static fn (object $row): string => $row->relname, $rows);
     }
 }
