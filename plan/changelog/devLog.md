@@ -4,6 +4,27 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #134: public agent profile
+
+**Scope:** new `Api\V1\Agent\PublicAgentController` (`show`, `listings`), `PublicAgentResource`, `ListingService::forAgent()`, new `Http\Controllers\Concerns\ResolvesGeoFence` (extracted from `ListingController`), routes `GET /agents/{user}` and `GET /agents/{user}/listings`, new `tests/Feature/Profile/PublicAgentProfileTest.php`, `plan/flows/01-agent-onboarding.md`. No migration. Suite **953 → 964 / 2491 → 2520**, all green.
+
+### Why
+
+The Agent profile screen had no API: the only public agent route was `GET /agents/{user}/reviews`, so a renter could read the reviews but not see who they were reviewing.
+
+### Design
+
+- **`PublicAgentResource` = `PublicUserResource` + `trust` + `live_listings_count`.** The public user shape already carries agency name, zones, years of experience, bio and avatar, and deliberately no contact PII (contact is chat-only, audit 2026-05).
+- **`trust` is `null` when the agent has no `trust_scores` row**, rather than the base score. `TrustScoreService::getScore()` is a `firstOrCreate`, so reusing it would have let anonymous traffic write rows by reading profiles; the relation is read instead. "No score yet" is also a different thing to tell a renter than "50". (The pre-existing public `GET /trust-scores/{user}` still writes on read — not touched here.)
+- **404, not 403, for anyone without a public profile** (not an agent, awaiting identity approval, revoked or frozen). A distinguishable refusal would make the route an account-existence oracle, and the listings it links to are already gone in each case. It reuses `User::publishingStatus()` from #133, so the two endpoints can't drift.
+- **The listings are geo-fenced exactly like browsing.** `resolveGeoFenceCountryId()` moved out of `ListingController` into a trait shared by both, because a second copy of a security-relevant rule is a second place to get it wrong. Any endpoint returning a *list* of listings uses it; single-listing reads still skip it so share links work cross-country.
+
+### Tests
+
+11 in `PublicAgentProfileTest`: the profile shape, no contact PII, trust present and absent (including that no row is written), the live-listings count, 404 for a renter / an unapproved agent / after a real admin revoke, only-live-listings, 404 on the listings route, and the geo-fence.
+
+The geo-fence test first failed because it used `$this->actingAs()`. These routes are public, so the resolver reads the **sanctum** guard explicitly; the existing browse tests use `Sanctum::actingAs()` for the same reason.
+
 ## [2026-09-19] #133: account state on `/auth/me`
 
 **Scope:** `UserResource` (`has_password`, `pending_email`, `publishing`), new `App\Enums\PublishingStatus`, `User::publishingStatus()`, new `tests/Feature/Auth/AccountStateOnMeTest.php`, `plan/context.md` (entry for the rest of 2026-09-19). No migration. Suite **944 → 953 / 2468 → 2491**, all green.

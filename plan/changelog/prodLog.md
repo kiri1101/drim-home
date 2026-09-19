@@ -4,6 +4,25 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] Public agent profile endpoints (#134)
+
+### TL;DR
+
+**Additive, no migration, no env vars.** Two public routes for the agent profile screen. Both answer **404** unless the user is an agent currently cleared to publish.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing else to run.
+
+### New routes
+
+| Method | Path | Auth | Returns |
+|---|---|---|---|
+| GET | `/api/v1/agents/{user}` | public | agency, zones, years of experience, bio, avatar, `trust` (null when they have no score), `live_listings_count`. No contact details |
+| GET | `/api/v1/agents/{user}/listings` | public | that agent's live listings, paginated, geo-fenced like `GET /listings` |
+
+**404 cases:** not an agent, identity not yet approved, publishing revoked or frozen. The client must handle a profile link that worked yesterday returning 404 today.
+
 ## [2026-09-19] `/auth/me` returns account state (#133)
 
 ### TL;DR
