@@ -18,6 +18,12 @@ class PlanSeeder extends Seeder
      * Tentative launch pricing — confirmed in plan/context.md (Agent: Free/Pro/Premium,
      * Renter: Free/Explorer/Premium). All values stored as DB records so they can be
      * adjusted from the admin dashboard without code changes.
+     *
+     * Only plans whose entitlements the code enforces are on sale (#130, decision
+     * D4). Today that is `max_active_listings` alone, so Agent Premium (which buys
+     * nothing Pro doesn't) and both renter paid tiers (which buy nothing) ship
+     * with `is_active` false. They stay seeded so a real feature can put them back
+     * on sale, and so existing grants and subscriptions keep resolving.
      */
     public function run(): void
     {
@@ -35,7 +41,8 @@ class PlanSeeder extends Seeder
                 'audience' => PlanAudience::AGENT,
                 'tier_rank' => 0,
                 'price' => 0,
-                'description' => 'Verified profile, up to 2 active listings, basic messaging, accept bookings.',
+                'description' => 'A limited number of live listings, with visits, chat and reviews.',
+                'is_active' => true,
                 'features' => [
                     'max_active_listings' => 2,
                 ],
@@ -46,7 +53,8 @@ class PlanSeeder extends Seeder
                 'audience' => PlanAudience::AGENT,
                 'tier_rank' => 1,
                 'price' => 5000,
-                'description' => 'Unlimited listings, lead management, analytics, response-time badge, zone coverage.',
+                'description' => 'Unlimited live listings, with visits, chat and reviews.',
+                'is_active' => true,
                 'features' => [
                     'max_active_listings' => -1, // -1 = unlimited
                     'listing_analytics' => true,
@@ -62,6 +70,7 @@ class PlanSeeder extends Seeder
                 'tier_rank' => 2,
                 'price' => 10000,
                 'description' => 'Everything in Pro + featured placement, search priority, CRM, monthly performance report.',
+                'is_active' => false,
                 'features' => [
                     'max_active_listings' => -1,
                     'listing_analytics' => true,
@@ -82,6 +91,7 @@ class PlanSeeder extends Seeder
                 'tier_rank' => 0,
                 'price' => 0,
                 'description' => 'Browse listings, contact agents, book visits, basic search.',
+                'is_active' => true,
                 'features' => [],
             ],
             [
@@ -91,6 +101,7 @@ class PlanSeeder extends Seeder
                 'tier_rank' => 1,
                 'price' => 2500,
                 'description' => 'Heatmaps, neighborhood scores, exit-review summaries, find-my-neighborhood.',
+                'is_active' => false,
                 'features' => [
                     'heatmaps' => true,
                     'neighborhood_scores' => true,
@@ -105,6 +116,7 @@ class PlanSeeder extends Seeder
                 'tier_rank' => 2,
                 'price' => 6000,
                 'description' => 'Everything in Explorer + AI alerts, rent-trend analysis, commute overlays, priority alerts.',
+                'is_active' => false,
                 'features' => [
                     'heatmaps' => true,
                     'neighborhood_scores' => true,
@@ -120,17 +132,28 @@ class PlanSeeder extends Seeder
 
         foreach ($plans as $row) {
             $features = $row['features'];
-            unset($row['features']);
+            $isActive = $row['is_active'];
+            unset($row['features'], $row['is_active']);
 
-            $plan = Plan::updateOrCreate(
-                ['slug' => $row['slug']],
-                [
-                    ...$row,
-                    'currency_id' => $xaf->id,
-                    'billing_period' => BillingPeriod::MONTHLY,
-                    'is_active' => true,
-                ],
-            );
+            /*
+             * `is_active` is written on create only. It used to be forced to true
+             * on every run, so taking a plan off sale lasted until the next deploy
+             * that seeded: the #105 bug class. Whether a plan is on sale is decided
+             * by a migration or an operator, never as a side effect of seeding.
+             * Everything else here is seeder-owned: no admin endpoint edits it.
+             */
+            $plan = Plan::query()->firstOrNew(['slug' => $row['slug']]);
+            $plan->fill([
+                ...$row,
+                'currency_id' => $xaf->id,
+                'billing_period' => BillingPeriod::MONTHLY,
+            ]);
+
+            if (! $plan->exists) {
+                $plan->is_active = $isActive;
+            }
+
+            $plan->save();
 
             /*
              * Create-only, deliberately. This was `sync($sync)`, which rewrote

@@ -13,7 +13,7 @@ flowchart TB
   end
 
   subgraph SYSTEM["System (request-time)"]
-    S1["GrantService issues<br/>2 signup-trial grants<br/>one per audience"]
+    S1["GrantService issues<br/>a signup-trial grant per live campaign<br/>(an Agent Pro trial; renter campaigns off)"]
     S2["FeatureGateService.resolve<br/>active → grace → null"]
     S3{"Effective plan?"}
     S4["Free-tier floor<br/>ListingQuotaService.limitFor"]
@@ -61,6 +61,19 @@ flowchart TB
 | **Lapsed** | free-tier floor | reduced allowance, publishing may now be blocked |
 
 Grace is `platform_setting('subscription.grace_days')`, default 7, admin-editable. **Active beats grace even at a lower tier**, and inside the grace window the *most recently expired* record wins — not the highest tier. Both rules are already shipped and neither is guessable from the UI.
+
+## What is on sale (#130, decision D4)
+
+**Only plans with an enforced entitlement are sold.** Of the seeded features, only `max_active_listings` is read anywhere in the code. So Agent Premium buys nothing Pro doesn't, and Renter Explorer and Renter Premium buy nothing at all. Those three are `is_active = false`: still seeded, still resolving any grant or subscription already issued against them, but refused at subscribe (`422 PLAN_NOT_AVAILABLE`).
+
+| Audience | On sale | Trial granted by campaigns |
+|---|---|---|
+| Agent | Free, Pro | **Pro**: signup trial, identity bonus, referral (launch promo ships off) |
+| Renter | Free | **none**: all four renter campaigns ship off |
+
+A plan goes back on sale when it gets its first real feature. That is a deliberate act (a migration or an operator), never a seeder side effect: `PlanSeeder` writes `is_active` on create only.
+
+**For the UI:** pricing and trial copy must come from the API, not the seed data. The pricing page lists Agent Free and Pro, and renters see no paid tier and no "trial" wording.
 
 ## What this changes for the UI
 

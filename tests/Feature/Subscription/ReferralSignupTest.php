@@ -87,10 +87,11 @@ it('registration without referral_code still issues signup-trial grants', functi
 
     $user = User::query()->where('email', 'solo@example.test')->firstOrFail();
 
+    // One live signup campaign since #130: the agent Pro trial.
     expect(UserGrant::query()
         ->where('user_id', $user->id)
         ->where('source', GrantSource::SIGNUP->value)
-        ->count())->toBe(2);
+        ->count())->toBe(1);
 
     expect(UserGrant::query()
         ->where('user_id', $user->id)
