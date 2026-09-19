@@ -4,6 +4,36 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #135: the avatar becomes uploaded media
+
+**Scope:** migration `move_profile_avatar_to_media`, `Profile` (`avatarMedia`, `media`), `MediaService::replaceAvatar()`/`removeAvatar()`, `ProfileService::markCompletionIfReached()`, `ProfileController::storeAvatar()`/`destroyAvatar()`, `StoreAvatarRequest`, routes `POST|DELETE /profile/avatar`, `ProfileResource` + `PublicUserResource` (`avatar_url` → `avatar`), `UpdateProfileRequest` (rule dropped), new `tests/Feature/Profile/AvatarUploadTest.php`, `ProfileTest` updated, both schema-sweep allowlists, `plan/media-pipeline.md`. Suite **964 → 973 / 2520 → 2557**, all green.
+
+### Why
+
+The profile only ever accepted an avatar **URL** (`'url', 'max:2048'`), and `PublicUserResource` published it. So there was no way to upload a photo, and any external URL was fetched by every viewer's browser: a tracking pixel that logs who looks at which agent, or an image that changes after moderation.
+
+### What
+
+- **`POST /profile/avatar`** (multipart, `avatar`) and **`DELETE /profile/avatar`**. Upload stores the file, attaches it to the profile as `media`, sets `profiles.avatar_media_id` and queues `ProcessMediaUpload` — the same path a listing photo takes, so EXIF is stripped once and derivatives are built.
+- **Replacing an avatar deletes the previous row and file.** A profile has one avatar; orphaned files nobody can reach are storage nobody audits.
+- **The avatar is never `is_primary`.** That flag picks a cover out of many photos, which a profile doesn't have, and the partial unique index on `(mediable_type, mediable_id) WHERE is_primary` rejects a second primary while the old avatar still exists. The first implementation set it and the index caught it.
+- **`avatar_url` is gone** — column, validation rule and resource field. Both resources now return `avatar` as a `MediaResource`, so clients get derivative widths like everywhere else.
+- **Validation is tighter than a listing photo:** images only, 5MB, `mimes` and `mimetypes` together. An avatar renders at a few hundred pixels; a 50MB allowance would only buy storage nobody looks at.
+
+### The trap this had to avoid
+
+Profile completion is worth a grant and requires an avatar, and it was judged **only** inside `ProfileService::update()`. With the avatar on its own endpoint, an agent who wrote their bio first and uploaded their photo last would never have crossed the threshold. The check is now `markCompletionIfReached()`, called by both paths. It stays one-way: removing the avatar does not un-complete a profile, because the grant is not clawed back either.
+
+### Caught by the schema sweeps
+
+`avatar_media_id` had a foreign key but **no index** — PostgreSQL doesn't create one, and `ForeignKeyIndexTest` failed. It matters here beyond reads: the `nullOnDelete` cascade scans that column on every avatar replacement and every takedown. The index is added in the same `ALTER TABLE` as the column, so the migration is allowlisted in the CONCURRENTLY sweep on the COLUMN ground.
+
+### Tests
+
+10 in `AvatarUploadTest`: upload (file stored, row created, job **queued** not run), replacement deletes the old file and row, removal, non-image refused, oversized refused, auth required, an `avatar_url` sent to `PATCH /profile` is ignored, the avatar shows on the public agent profile, completion when the avatar is the last piece, and no un-completion on removal.
+
+`ProfileTest` now attaches media instead of setting a URL, and its "malformed avatar url" validation case is gone with the field.
+
 ## [2026-09-19] #134: public agent profile
 
 **Scope:** new `Api\V1\Agent\PublicAgentController` (`show`, `listings`), `PublicAgentResource`, `ListingService::forAgent()`, new `Http\Controllers\Concerns\ResolvesGeoFence` (extracted from `ListingController`), routes `GET /agents/{user}` and `GET /agents/{user}/listings`, new `tests/Feature/Profile/PublicAgentProfileTest.php`, `plan/flows/01-agent-onboarding.md`. No migration. Suite **953 → 964 / 2491 → 2520**, all green.

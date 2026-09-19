@@ -4,6 +4,27 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] Avatars are uploaded, not linked (#135)
+
+### TL;DR
+
+**One migration, breaking API change, no env vars.** `profiles.avatar_url` is replaced by `profiles.avatar_media_id`. Avatars are uploaded through the media pipeline like listing photos. Externally hosted avatar URLs are no longer accepted or rendered — they were fetched by every profile viewer's browser, which makes them a tracking pixel and lets the image change after moderation.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate`: adds `avatar_media_id` (indexed, `nullOnDelete`) and **drops `avatar_url`**. Pre-launch, so the old external values are dropped with the column; there is nothing worth migrating, and re-uploading is the only way to get an image onto our own disk.
+- [ ] **A queue worker must be running** for avatars to gain their derivatives, as for listing photos.
+- [ ] Client: the profile form uploads a file to `POST /profile/avatar`; `avatar_url` is gone from every payload.
+
+### API changes
+
+| Endpoint | Change |
+|---|---|
+| `POST /profile/avatar` | **New.** multipart `avatar`; jpg/png/webp, max 5MB. Returns the profile |
+| `DELETE /profile/avatar` | **New.** Removes the avatar and its files |
+| `PATCH /profile` | `avatar_url` no longer accepted (silently ignored) |
+| `GET /profile`, `/auth/me`, any public user payload | `avatar_url` → `avatar`: a media object with `url` and derivative `variants`, or `null` |
+
 ## [2026-09-19] Public agent profile endpoints (#134)
 
 ### TL;DR

@@ -35,7 +35,12 @@ class ProfileResource extends JsonResource
             'zone_coverage' => $this->zone_coverage,
             'years_experience' => $this->years_experience,
             'bio' => $this->bio,
-            'avatar_url' => $this->avatar_url,
+            /*
+             * The uploaded avatar as media (#135), with its derivative urls,
+             * exactly like a listing photo. It replaced an avatar_url column
+             * that accepted any URL, which every viewer's browser then fetched.
+             */
+            'avatar' => $this->avatarMedia === null ? null : new MediaResource($this->avatarMedia),
             'tz' => $this->tz,
             'referral_code' => $this->referral_code,
             'is_complete' => $this->profile_completed_at !== null,

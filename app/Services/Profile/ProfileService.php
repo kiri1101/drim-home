@@ -25,19 +25,36 @@ class ProfileService
 
         $profile->fill($data);
 
-        $justCompleted = $profile->profile_completed_at === null && $this->isComplete($profile);
-
-        if ($justCompleted) {
-            $profile->profile_completed_at = now();
-        }
-
         $profile->save();
 
-        if ($justCompleted) {
-            ProfileCompleted::dispatch($user);
-        }
+        $this->markCompletionIfReached($user, $profile);
 
         return $profile;
+    }
+
+    /**
+     * Stamp profile_completed_at and fire ProfileCompleted the first time a
+     * profile crosses the threshold.
+     *
+     * Public because the avatar is uploaded on its own endpoint since #135: if
+     * completion were only ever judged on PATCH /profile, an agent who writes
+     * their bio first and uploads their photo last would never cross it, and
+     * the grant that completion earns would never be issued.
+     *
+     * One-way on purpose. Removing the avatar afterwards does not un-complete
+     * the profile, because the grant it earned is not clawed back either.
+     */
+    public function markCompletionIfReached(User $user, ?Profile $profile = null): void
+    {
+        $profile ??= $user->profile;
+
+        if ($profile->profile_completed_at !== null || ! $this->isComplete($profile)) {
+            return;
+        }
+
+        $profile->forceFill(['profile_completed_at' => now()])->save();
+
+        ProfileCompleted::dispatch($user);
     }
 
     /**
@@ -48,7 +65,7 @@ class ProfileService
     private function isComplete(Profile $profile): bool
     {
         return filled($profile->bio)
-            && filled($profile->avatar_url)
+            && $profile->avatar_media_id !== null
             && filled($profile->business_phone);
     }
 }

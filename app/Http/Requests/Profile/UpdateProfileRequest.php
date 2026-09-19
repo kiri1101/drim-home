@@ -38,7 +38,6 @@ class UpdateProfileRequest extends FormRequest
             'zone_coverage.*' => ['string', 'max:255'],
             'years_experience' => ['sometimes', 'nullable', 'integer', 'min:0', 'max:80'],
             'bio' => ['sometimes', 'nullable', 'string', 'max:2000'],
-            'avatar_url' => ['sometimes', 'nullable', 'url', 'max:2048'],
             'tz' => ['sometimes', 'required', 'string', Rule::in(timezone_identifiers_list())],
         ];
     }

@@ -156,6 +156,8 @@ Route::prefix('v1')->group(function () {
         // Profile (self-management — every user has a profile)
         Route::get('/profile', [ProfileController::class, 'show']);
         Route::patch('/profile', [ProfileController::class, 'update']);
+        Route::post('/profile/avatar', [ProfileController::class, 'storeAvatar']);
+        Route::delete('/profile/avatar', [ProfileController::class, 'destroyAvatar']);
 
         // Onboarding
         Route::prefix('onboarding')->group(function () {

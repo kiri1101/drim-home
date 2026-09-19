@@ -46,7 +46,7 @@ class PublicUserResource extends JsonResource
                 'zone_coverage' => $this->profile->zone_coverage,
                 'years_experience' => $this->profile->years_experience,
                 'bio' => $this->profile->bio,
-                'avatar_url' => $this->profile->avatar_url,
+                'avatar' => $this->profile->avatarMedia === null ? null : new MediaResource($this->profile->avatarMedia),
                 'tz' => $this->profile->tz,
             ]),
             'created_at' => $this->created_at,
