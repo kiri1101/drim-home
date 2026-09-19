@@ -18,7 +18,9 @@ function grantService(): GrantService
     return app(GrantService::class);
 }
 
-it('issues both signup-trial grants (agent + renter) on registration', function () {
+it('issues a signup-trial grant from every live signup campaign', function () {
+    // The renter campaign ships switched off (#130); switched on, it grants too.
+    PromotionalCampaign::query()->where('slug', 'signup-trial-renter')->update(['is_active' => true]);
     $user = User::factory()->create();
 
     grantService()->applySignupGrants($user);
@@ -30,7 +32,7 @@ it('issues both signup-trial grants (agent + renter) on registration', function 
 
     expect($grants)->toHaveCount(2);
     expect($grants->load('plan')->pluck('plan.slug')->sort()->values()->all())
-        ->toBe(['agent-premium', 'renter-premium']);
+        ->toBe(['agent-pro', 'renter-premium']);
 });
 
 it('is idempotent — re-running applySignupGrants does not duplicate grants', function () {
@@ -38,7 +40,7 @@ it('is idempotent — re-running applySignupGrants does not duplicate grants', f
     grantService()->applySignupGrants($user);
     grantService()->applySignupGrants($user);
 
-    expect(UserGrant::query()->where('user_id', $user->id)->count())->toBe(2);
+    expect(UserGrant::query()->where('user_id', $user->id)->count())->toBe(1);
 });
 
 it('honors campaign window: inactive launch-promo does not grant', function () {
@@ -74,6 +76,8 @@ it('activates launch-promo with grant_until_campaign_end aligning to ends_at', f
 });
 
 it('issueForAction grants one per matching audience campaign and is idempotent', function () {
+    // Two matching campaigns: the renter one ships switched off (#130).
+    PromotionalCampaign::query()->where('slug', 'verified-identity-bonus-renter')->update(['is_active' => true]);
     $user = User::factory()->create();
 
     $first = grantService()->issueForAction($user, 'identity_verified');
@@ -172,6 +176,6 @@ it('signup grants flow through to FeatureGateService::effectivePlan', function (
     $user = User::factory()->create();
     grantService()->applySignupGrants($user);
 
-    expect($user->activePlan(PlanAudience::AGENT)?->slug)->toBe('agent-premium');
-    expect($user->activePlan(PlanAudience::RENTER)?->slug)->toBe('renter-premium');
+    expect($user->activePlan(PlanAudience::AGENT)?->slug)->toBe('agent-pro');
+    expect($user->activePlan(PlanAudience::RENTER))->toBeNull();
 });

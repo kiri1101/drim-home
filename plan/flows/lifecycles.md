@@ -57,7 +57,7 @@ Non-terminal states are `PENDING` and `SCHEDULED` — those are what the concurr
 ```mermaid
 stateDiagram-v2
   [*] --> NO_PLAN: register
-  NO_PLAN --> ACTIVE: signup-trial grant issued
+  NO_PLAN --> ACTIVE: signup-trial grant issued (agents, Pro)
   ACTIVE --> IN_GRACE: grant or subscription expires
   IN_GRACE --> ACTIVE: payment activates a plan
   IN_GRACE --> LAPSED: grace_days elapse

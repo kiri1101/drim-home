@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Models\Plan;
 use App\Models\PromotionalCampaign;
 use Database\Seeders\PromotionalCampaignSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -39,11 +40,21 @@ it('does not switch off a running launch promo when the seeder re-runs', functio
 });
 
 it('does not re-enable a campaign an admin switched off', function () {
-    campaign('referral-renter')->update(['is_active' => false]);
+    // An agent campaign: it ships on, so switching it off is a real change
+    // (the renter ones ship off since #130, which would make this vacuous).
+    campaign('referral-agent')->update(['is_active' => false]);
 
     $this->seed(PromotionalCampaignSeeder::class);
 
-    expect(campaign('referral-renter')->is_active)->toBeFalse();
+    expect(campaign('referral-agent')->is_active)->toBeFalse();
+});
+
+it('does not switch off a renter campaign an admin turned on', function () {
+    campaign('referral-renter')->update(['is_active' => true]);
+
+    $this->seed(PromotionalCampaignSeeder::class);
+
+    expect(campaign('referral-renter')->is_active)->toBeTrue();
 });
 
 it('does not revert a tuned config', function () {
@@ -73,19 +84,37 @@ it('still corrects the identity columns it owns', function () {
 
 // ---- Fresh installs are unaffected -------------------------------------------
 
-it('seeds the launch promos inactive and the rest active on a fresh install', function () {
+it('seeds the agent campaigns on, except the launch promo, and every renter campaign off on a fresh install', function () {
     // No row exists, so the defaults apply — the create path has to keep working
-    // or a new environment starts with nothing switched on.
+    // or a new environment starts with nothing switched on. Renter campaigns
+    // ship off since #130: no renter paid tier has an enforced feature.
     expect(campaign('launch-promo-agent')->is_active)->toBeFalse()
-        ->and(campaign('launch-promo-renter')->is_active)->toBeFalse()
         ->and(campaign('signup-trial-agent')->is_active)->toBeTrue()
-        ->and(campaign('verified-identity-bonus-renter')->is_active)->toBeTrue()
-        ->and(campaign('referral-agent')->is_active)->toBeTrue();
+        ->and(campaign('verified-identity-bonus-agent')->is_active)->toBeTrue()
+        ->and(campaign('referral-agent')->is_active)->toBeTrue()
+        ->and(campaign('launch-promo-renter')->is_active)->toBeFalse()
+        ->and(campaign('signup-trial-renter')->is_active)->toBeFalse()
+        ->and(campaign('verified-identity-bonus-renter')->is_active)->toBeFalse()
+        ->and(campaign('referral-renter')->is_active)->toBeFalse();
 });
 
-it('seeds both audiences with their premium plan', function () {
-    expect(campaign('signup-trial-agent')->plan->slug)->toBe('agent-premium')
+it('points the agent campaigns at Pro, never at Premium', function () {
+    // #130: Premium buys nothing Pro doesn't and is off sale, so a trial of it
+    // would hand users a plan they can't renew.
+    expect(campaign('signup-trial-agent')->plan->slug)->toBe('agent-pro')
+        ->and(campaign('referral-agent')->plan->slug)->toBe('agent-pro')
         ->and(campaign('signup-trial-renter')->plan->slug)->toBe('renter-premium');
+});
+
+it('corrects an agent campaign still pointing at Premium on re-run', function () {
+    // plan_id is seeder-owned, so an environment seeded before #130 is fixed by
+    // the next seed as well as by the data migration.
+    $premium = Plan::query()->where('slug', 'agent-premium')->value('id');
+    campaign('signup-trial-agent')->update(['plan_id' => $premium]);
+
+    $this->seed(PromotionalCampaignSeeder::class);
+
+    expect(campaign('signup-trial-agent')->plan->slug)->toBe('agent-pro');
 });
 
 it('is idempotent', function () {

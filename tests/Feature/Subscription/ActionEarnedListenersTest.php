@@ -33,7 +33,7 @@ it('wires every grant listener to its event', function () {
     Event::assertListening(ReviewSubmitted::class, IssueGrantOnReviewSubmitted::class);
 });
 
-it('issues an identity-verified grant per audience when the event fires', function () {
+it('issues the identity-verified grant when the event fires', function () {
     $user = User::factory()->create();
 
     IdentityVerified::dispatch($user);
@@ -41,9 +41,11 @@ it('issues an identity-verified grant per audience when the event fires', functi
     $grants = UserGrant::query()
         ->where('user_id', $user->id)
         ->where('source', GrantSource::ACTION->value)
+        ->with('plan')
         ->get();
 
-    expect($grants)->toHaveCount(2);
+    // Only the agent campaign is live since #130: renter trials unlock nothing.
+    expect($grants->pluck('plan.slug')->all())->toBe(['agent-pro']);
 });
 
 it('is idempotent: re-firing IdentityVerified does not duplicate', function () {
@@ -57,7 +59,7 @@ it('is idempotent: re-firing IdentityVerified does not duplicate', function () {
         ->where('source', GrantSource::ACTION->value)
         ->count();
 
-    expect($grants)->toBe(2);
+    expect($grants)->toBe(1);
 });
 
 it('does not grant reviews_count_5 until the submitter reaches 5 reviews', function () {

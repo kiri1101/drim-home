@@ -4,6 +4,30 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] Only plans with a real feature are sold (#130)
+
+### TL;DR
+
+**One data migration, no schema change, no env vars.** Agent Premium, Renter Explorer and Renter Premium come off sale, because none of them unlocks anything beyond a cheaper plan. Promotional trials for agents now grant **Agent Pro**, which gives the same unlimited listings. **Renter trials are switched off, including the live referral campaign.**
+
+### Pre-deployment checklist
+
+- [ ] `php artisan migrate`: runs `sell_only_enforced_plans`. Row updates only, instant.
+- [ ] Running `db:seed` is optional. It no longer puts plans back on sale, and it also re-points the agent campaigns at Pro.
+- [ ] Check that nobody holds a grant or subscription on the three hidden plans: `select plan_id, count(*) from user_grants group by plan_id;` (same for `user_subscriptions`). Existing ones keep working until they expire. Pre-launch, expected none.
+
+### Behaviour changes
+
+| What | Before | After |
+|---|---|---|
+| `POST /subscriptions/{plan}/subscribe` for Agent Premium, Renter Explorer, Renter Premium | accepted | `422 PLAN_NOT_AVAILABLE` |
+| Agent signup trial, identity bonus, referral, launch promo | granted Agent Premium | grant Agent Pro |
+| Renter signup trial, identity bonus, referral, launch promo | granted Renter Premium | switched off, nothing granted |
+
+### Turning something back on
+
+When a plan gets its first real feature, put it back on sale with a migration or an admin action. The seeders will not do it. A renter campaign can be switched back on from the admin campaigns API, and it will survive re-seeding.
+
 ## [2026-09-16] S3 filesystem adapter installed
 
 ### TL;DR

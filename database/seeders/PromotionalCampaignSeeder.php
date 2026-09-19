@@ -19,28 +19,43 @@ class PromotionalCampaignSeeder extends Seeder
      * - `launch-promo-{audience}` — INACTIVE by default. Flip `is_active=true` and set
      *   `ends_at` from the admin dashboard (or via tinker) to start the launch window.
      *   Grants expire on `ends_at` thanks to `grant_until_campaign_end=true`.
-     * - `signup-trial-{audience}` — ACTIVE. Every new signup gets 30 days of Premium.
+     * - `signup-trial-{audience}` — ACTIVE. Every new signup gets a 30-day trial.
      *   The continuous knob that survives the launch promo.
      * - `verified-identity-bonus-{audience}` — ACTIVE. Verifying ID adds another 30 days.
      *   The KYC synergy from Phase 14 — friction becomes an unlock, not a tax.
      * - `referral-{audience}` — ACTIVE. Inviter and invitee each get 30 days. Viral lever.
+     *
+     * What a trial grants (#130, decision D4): **agents get Pro**, the highest tier
+     * that is on sale. Premium buys nothing Pro doesn't, and granting a plan the
+     * pricing page doesn't sell would leave trial users holding something they
+     * can't renew. **Renter campaigns are created switched off**: no renter paid
+     * tier has an enforced feature, so a renter trial unlocks nothing. They still
+     * point at Renter Premium, so switching one on later is an operator decision
+     * once that plan sells something real.
      */
     public function run(): void
     {
-        $premiumByAudience = [
-            'agent' => Plan::query()->where('slug', 'agent-premium')->first(),
-            'renter' => Plan::query()->where('slug', 'renter-premium')->first(),
+        $trialPlanSlugs = [
+            'agent' => 'agent-pro',
+            'renter' => 'renter-premium',
         ];
 
-        foreach ($premiumByAudience as $audience => $plan) {
-            if ($plan === null) {
-                throw new RuntimeException("PlanSeeder must run before PromotionalCampaignSeeder ({$audience}-premium plan missing).");
-            }
+        // Whether a campaign starts switched on when its row is first created.
+        $onByDefault = [
+            'agent' => true,
+            'renter' => false,
+        ];
+
+        $trialPlanByAudience = [];
+
+        foreach ($trialPlanSlugs as $audience => $slug) {
+            $trialPlanByAudience[$audience] = Plan::query()->where('slug', $slug)->first()
+                ?? throw new RuntimeException("PlanSeeder must run before PromotionalCampaignSeeder ({$slug} plan missing).");
         }
 
         $campaigns = [];
 
-        foreach ($premiumByAudience as $audience => $plan) {
+        foreach ($trialPlanByAudience as $audience => $plan) {
             $campaigns[] = [
                 'slug' => "launch-promo-{$audience}",
                 'name' => ucfirst($audience).' Launch Promo',
@@ -60,7 +75,7 @@ class PromotionalCampaignSeeder extends Seeder
                 'config' => ['days_from_signup' => 30],
                 'starts_at' => null,
                 'ends_at' => null,
-                'is_active' => true,
+                'is_active' => $onByDefault[$audience],
             ];
 
             $campaigns[] = [
@@ -71,7 +86,7 @@ class PromotionalCampaignSeeder extends Seeder
                 'config' => ['trigger' => 'identity_verified', 'days' => 30],
                 'starts_at' => null,
                 'ends_at' => null,
-                'is_active' => true,
+                'is_active' => $onByDefault[$audience],
             ];
 
             $campaigns[] = [
@@ -82,7 +97,7 @@ class PromotionalCampaignSeeder extends Seeder
                 'config' => ['days_inviter' => 30, 'days_invitee' => 30],
                 'starts_at' => null,
                 'ends_at' => null,
-                'is_active' => true,
+                'is_active' => $onByDefault[$audience],
             ];
         }
 

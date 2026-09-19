@@ -85,24 +85,25 @@ it('signup → grant active → grant expires → grace → grace closed → loc
 
     $user = User::query()->where('email', 'lifecycle@example.test')->firstOrFail();
 
-    // 1. Right after signup — premium grant should be active for both audiences.
-    expect(gateFor($user)->effectivePlan($user, PlanAudience::RENTER)?->slug)->toBe('renter-premium');
-    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::RENTER))->toBeFalse();
-    expect(gateFor($user)->can($user, PlanAudience::RENTER, 'ai_alerts'))->toBeTrue();
+    // 1. Right after signup — the Pro trial is active (#130: trials grant Pro,
+    //    the highest tier on sale; renters get no trial).
+    expect(gateFor($user)->effectivePlan($user, PlanAudience::AGENT)?->slug)->toBe('agent-pro');
+    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeFalse();
+    expect(gateFor($user)->limit($user, PlanAudience::AGENT, 'max_active_listings'))->toBe(-1);
 
     // 2. Travel past grant expiry into the grace window (day 31).
     $this->travel(31)->days();
-    expect(gateFor($user)->effectivePlan($user, PlanAudience::RENTER)?->slug)->toBe('renter-premium');
-    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::RENTER))->toBeTrue();
-    expect(gateFor($user)->graceUntil($user, PlanAudience::RENTER))->not->toBeNull();
-    expect(gateFor($user)->can($user, PlanAudience::RENTER, 'ai_alerts'))->toBeTrue();
+    expect(gateFor($user)->effectivePlan($user, PlanAudience::AGENT)?->slug)->toBe('agent-pro');
+    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeTrue();
+    expect(gateFor($user)->graceUntil($user, PlanAudience::AGENT))->not->toBeNull();
+    expect(gateFor($user)->limit($user, PlanAudience::AGENT, 'max_active_listings'))->toBe(-1);
 
     // 3. Travel past the grace window (grant expired 38 days ago, grace was 7).
     $this->travel(10)->days();
-    expect(gateFor($user)->effectivePlan($user, PlanAudience::RENTER))->toBeNull();
-    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::RENTER))->toBeFalse();
-    expect(gateFor($user)->graceUntil($user, PlanAudience::RENTER))->toBeNull();
-    expect(gateFor($user)->can($user, PlanAudience::RENTER, 'ai_alerts'))->toBeFalse();
+    expect(gateFor($user)->effectivePlan($user, PlanAudience::AGENT))->toBeNull();
+    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeFalse();
+    expect(gateFor($user)->graceUntil($user, PlanAudience::AGENT))->toBeNull();
+    expect(gateFor($user)->limit($user, PlanAudience::AGENT, 'max_active_listings'))->toBe(0);
 });
 
 it('user in grace pays via CinetPay → webhook activates sub → grace clears', function () {
@@ -119,11 +120,11 @@ it('user in grace pays via CinetPay → webhook activates sub → grace clears',
     // a confirmed address, so a real lifecycle passes through this step.
     $user->markEmailAsVerified();
 
-    $plan = Plan::query()->where('slug', 'renter-premium')->firstOrFail();
+    $plan = Plan::query()->where('slug', 'agent-pro')->firstOrFail();
 
     // Travel into the grace window (day 31).
     $this->travel(31)->days();
-    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::RENTER))->toBeTrue();
+    expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeTrue();
 
     mockCinetPayAccepted((string) $plan->price);
 
@@ -150,11 +151,11 @@ it('user in grace pays via CinetPay → webhook activates sub → grace clears',
 
     // SubscriptionResource reflects the new state — paid wins over grace.
     $current = $this->actingAs($user)
-        ->getJson('/api/v1/subscriptions/current?audience=renter')
+        ->getJson('/api/v1/subscriptions/current?audience=agent')
         ->assertOk();
     $current->assertJsonPath('data.is_in_grace_period', false);
-    $current->assertJsonPath('data.effective_plan.slug', 'renter-premium');
-    $current->assertJsonPath('data.paid_plan.slug', 'renter-premium');
+    $current->assertJsonPath('data.effective_plan.slug', 'agent-pro');
+    $current->assertJsonPath('data.paid_plan.slug', 'agent-pro');
 });
 
 it('webhook replay does not duplicate the subscription or reset ends_at', function () {

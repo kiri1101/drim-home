@@ -4,6 +4,50 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #130: sell only enforced entitlements (decision D4)
+
+**Scope:** `PlanSeeder`, `PromotionalCampaignSeeder`, new data migration `2026_09_19_180631_sell_only_enforced_plans`, `tests/Feature/Subscription/SellOnlyEnforcedPlansTest.php`, 7 existing test files updated, `plan/flows/03-subscription-paywall.md`, `plan/flows/lifecycles.md`. No application code changed: the subscribe guard on `is_active` already existed. Suite **910 → 918 / 2364 → 2388**, all green.
+
+### The problem
+
+Of the plan features seeded, only `max_active_listings` is read anywhere in `app/`. Agent Premium (10,000 FCFA) granted exactly what Pro (5,000) grants. Renter Explorer and Renter Premium granted nothing. And every promotional campaign handed out a Premium plan.
+
+### What changed
+
+- **Three plans off sale:** `agent-premium`, `renter-explorer`, `renter-premium` are `is_active = false`. They stay seeded, so grants and subscriptions already issued keep resolving until they expire. Subscribing to them returns the existing `422 PLAN_NOT_AVAILABLE`.
+- **`PlanSeeder` no longer forces `is_active => true` on every run.** Each plan declares its on-sale default, written **on create only** (`firstOrNew` in place of `updateOrCreate`). Before this, taking a plan off sale lasted until the next deploy that seeded: the #105 bug class, in the one seeder #123 didn't cover.
+- **Agent campaigns grant Agent Pro**, the same effective entitlement as Premium. `plan_id` is seeder-owned, so the seeder corrects it on every run.
+- **Renter campaigns ship switched off**, since a renter trial unlocks nothing. They still point at Renter Premium. `is_active` is operator-owned (create-only), so switching one back on is an admin decision and survives re-seeding.
+- **Descriptions:** Agent Free and Pro no longer advertise lead management, analytics, badges or zones. Free no longer hardcodes "up to 2", because the allowance is admin-editable (#101).
+
+### Why a data migration as well
+
+The seeders can now only set defaults for a **fresh** install, and running a seeder is an optional deploy step. The migration applies the change to existing databases: it takes the three plans off sale, re-points the agent campaigns and switches the renter campaigns off. It leaves an operator's `config`, dates and the agent campaigns' on/off switch alone. Missing rows are skipped, so it's a no-op on an empty database. `down()` restores the two things whose prior state is known (seeder-forced): plans back on sale, agent campaigns back on Premium. It doesn't turn the renter campaigns back on, because that switch was the operator's and its old value can't be recovered.
+
+### Side effect worth knowing
+
+`issueReferralPair()` takes the *first* live referral campaign with no `orderBy`. With both audiences live that was whichever row came back first. With only `referral-agent` live, it's now deterministic.
+
+### Tests
+
+- **New `SellOnlyEnforcedPlansTest` (6):**
+  - which plans are on sale after a fresh install
+  - Premium refused at subscribe, with no payment call made
+  - `PlanSeeder` re-run doesn't put a plan back on sale
+  - the migration's `up()` for plans, and for campaigns (an operator's switch preserved)
+  - `down()`
+- **`PromotionalCampaignSeederTest`:**
+  - fresh-install defaults now cover all 8 campaigns
+  - agent campaigns point at Pro
+  - the seeder corrects a campaign left on Premium
+  - new: an admin turning a renter campaign on survives re-seeding
+  - "does not re-enable a campaign an admin switched off" now uses `referral-agent`, because `referral-renter` ships off and the test would have become vacuous
+- **Updated to the new product defaults:**
+  - `GrantServiceTest`: tests that prove "one grant per live campaign" switch on the renter campaign inside the test, so they still cover two campaigns
+  - `ActionEarnedListenersTest`, `ReferralSignupTest`: one signup/identity grant now
+  - `EndToEndLifecycleTest`: trial → grace → lapse and pay-in-grace moved from Renter Premium + `ai_alerts` (an unenforced feature) to Agent Pro + `max_active_listings`, the one limit that actually gates anything
+  - `PlanSchemaTest` no longer asserts every plan is active
+
 ## [2026-09-16] The S3 filesystem adapter was never installed
 
 **Scope:** `league/flysystem-aws-s3-v3` added, `simplexml` added to the CI extension list, `tests/Feature/Media/S3DiskTest.php`. No application code or config changed. Suite **909 → 910 / 2361 → 2364**, all green.
