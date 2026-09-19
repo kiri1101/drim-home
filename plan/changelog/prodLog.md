@@ -4,6 +4,30 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] Visits: accepting is separate from attending (#129, #50)
+
+### TL;DR
+
+**Breaking API change for the visit flow. No migration, no env vars.** Agents now accept requests with a new endpoint. `confirm` means "I attended" and only works once the visit time has arrived. Bookings must include a time. The nightly visit job now also expires requests that were never answered, with no trust penalty. This fixes a trust-score bug: agents could never be recorded as no-shows.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. No migrations, no config changes.
+- [ ] **Client must ship with this.** The agent's "accept" button calls `POST /visits/{id}/accept`, not `/confirm`, and every booking sends `scheduled_at`. The round-2 wireframes are already drawn this way, and no client is deployed yet.
+- [ ] Nothing new to schedule: `visits:process-confirmations` (02:00 UTC) does both jobs.
+
+### API changes
+
+| Endpoint | Change |
+|---|---|
+| `POST /visits/{id}/accept` | **New.** Agent only; `PENDING` → `SCHEDULED`. `403` for anyone else; `422 VISIT_NOT_ACCEPTABLE` if not pending; `422 VISIT_TIME_PASSED` once the visit time has passed |
+| `POST /visits/{id}/confirm` | Attendance only. `SCHEDULED` visits only (`422 VISIT_NOT_CONFIRMABLE` on `PENDING`), and not before `scheduled_at` (`422 VISIT_NOT_STARTED`) |
+| `POST /visits` | `scheduled_at` is now **required** (`422` validation error without it) |
+
+### Data already in the database
+
+Before this fix, accepting stamped `agent_confirmed_at`. Any `SCHEDULED` visit accepted before this deploy will still read as "agent attended", and the sweep won't penalise that agent. Pre-launch, so nothing real is expected. On a database with test data, clear the stamp on accepted visits that haven't happened yet, or just leave them to age out. Requests with no `scheduled_at` from before this change never expire. Cancel them if any exist.
+
 ## [2026-09-19] Listings need at least 3 photos to publish (#131)
 
 ### TL;DR
