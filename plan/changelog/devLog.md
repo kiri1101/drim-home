@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-09-19] #142: `platform_setting()` threw on every cache hit
 
-**Scope:** `app/Services/Setting/PlatformSettingService.php`, 2 tests in `tests/Feature/Admin/AdminSettingsConfigTest.php`. No migration, no config change.
+**Scope:** `app/Services/Setting/PlatformSettingService.php`, 2 tests in `tests/Feature/Admin/AdminSettingsConfigTest.php`. No migration, no config change. Suite **910 → 912 / 2364 → 2368**, all green.
 
 ### The bug
 
