@@ -66,6 +66,22 @@ class VisitController extends Controller
     }
 
     /**
+     * Agent accepts a visit request. Scheduling only: attendance is recorded
+     * separately through confirm(), once the visit time has passed.
+     */
+    public function accept(Visit $visit): JsonResponse
+    {
+        $this->authorize('accept', $visit);
+
+        $visit = $this->visitService->accept($visit);
+
+        return response()->json([
+            'data' => new VisitResource($visit),
+            'message' => 'Visit accepted.',
+        ]);
+    }
+
+    /**
      * Confirm attendance at a visit.
      */
     public function confirm(ConfirmVisitRequest $request, Visit $visit): JsonResponse

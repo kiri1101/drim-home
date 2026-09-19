@@ -4,6 +4,48 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #129: accepting a visit is no longer attending it (decision D2, also closes #50)
+
+**Scope:** `VisitService` (new `accept()`, `confirm()` narrowed), `VisitPolicy::accept`, `VisitController::accept`, new route `POST /visits/{visit}/accept`, `BookVisitRequest` (`scheduled_at` required), `VisitConfirmationService::expireUnanswered()`, `visits:process-confirmations`, `VisitFactory`, `plan/flows/02-visit-booking.md`, `plan/flows/lifecycles.md`. No migration. Suite **910 → 920 / 2364 → 2405**, all green.
+
+### The bug
+
+`POST /visits/{id}/confirm` did two jobs. Called by the agent on a `PENDING` visit, it moved the visit to `SCHEDULED` **and** stamped `agent_confirmed_at`. Accepting a request was recorded as attending it.
+
+- **Agents could never be penalised for a no-show.** Every `SCHEDULED` visit already carried the agent's confirmation, so `processOverdue()`'s "only the renter confirmed → the agent no-showed" branch was unreachable. The trust score punished only renters.
+- **A visit could complete before it happened.** The renter confirms the pending request, then the agent accepts, and that acceptance satisfies "both confirmed". The visit is `COMPLETED` at acceptance time and a review unlocks.
+- **Untimed visits lived forever.** `scheduled_at` was optional with no setter, and the sweep skips nulls.
+- **The tests hid it.** The agent-branch test built a `SCHEDULED` visit without `agent_confirmed_at` through the factory, a state the API could not produce.
+
+### The fix
+
+| Call | Who | Allowed when | Does |
+|---|---|---|---|
+| `POST /visits/{id}/accept` (new) | agent only (`VisitPolicy::accept`) | `PENDING`, `scheduled_at` still ahead | `→ SCHEDULED`, nothing else |
+| `POST /visits/{id}/confirm` | either party | `SCHEDULED`, `scheduled_at` has arrived | stamps that party's attendance; both → `COMPLETED` |
+
+New refusal codes, all `422`: `VISIT_NOT_ACCEPTABLE` (not pending), `VISIT_TIME_PASSED` (accepting after the time), `VISIT_NOT_STARTED` (confirming before the time). `confirm` on a `PENDING` visit is now `VISIT_NOT_CONFIRMABLE`. Both checks run after `lockForUpdate`, like the existing post-lock status re-check (#13).
+
+**Accepting after the time is refused, not allowed.** Accepting late would create a `SCHEDULED` visit in the past that both parties could confirm straight away. The agent cancels, and the renter books a new time.
+
+### #50 folded in: unanswered requests expire
+
+`expireUnanswered()` runs in the same nightly command and sets `PENDING` visits whose `scheduled_at` has passed to `EXPIRED`. **No trust penalty and no `VisitNoShow`**: nobody agreed to be anywhere. It frees the renter's `max_concurrent_pending` slot, which a request the agent never answered used to hold forever. There's no grace window, because `accept()` already refuses at `scheduled_at`. It's one bulk `UPDATE`, not a chunked scan: nothing is loaded into memory, and PostgreSQL re-checks the `status` predicate per row, so a concurrent `accept()` that commits first is skipped. The command prints a second line, `Expired N unanswered request(s).`
+
+### Factory
+
+`VisitFactory::scheduled()` (accepted, visit ahead, no confirmations) is now a reachable state as-is. `agentConfirmed()`, `renterConfirmed()` and `bothConfirmed()` now put `scheduled_at` two hours in the past, with confirmations after it, because a confirmation on a future visit can no longer happen.
+
+### Tests
+
+- **8 new in `VisitTest`:** accept without attendance, renter forbidden to accept, accept refused when not pending, accept refused after the time, agent confirm refused on pending, the early-renter-confirm scenario, confirm refused before the time, time required at booking.
+- **3 new in `NoShowMechanicTest`:**
+  - The agent no-show branch **end to end through the API**: book → accept → travel past the time → renter confirms → travel past grace → command.
+  - Unanswered requests expire while future requests and in-grace accepted visits stay untouched. A mutation check confirmed that dropping the `status` filter fails this test.
+  - An unanswered request is nobody's no-show.
+- **Replaced:** "allows agent to confirm a pending visit (moves to scheduled)", which asserted the bug.
+- **Updated:** 14 booking calls in `VisitTest` and 1 in `AdminSettingsConfigTest` now send the required `scheduled_at`, and the GPS-confirm test uses a visit whose time has passed.
+
 ## [2026-09-16] The S3 filesystem adapter was never installed
 
 **Scope:** `league/flysystem-aws-s3-v3` added, `simplexml` added to the CI extension list, `tests/Feature/Media/S3DiskTest.php`. No application code or config changed. Suite **909 → 910 / 2361 → 2364**, all green.

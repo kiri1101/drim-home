@@ -114,7 +114,7 @@ it('enforces an overridden max_concurrent_pending at the booking endpoint', func
     $listing = MarketActivity::factory()->active()->create();
 
     $this->actingAs($renter)
-        ->postJson('/api/v1/visits', ['market_activity_id' => $listing->uuid])
+        ->postJson('/api/v1/visits', ['market_activity_id' => $listing->uuid, 'scheduled_at' => now()->addDays(3)->toISOString()])
         ->assertStatus(429)
         ->assertJsonPath('code', 'TOO_MANY_PENDING_VISITS');
 });

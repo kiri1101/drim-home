@@ -27,7 +27,7 @@ class VisitService
      * Book a visit. Pure scheduling — no payment flow. Visit_fee is copied
      * from the listing as informational metadata only.
      *
-     * @param  array{market_activity_id: string, scheduled_at?: string|null}  $data
+     * @param  array{market_activity_id: string, scheduled_at: string}  $data
      */
     public function book(User $renter, array $data): Visit
     {
@@ -47,7 +47,7 @@ class VisitService
                     'market_activity_id' => $listing->id,
                     'renter_id' => $renter->id,
                     'agent_id' => $listing->user_id,
-                    'scheduled_at' => $data['scheduled_at'] ?? null,
+                    'scheduled_at' => $data['scheduled_at'],
                     'visit_fee' => $listing->visit_fee,
                     'status' => VisitStatus::PENDING,
                 ]);
@@ -88,14 +88,52 @@ class VisitService
     }
 
     /**
-     * Either party confirms the visit happened.
-     * If both have now confirmed, mark the visit COMPLETED.
+     * The agent accepts a request: PENDING → SCHEDULED, and nothing else.
+     *
+     * Accepting is deliberately not attendance (#129). When one call did both,
+     * every scheduled visit already carried the agent's confirmation, so the
+     * nightly sweep could never find an agent who failed to turn up.
+     *
+     * A request whose time has passed can't be accepted: the agent cancels it
+     * and the renter books a new time. The sweep expires it otherwise.
+     */
+    public function accept(Visit $visit): Visit
+    {
+        return DB::transaction(function () use ($visit): Visit {
+            /** @var Visit $visit */
+            $visit = Visit::lockForUpdate()->find($visit->id);
+
+            if ($visit->status !== VisitStatus::PENDING) {
+                throw new BusinessRuleException('Only a pending visit request can be accepted.', 'VISIT_NOT_ACCEPTABLE');
+            }
+
+            if ($visit->scheduled_at === null || ! $visit->scheduled_at->isFuture()) {
+                throw new BusinessRuleException('This visit\'s time has passed. Cancel it so the renter can book a new time.', 'VISIT_TIME_PASSED');
+            }
+
+            $visit->update(['status' => VisitStatus::SCHEDULED]);
+
+            return $visit->fresh([
+                'marketActivity',
+                'renter' => $this->renterWithTrustSignalsEagerLoader(),
+                'agent',
+            ]);
+        }, attempts: 3);
+    }
+
+    /**
+     * Either party confirms they attended the visit. If both have now
+     * confirmed, mark the visit COMPLETED.
+     *
+     * Only an accepted (SCHEDULED) visit whose time has arrived can be
+     * confirmed. Allowing it earlier let a renter confirm a pending request
+     * and have the agent's acceptance complete a visit that never happened.
      *
      * @param  array<string, mixed>  $data  Optional: latitude, longitude
      */
     public function confirm(Visit $visit, User $user, array $data = []): Visit
     {
-        if (! in_array($visit->status, [VisitStatus::SCHEDULED, VisitStatus::PENDING])) {
+        if ($visit->status !== VisitStatus::SCHEDULED) {
             throw new BusinessRuleException('Visit cannot be confirmed in its current state.', 'VISIT_NOT_CONFIRMABLE');
         }
 
@@ -110,8 +148,12 @@ class VisitService
             // reads the stale passed-in model, so a concurrent dispute() (which
             // flips only status) could otherwise let a DISPUTED visit be confirmed
             // through to COMPLETED.
-            if (! in_array($visit->status, [VisitStatus::SCHEDULED, VisitStatus::PENDING], true)) {
+            if ($visit->status !== VisitStatus::SCHEDULED) {
                 throw new BusinessRuleException('Visit cannot be confirmed in its current state.', 'VISIT_NOT_CONFIRMABLE');
+            }
+
+            if ($visit->scheduled_at === null || $visit->scheduled_at->isFuture()) {
+                throw new BusinessRuleException('You can confirm attendance once the visit time has arrived.', 'VISIT_NOT_STARTED');
             }
 
             $updates = [];
@@ -139,10 +181,6 @@ class VisitService
                 }
                 if (isset($data['longitude'])) {
                     $updates['agent_longitude'] = $data['longitude'];
-                }
-
-                if ($visit->status === VisitStatus::PENDING) {
-                    $updates['status'] = VisitStatus::SCHEDULED;
                 }
             }
 
