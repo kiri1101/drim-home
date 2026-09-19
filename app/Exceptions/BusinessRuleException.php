@@ -21,8 +21,14 @@ use Symfony\Component\HttpFoundation\Response;
  */
 class BusinessRuleException extends Exception
 {
-    public function __construct(string $message, public readonly string $errorCode = 'BUSINESS_RULE_VIOLATION')
-    {
+    /**
+     * @param  array<string, int|float|string|bool|null>  $meta  facts the client needs to act on the refusal (e.g. how many photos are missing); rendered as `meta` only when non-empty
+     */
+    public function __construct(
+        string $message,
+        public readonly string $errorCode = 'BUSINESS_RULE_VIOLATION',
+        public readonly array $meta = [],
+    ) {
         parent::__construct($message);
     }
 
@@ -31,6 +37,7 @@ class BusinessRuleException extends Exception
         return response()->json([
             'message' => $this->getMessage(),
             'code' => $this->errorCode,
+            ...($this->meta === [] ? [] : ['meta' => $this->meta]),
         ], Response::HTTP_UNPROCESSABLE_ENTITY);
     }
 }
