@@ -75,6 +75,10 @@ A plan goes back on sale when it gets its first real feature. That is a delibera
 
 **For the UI:** pricing and trial copy must come from the API, not the seed data. The pricing page lists Agent Free and Pro, and renters see no paid tier and no "trial" wording.
 
+**`GET /plans` (#132)** is that API: public, optional `?audience=agent|renter`, active plans only, grouped by audience in tier order. Each plan carries its `id` (the UUID `POST /subscriptions/{plan}/subscribe` takes), price, currency, billing period and `entitlements`: **enforced features only**, always a JSON object (`{}` when empty). There's no description, because the client renders its own translated copy from the entitlements. "Enforced" is declared in code by `App\Enums\EnforcedFeature`: implementing a feature means adding its case there, and that is what puts it on the pricing page.
+
+⚠️ **`GET /subscriptions/current` still returns every seeded feature** in `effective_plan.features` and `paid_plan.features` (it uses the admin-shaped `PlanResource`). A "My plan" screen built from it would list features that gate nothing. Read entitlements from `GET /plans`, or narrow that resource in a follow-up.
+
 ## What this changes for the UI
 
 **The reminder is the last kind moment.** `subscriptions:check-expiring` fires 3 days ahead. After that, grace passes silently and the quota sweep lands. Slice 2 adds a warning to that reminder for agents who would actually lose listings — which makes the reminder the single highest-value notification in the product.

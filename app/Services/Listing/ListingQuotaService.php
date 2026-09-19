@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Listing;
 
+use App\Enums\EnforcedFeature;
 use App\Enums\MarketActivityStatus;
 use App\Enums\PlanAudience;
 use App\Exceptions\BusinessRuleException;
@@ -24,7 +25,7 @@ use App\Services\Subscription\FeatureGateService;
  */
 class ListingQuotaService
 {
-    private const FEATURE = 'max_active_listings';
+    private const FEATURE = EnforcedFeature::MAX_ACTIVE_LISTINGS->value;
 
     /**
      * Sentinel stored in `plan_feature.value` for the paid tiers.

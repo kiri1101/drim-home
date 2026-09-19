@@ -4,6 +4,22 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] New public endpoint: `GET /api/v1/plans` (#132)
+
+### TL;DR
+
+**Additive. No migration, no env vars.** A public, read-only list of the plans on sale for the pricing page. Deploy after, or together with, #130 (#139): it lists whatever is `is_active`, and #130 is what takes the unenforced plans off sale.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing else to run.
+
+### New route
+
+| Method | Path | Auth | Returns |
+|---|---|---|---|
+| GET | `/api/v1/plans` | public | active plans, optional `?audience=agent\|renter`; each with `id` (UUID for `subscribe`), price, currency, billing period, enforced `entitlements` |
+
 ## [2026-09-19] Only plans with a real feature are sold (#130)
 
 ### TL;DR
