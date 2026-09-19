@@ -4,6 +4,26 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-20] #141: My plan lists only enforced entitlements
+
+**Scope:** `SubscriptionResource` (both embedded plans), 2 tests in `SubscriptionCurrentEndpointTest`, `plan/flows/03-subscription-paywall.md`. No migration. Suite **984 → 986 / 2582 → 2592**, all green. **Last item of epic #136.**
+
+### Why
+
+`GET /subscriptions/current` embedded the admin-shaped `PlanResource`, so `effective_plan.features` and `paid_plan.features` listed **every seeded feature**. An agent on a Pro trial was told they had `listing_analytics`, `lead_management`, a response-time badge and zone coverage — none of which gate anything. That is decision D4's problem (#130 fixed pricing, #132 gave pricing a clean shape) surviving one screen along, on My plan.
+
+It also returned the English `description`, which a client cannot translate.
+
+### What
+
+Both plans now use `PublicPlanResource`: enforced `entitlements` only (via `App\Enums\EnforcedFeature`), no description, `{}` when a plan has none. `PlanResource` stays on `GET /admin/plans`, which is where an admin configures features and therefore must see all of them.
+
+**Contract change:** `effective_plan.features` → `effective_plan.entitlements`, same for `paid_plan`; `description` is gone. No deployed client.
+
+### Tests
+
+2 in `SubscriptionCurrentEndpointTest`: the entitlement map holds only `max_active_listings` and the payload no longer mentions the unenforced slugs, and the plan's key set is exactly the public shape (no `features`, no `description`). No existing test asserted either field, which is how it survived #130.
+
 ## [2026-09-20] #53: rented and sold become real states
 
 **Scope:** `ListingService::conclude()` plus source-state guards on `publish()`/`archive()`, `MarketActivityPolicy::conclude`, `ListingController::conclude()`, route `POST /listings/{listing}/conclude`, new `tests/Feature/Listing/ConcludeListingTest.php`, one `MediaTakedownTest` case reworked, `plan/flows/lifecycles.md`. No migration. Suite **973 → 984 / 2557 → 2582**, all green.

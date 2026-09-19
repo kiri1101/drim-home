@@ -4,6 +4,24 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-20] My plan shows only real entitlements (#141)
+
+### TL;DR
+
+**Response shape change, no migration, no env vars.** `GET /subscriptions/current` described a plan with every seeded feature, most of which gate nothing. It now uses the same shape as `GET /plans`.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing else to run.
+- [ ] Client: read `effective_plan.entitlements` / `paid_plan.entitlements`; `features` and `description` are gone from this endpoint.
+
+### API change
+
+| Endpoint | Change |
+|---|---|
+| `GET /subscriptions/current` | `effective_plan` and `paid_plan` carry `entitlements` (enforced only) instead of `features`, and no `description` |
+| `GET /admin/plans` | Unchanged — admins still see every feature, because that is what they configure |
+
 ## [2026-09-20] Agents can mark a listing rented or sold (#53)
 
 ### TL;DR
