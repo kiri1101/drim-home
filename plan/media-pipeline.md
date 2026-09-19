@@ -19,6 +19,8 @@ upload ──► queued job ──► dimensions read (no decode)
 
 **Order is load-bearing.** Re-encoding destroys EXIF, so the GPS read has to come first or the signal is lost along with the risk. The whole design is *extract, then strip* rather than *strip*.
 
+**Avatars use the same path (#135).** `POST /profile/avatar` stores the image, attaches it to the profile as media and queues the same job, so a profile photo is EXIF-stripped and given derivatives exactly like a listing photo. It replaced `profiles.avatar_url`, a free-text URL that every profile viewer's browser fetched — a tracking pixel that logs who looks at which agent, and an image that can change after it was moderated. The avatar is referenced by `profiles.avatar_media_id` (`nullOnDelete`), is **never `is_primary`** (that picks a cover out of many photos, and the partial unique index would reject a second one while the old avatar still exists), and replacing one deletes the previous row and its file.
+
 ## Environment setup
 
 ### Local (Windows / Laragon) and CI

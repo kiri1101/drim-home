@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -33,7 +34,7 @@ use Illuminate\Support\Str;
  * @property int|null $years_experience
  * @property Carbon|null $publishing_enabled_at when this agent was cleared to publish; null means they cannot. Never mass-assignable (SEC-11)
  * @property string|null $bio
- * @property string|null $avatar_url
+ * @property int|null $avatar_media_id the uploaded avatar; never mass-assignable, it is set by the upload endpoint (#135)
  * @property Carbon|null $profile_completed_at
  * @property string $tz
  * @property string $referral_code
@@ -63,7 +64,6 @@ use Illuminate\Support\Str;
         'zone_coverage',
         'years_experience',
         'bio',
-        'avatar_url',
         'tz',
     ])
 ]
@@ -119,5 +119,23 @@ class Profile extends Model
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
+    }
+
+    /**
+     * The uploaded avatar (#135). A belongsTo rather than "the profile's one
+     * media row", so replacing it is a single write and the old row can go.
+     */
+    public function avatarMedia(): BelongsTo
+    {
+        return $this->belongsTo(Media::class, 'avatar_media_id');
+    }
+
+    /**
+     * Media attached to this profile. Today that is only the avatar; the
+     * relation exists so uploads use the same morph as every other upload.
+     */
+    public function media(): MorphMany
+    {
+        return $this->morphMany(Media::class, 'mediable');
     }
 }

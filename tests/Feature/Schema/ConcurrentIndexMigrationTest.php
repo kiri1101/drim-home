@@ -74,6 +74,10 @@ function allowlistedNonConcurrentIndexMigrations(): array
 
         // COLUMN + CONSTRAINT — adds referral_code and makes it unique.
         '2026_05_16_172401_add_referral_code_to_profiles.php' => 'COLUMN, CONSTRAINT',
+
+        // COLUMN + CONSTRAINT — adds avatar_media_id with its foreign key in the
+        // same ALTER, and drops the avatar_url column it replaces (#135).
+        '2026_09_19_224151_move_profile_avatar_to_media.php' => 'COLUMN, CONSTRAINT',
     ];
 }
 

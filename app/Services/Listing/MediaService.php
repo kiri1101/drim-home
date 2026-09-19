@@ -7,6 +7,7 @@ namespace App\Services\Listing;
 use App\Enums\MediaType;
 use App\Jobs\ProcessMediaUpload;
 use App\Models\Media;
+use App\Models\Profile;
 use App\Models\Property;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
@@ -57,6 +58,61 @@ class MediaService
         }
 
         return $media;
+    }
+
+    /**
+     * Replace a profile's avatar with an uploaded image (#135).
+     *
+     * The same shape as a listing photo — stored, row created, processing
+     * queued — so the avatar gets the same EXIF strip and derivatives. The
+     * previous avatar is deleted rather than kept: a profile has one, and
+     * orphaned files nobody can reach are just storage nobody audits.
+     */
+    public function replaceAvatar(Profile $profile, UploadedFile $file): Media
+    {
+        $previous = $profile->avatarMedia;
+
+        $media = $profile->media()->create([
+            'type' => MediaType::IMAGE->value,
+            'url' => $file->store("avatars/{$profile->uuid}", 'public'),
+            'mime_type' => $file->getMimeType(),
+            'size' => $file->getSize(),
+            /*
+             * Not primary. "Primary" picks the cover out of many photos, which a
+             * profile does not have — the avatar is identified by
+             * profiles.avatar_media_id. Marking it primary also collides with the
+             * partial unique index on (mediable_type, mediable_id) WHERE
+             * is_primary while the avatar being replaced is still there.
+             */
+            'is_primary' => false,
+            'order' => 0,
+        ]);
+
+        $profile->forceFill(['avatar_media_id' => $media->id])->save();
+
+        if ($previous !== null) {
+            $this->delete($previous);
+        }
+
+        ProcessMediaUpload::dispatch($media);
+
+        return $media;
+    }
+
+    /**
+     * Remove a profile's avatar, if it has one. The nullOnDelete foreign key
+     * clears the column; the row and its file go.
+     */
+    public function removeAvatar(Profile $profile): void
+    {
+        $media = $profile->avatarMedia;
+
+        if ($media === null) {
+            return;
+        }
+
+        $this->delete($media);
+        $profile->refresh();
     }
 
     /**
