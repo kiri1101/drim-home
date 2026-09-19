@@ -3067,3 +3067,37 @@ The user proposed forking MinIO (`kiri1101/minio`) and self-hosting it as the S3
 **Still open on the user's side:** storage backend (R2 recommended), the VAPID public key for the frontend, and PayUnit's callback leg (needs a tunnel or the test VPS).
 
 **Paused audit backlog:** Wave 3 #35–#38, Wave 4 #39–#60. All `sev:low`/`sev:info`.
+
+## 2026-09-19 — Wireframe review closed: 34/34 approved, D1–D6 accepted
+
+**State:** backend `main` = `9abe29d`, unchanged. Frontend `drim-home-fo` = `72ee54f`. This entry supersedes the resume point above.
+
+### The review
+
+- **All 34 screens approved** (in the artifact's `reviews/*`). **All six decisions accepted** in chat and recorded in `decisions/*`.
+- **22 comment threads, all resolved.** The edits they made (public nav moved to a centred second row with a ☰ panel below `md`, the review sheet reduced to one "Rate" step with a comment field, visit detail's actions moved beside the agent card plus an "About the property" block) were **synced back into the repo in `72ee54f`**. Comment replies edit the live artifact directly, so the repo copy drifts silently until it is synced back.
+- **Date of birth on the profile: on hold.** The user raised it "for KYC or commercial purposes later". The ID document already carries it, and collecting sensitive PII with no defined purpose is hard to justify later. Revisit when a feature needs it, with its own consent wording.
+- One known wording drift in the artifact: the review screen's API note dropped "optional comment ≤ 2,000 chars", which is still valid (`StoreReviewRequest.php:27`). Fix it at the next republish.
+
+### Filed under epic #136 (`wireframes-r2` label)
+
+| Issue | Decision | What |
+|---|---|---|
+| #129 | D2 | Split visit `accept` from attendance `confirm`; require `scheduled_at`. **sev:high.** Also found: a renter who confirms while `PENDING` makes the agent's acceptance complete the visit before it happens. Folds in #50. |
+| #130 | D4 | Sell only enforced entitlements. Two traps: `PlanSeeder` forces `is_active => true` every run, and **all 8 promotional campaigns grant a Premium plan**, so hiding Premium alone strands trial users on an unlisted plan. |
+| #131 | D5 | At least 3 photos to publish. Today `ListingMediaGate` returns early on zero photos. |
+| #132 | D3 | Public `GET /plans` (depends on #130) |
+| #133 | D3 | `has_password`, `pending_email`, publishing status on `/auth/me` |
+| #134 | D3 | Public agent profile with live listings |
+| #135 | D3 | Avatar upload on the media pipeline; stop accepting external avatar URLs (tracking-pixel risk) |
+| #53 | D3 | Mark rented/sold: the existing issue, now labelled `wireframes-r2` |
+
+Deferred with no issue: payment status for the return page, saved-search alerts. No backend work for D1, the D5 tile ladder, the dropped "verified only" filter, or D6.
+
+### ▶️ Resume point
+
+**Two tracks, in parallel:**
+1. **Frontend: mockups** for `drim-home-fo`, built from the approved wireframes (workflow: wireframes → mockups → design system → user validation → integration).
+2. **Backend: epic #136**, starting with #129 (D2). Then #130 → #132, #131, and the rest.
+
+**Still open on the user's side:** storage backend (R2 recommended), the VAPID public key, and PayUnit's callback leg.
