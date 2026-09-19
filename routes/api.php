@@ -9,6 +9,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminPlanController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
+use App\Http\Controllers\Api\V1\Agent\PublicAgentController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
@@ -114,7 +115,9 @@ Route::prefix('v1')->group(function () {
     Route::get('/listings', [ListingController::class, 'index']);
     Route::get('/listings/{listing}', [ListingController::class, 'show']);
 
-    // Public: Agent reviews & trust scores
+    // Public: Agent profile, their live listings, reviews & trust scores
+    Route::get('/agents/{user}', [PublicAgentController::class, 'show']);
+    Route::get('/agents/{user}/listings', [PublicAgentController::class, 'listings']);
     Route::get('/agents/{user}/reviews', [ReviewController::class, 'agentReviews']);
     Route::get('/trust-scores/{user}', [TrustScoreController::class, 'show']);
 

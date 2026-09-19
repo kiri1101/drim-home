@@ -98,6 +98,27 @@ class ListingService
     }
 
     /**
+     * One agent's live listings, for their public profile (#134).
+     *
+     * Geo-fenced exactly like browsing: `$countryId` non-null restricts to that
+     * country, null (admin) shows every one. Scoping this loosely would make
+     * the agent profile a way around the fence that `search()` applies.
+     */
+    public function forAgent(User $agent, ?int $countryId = null, int $perPage = 15): LengthAwarePaginator
+    {
+        $query = MarketActivity::query()
+            ->where('user_id', $agent->id)
+            ->where('status', MarketActivityStatus::ACTIVE)
+            ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'currency', 'country']);
+
+        if ($countryId !== null) {
+            $query->where('country_id', $countryId);
+        }
+
+        return $query->latest()->paginate(min($perPage, 100));
+    }
+
+    /**
      * Search and filter active listings.
      *
      * `$countryId` is the geo-fence boundary: if non-null, only listings in

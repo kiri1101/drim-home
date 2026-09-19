@@ -64,6 +64,10 @@ flowchart TB
 
 **Revocation takes live listings down.** All `ACTIVE` listings return to `DRAFT` and the agent is mailed. The agent-side listing list needs to explain why things moved, or the support queue becomes the notification channel.
 
+**Revocation also removes their public profile (#134).** `GET /agents/{user}` and `GET /agents/{user}/listings` answer **404** for anyone who isn't an agent cleared to publish — not yet approved, revoked or frozen alike. A 404 rather than a 403, so the route can't be used to ask whether an account exists, and because the listings it would link to are already gone. Any renter-side link to an agent profile therefore has to tolerate a 404 on a profile that worked yesterday.
+
+**The agent's own view is the opposite: it must say why.** `/auth/me` returns `publishing.status` (#133) as `enabled`, `awaiting_identity` or `suspended` — the three cases the public profile deliberately collapses into one 404.
+
 ## Not yet covered by wireframes
 
 - Agent registration is a **different endpoint** from renter registration, with two extra required fields (`agency_name`, `zone_coverage`). The current `auth` wireframe has one form.
