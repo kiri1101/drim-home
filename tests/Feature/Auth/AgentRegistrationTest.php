@@ -116,7 +116,7 @@ it('stops an unapproved agent putting a listing in front of renters', function (
 
 it('lets an approved agent publish', function () {
     $agent = User::factory()->withRole('agent')->publishingEnabled()->create();
-    $listing = MarketActivity::factory()->draft()->create(['user_id' => $agent->id]);
+    $listing = MarketActivity::factory()->draft()->withPhotos()->create(['user_id' => $agent->id]);
 
     $this->actingAs($agent)
         ->postJson("/api/v1/listings/{$listing->uuid}/publish")

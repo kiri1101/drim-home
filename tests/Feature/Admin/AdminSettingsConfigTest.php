@@ -90,7 +90,7 @@ it('lists every tunable setting for an admin', function () {
     $this->actingAs($admin)
         ->getJson('/api/v1/admin/settings')
         ->assertOk()
-        ->assertJsonCount(6, 'data')
+        ->assertJsonCount(7, 'data')
         ->assertJsonStructure([
             'data' => [[
                 'key', 'value', 'effective_value', 'is_overridden',

@@ -4,6 +4,30 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #131: at least 3 photos to publish (decision D5)
+
+**Scope:** `ListingMediaGate::assertEnoughPhotos()`, `config/media.php` (`min_photos_to_publish`), `PlatformSettingSeeder` (7th admin-tunable setting), `BusinessRuleException` (optional `meta`), `MarketActivityFactory::withPhotos()`, new `tests/Feature/Listing/MinimumPhotosToPublishTest.php`, 7 test files adjusted, `plan/media-pipeline.md`. Stacked on #142 (#143), because the rule reads a platform setting and #142 is what makes those readable in production. No migration. Suite **912 → 918 / 2368 → 2382**, all green.
+
+### The rule
+
+`ListingMediaGate::assertPublishable()` checks the count **first**, before the `media.gates.enabled` early return:
+- **What counts:** every `IMAGE` on the listing and its property, processed or not; video doesn't count.
+- **Refusal:** `422 LISTING_TOO_FEW_PHOTOS` with `meta: {required, current}`.
+- **The threshold** is `platform_setting('media.min_photos_to_publish', 3)`: config default 3 (`MEDIA_MIN_PHOTOS_TO_PUBLISH`), seeded as an admin-tunable setting, and `0` turns it off.
+
+Why each choice:
+- **Unprocessed photos count.** Otherwise a slow queue worker would look like a rejected listing, the same reason the quality gates skip them.
+- **Independent of the gates switch.** That switch disables quality heuristics; this is a product rule.
+- **`meta` on `BusinessRuleException`.** It's a new optional constructor argument, rendered only when non-empty, so every existing refusal's JSON is unchanged. It lets the editor say "add 2 more" instead of repeating the rule.
+
+### Tests
+
+- **New `MinimumPhotosToPublishTest` (6):** the refusal and its `meta`, the exact-minimum boundary with unprocessed photos, video not counted, listing and property photos counted together, still enforced with the gates off, and the admin setting honoured end to end through `PATCH /admin/settings/media.min_photos_to_publish`.
+- **`PublishGateTest` and `MediaTakedownTest`** set the minimum to `0` in `beforeEach`, with a comment. Their fixtures are deliberately one or two photos, to isolate a quality heuristic or keep what's hidden and restored traceable. "Does not block a listing that has no photos at all" is renamed to "has no quality objection…", because D5 has now taken the product decision it deferred.
+- **Publish tests about other concerns** (quota, approval, admin allowance, the basic publish) use the new `MarketActivityFactory::withPhotos()`: 3 unprocessed images on the listing's property.
+- **`AdminSettingsConfigTest`:** 7 tunable settings, not 6.
+- **A helper-name collision** (`publishingAgent()` already exists in `ReportFreezesPublishingTest`) crashed the whole suite with "cannot redeclare". The new file's helpers are prefixed `minPhotos*`.
+
 ## [2026-09-19] #142: `platform_setting()` threw on every cache hit
 
 **Scope:** `app/Services/Setting/PlatformSettingService.php`, 2 tests in `tests/Feature/Admin/AdminSettingsConfigTest.php`. No migration, no config change. Suite **910 → 912 / 2364 → 2368**, all green.

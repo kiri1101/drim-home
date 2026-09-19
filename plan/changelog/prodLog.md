@@ -4,6 +4,25 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] Listings need at least 3 photos to publish (#131)
+
+### TL;DR
+
+**New publish rule, no migration.** Publishing a listing with fewer than 3 photos returns `422 LISTING_TOO_FEW_PHOTOS`, with `meta.required` and `meta.current`. Video doesn't count, and photos still processing do. Live listings aren't affected. **Deploy after #142 (#143)**: this rule reads a platform setting, and before #142 those reads failed with a 500 on the production cache store.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan db:seed --class=PlatformSettingSeeder`: registers the new admin-tunable setting `media.min_photos_to_publish`. Safe to re-run; it never overwrites an override. Without it the rule still applies at the config default, but admins can't tune it.
+- [ ] Optional env: `MEDIA_MIN_PHOTOS_TO_PUBLISH` (default `3`; `0` disables).
+- [ ] Client: the listing editor should read `meta` from the refusal to tell the agent how many photos to add.
+
+### API change
+
+| Endpoint | Change |
+|---|---|
+| `POST /listings/{id}/publish` | New refusal `422 LISTING_TOO_FEW_PHOTOS` with `meta: {required, current}` |
+| `GET /admin/settings` | Lists 7 settings; `media.min_photos_to_publish` is new |
+
 ## [2026-09-19] Fix: platform settings broke after the first read (#142)
 
 ### TL;DR
