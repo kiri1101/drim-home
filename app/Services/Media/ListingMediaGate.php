@@ -21,14 +21,20 @@ use Illuminate\Support\Collection;
  *
  * **Every refusal names the offending photo.** "One of your photos is too small"
  * is not actionable when there are ten of them.
+ *
+ * The minimum photo count (#131) is checked first and on its own terms: it is a
+ * product rule, not a quality heuristic, so the `media.gates.enabled` switch
+ * does not turn it off.
  */
 class ListingMediaGate
 {
     /**
-     * @throws BusinessRuleException when a photo would embarrass the listing
+     * @throws BusinessRuleException when the listing has too few photos, or a photo would embarrass it
      */
     public function assertPublishable(MarketActivity $listing): void
     {
+        $this->assertEnoughPhotos($listing);
+
         if (! config('media.gates.enabled', true)) {
             return;
         }
@@ -42,6 +48,39 @@ class ListingMediaGate
         $this->assertLargeEnough($photos);
         $this->assertSharpEnough($photos);
         $this->assertNoNearDuplicates($photos);
+    }
+
+    /**
+     * At least `media.min_photos_to_publish` images (#131, decision D5).
+     *
+     * Counts every image on the listing and its property, **processed or not**,
+     * unlike the quality checks below: refusing because a worker hasn't reached
+     * an upload yet would make queue lag look like a rejected listing. Video
+     * doesn't count, since a feed tile is a photo.
+     *
+     * The refusal carries the numbers in `meta` so the editor can say "add 2
+     * more" rather than restate the rule.
+     */
+    private function assertEnoughPhotos(MarketActivity $listing): void
+    {
+        $required = (int) platform_setting('media.min_photos_to_publish', 3);
+
+        $current = ($listing->property?->media ?? collect())
+            ->merge($listing->media)
+            ->filter(fn (Media $m): bool => $m->type === MediaType::IMAGE)
+            ->count();
+
+        if ($current >= $required) {
+            return;
+        }
+
+        $missing = $required - $current;
+
+        throw new BusinessRuleException(
+            "This listing has {$current} ".($current === 1 ? 'photo' : 'photos')." and needs at least {$required} to be published. Add {$missing} more.",
+            'LISTING_TOO_FEW_PHOTOS',
+            ['required' => $required, 'current' => $current],
+        );
     }
 
     /**

@@ -77,6 +77,28 @@ class VisitConfirmationService
     }
 
     /**
+     * Expire PENDING requests whose visit time has passed (#50). Returns the
+     * number expired.
+     *
+     * No trust penalty and no VisitNoShow: an unanswered request is not a
+     * no-show, since nobody agreed to be anywhere. What expiring buys is the
+     * renter's `max_concurrent_pending` slot, which a request the agent never
+     * answered held forever. No grace window either: `accept()` refuses once
+     * the time has passed, so by then the request is already dead.
+     *
+     * One bulk UPDATE, not a chunked scan: nothing is loaded into memory, and
+     * the `status` predicate is re-checked per row under PostgreSQL's
+     * READ COMMITTED, so a concurrent accept() that commits first is skipped.
+     */
+    public function expireUnanswered(?Carbon $at = null): int
+    {
+        return Visit::query()
+            ->where('status', VisitStatus::PENDING->value)
+            ->where('scheduled_at', '<=', $at ?? Carbon::now())
+            ->update(['status' => VisitStatus::EXPIRED->value]);
+    }
+
+    /**
      * Apply the no-show penalty + state transition for a single visit. Public
      * so future flows (e.g. an admin "force-expire" action) can reuse it.
      */

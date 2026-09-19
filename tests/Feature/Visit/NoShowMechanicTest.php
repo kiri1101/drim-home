@@ -3,12 +3,15 @@
 declare(strict_types=1);
 
 use App\Enums\VisitStatus;
+use App\Events\Visit\VisitNoShow;
+use App\Models\MarketActivity;
 use App\Models\TrustScore;
 use App\Models\User;
 use App\Models\Visit;
 use App\Services\Visit\VisitConfirmationService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 
 uses(RefreshDatabase::class);
 
@@ -151,4 +154,66 @@ it('exposes the real no_show_count on VisitResource (agent view)', function () {
     $response = $this->actingAs($agent)->getJson("/api/v1/visits/{$visit->uuid}")->assertOk();
 
     expect($response->json('data.renter.no_show_count'))->toBe(2);
+});
+
+// ── #129 (D2) the agent branch, reached through the API ──────────
+//
+// Every test above builds its visit with the factory. Until #129 the agent
+// branch was only reachable that way: accepting a request stamped
+// agent_confirmed_at, so no SCHEDULED visit produced by the API could ever
+// be "confirmed by the renter only". This walks the real path instead.
+
+it('penalises an agent who accepted and never turned up, end to end through the API', function () {
+    $agent = User::factory()->create();
+    $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
+    $renter = User::factory()->identityVerified()->create();
+
+    $visitId = $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(2)->toISOString(),
+    ])->assertCreated()->json('data.id');
+
+    $this->actingAs($agent)->postJson("/api/v1/visits/{$visitId}/accept")->assertOk();
+
+    $this->travel(2)->days();
+    $this->travel(1)->hours();
+    $this->actingAs($renter)->postJson("/api/v1/visits/{$visitId}/confirm")->assertOk();
+
+    $this->travel(2)->days();
+    $this->artisan('visits:process-confirmations')->assertSuccessful();
+
+    expect(Visit::query()->where('uuid', $visitId)->firstOrFail()->status)->toBe(VisitStatus::EXPIRED);
+    expect(TrustScore::query()->where('user_id', $agent->id)->value('no_show_count'))->toBe(1);
+    expect(TrustScore::query()->where('user_id', $renter->id)->value('no_show_count') ?? 0)->toBe(0);
+});
+
+// ── #50 requests the agent never answered ────────────────────────
+
+it('expires an unanswered request once its time has passed, and leaves future ones pending', function () {
+    Event::fake([VisitNoShow::class]);
+
+    $lapsed = Visit::factory()->pending()->create(['scheduled_at' => now()->subHour()]);
+    $upcoming = Visit::factory()->pending()->create(['scheduled_at' => now()->addHour()]);
+    // Accepted and just held, so still inside its confirmation grace window.
+    $accepted = Visit::factory()->scheduled()->create(['scheduled_at' => now()->subHour()]);
+
+    $this->artisan('visits:process-confirmations')
+        ->expectsOutputToContain('Expired 1 unanswered request(s).')
+        ->assertSuccessful();
+
+    expect($lapsed->refresh()->status)->toBe(VisitStatus::EXPIRED);
+    expect($upcoming->refresh()->status)->toBe(VisitStatus::PENDING);
+    expect($accepted->refresh()->status)->toBe(VisitStatus::SCHEDULED);
+});
+
+it('does not count an unanswered request as anyone\'s no-show', function () {
+    Event::fake([VisitNoShow::class]);
+
+    $visit = Visit::factory()->pending()->create(['scheduled_at' => now()->subDays(2)]);
+
+    $this->artisan('visits:process-confirmations')->assertSuccessful();
+
+    expect(TrustScore::query()->where('user_id', $visit->agent_id)->value('no_show_count') ?? 0)->toBe(0);
+    expect(TrustScore::query()->where('user_id', $visit->renter_id)->value('no_show_count') ?? 0)->toBe(0);
+    Event::assertNotDispatched(VisitNoShow::class);
 });

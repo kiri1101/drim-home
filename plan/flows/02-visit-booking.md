@@ -7,7 +7,7 @@ flowchart TB
   subgraph RENTER["Renter"]
     R1["Browse listing"]
     R2["POST /visits"]
-    R3["POST /visits/{id}/confirm"]
+    R3["POST /visits/{id}/confirm<br/>(attendance, after scheduled_at)"]
     R4["POST /visits/{id}/dispute"]
   end
 
@@ -25,7 +25,8 @@ flowchart TB
   end
 
   subgraph AGENT["Agent"]
-    A1["POST /visits/{id}/confirm"]
+    A1["POST /visits/{id}/accept<br/>(before scheduled_at)"]
+    A2["POST /visits/{id}/confirm<br/>(attendance, after scheduled_at)"]
   end
 
   subgraph SCHEDULED["Nightly — visits:process-confirmations 02:00"]
@@ -34,6 +35,8 @@ flowchart TB
     N3["Renter no_show_count++"]
     N4["Agent no_show_count++"]
     N5["Visit EXPIRED"]
+    P1{"PENDING past<br/>scheduled_at?"}
+    P2["Visit EXPIRED<br/>(no penalty)"]
   end
 
   subgraph ADMIN["Admin"]
@@ -55,9 +58,13 @@ flowchart TB
   G6 -->|at cap| E6["429 TOO_MANY_PENDING_VISITS"]
   G6 -->|under cap| V1
   V1 --> A1 --> V2
+  V1 --> P1
+  P1 -->|yes| P2
   V2 --> R3
+  V2 --> A2
   V2 --> N1
   R3 -->|both confirmed| V3
+  A2 -->|both confirmed| V3
   N1 -->|yes| N2
   N2 -->|only renter| N4
   N2 -->|only agent| N3
@@ -74,30 +81,33 @@ flowchart TB
 | Gate | Backing code | Client sees |
 |---|---|---|
 | Identity verified | `verified.id` middleware | `403 IDENTITY_VERIFICATION_REQUIRED` |
-| Listing active | `VisitService:250` | `422 LISTING_NOT_ACTIVE` |
-| Not own listing | `VisitService:254` | `422 CANNOT_BOOK_OWN_LISTING` |
-| Same country | `VisitService:274` | `422 CROSS_COUNTRY_BOOKING` |
-| No duplicate | `VisitService:267` | `422 DUPLICATE_ACTIVE_VISIT` |
-| Concurrent cap | `VisitService:307`, `visits.max_concurrent_pending` | `429 TOO_MANY_PENDING_VISITS` |
-| Confirmable state | `VisitService:99` | `422 VISIT_NOT_CONFIRMABLE` / `VISIT_ALREADY_CONFIRMED` |
-| Disputable state | `VisitService:174` | `422 VISIT_NOT_DISPUTABLE` |
+| Listing active | `VisitService:288` | `422 LISTING_NOT_ACTIVE` |
+| Not own listing | `VisitService:292` | `422 CANNOT_BOOK_OWN_LISTING` |
+| Same country | `VisitService:312` | `422 CROSS_COUNTRY_BOOKING` |
+| No duplicate | `VisitService:305` | `422 DUPLICATE_ACTIVE_VISIT` |
+| Concurrent cap | `VisitService:330`, `visits.max_concurrent_pending` | `429 TOO_MANY_PENDING_VISITS` |
+| Acceptable (agent only, `PENDING`, time ahead) | `VisitPolicy::accept`, `VisitService:107`, `:111` | `403` / `422 VISIT_NOT_ACCEPTABLE` / `VISIT_TIME_PASSED` |
+| Confirmable (`SCHEDULED`, time arrived) | `VisitService:152`, `:156` | `422 VISIT_NOT_CONFIRMABLE` / `VISIT_NOT_STARTED` / `VISIT_ALREADY_CONFIRMED` |
+| Disputable state | `VisitService:212` | `422 VISIT_NOT_DISPUTABLE` |
 
-## ⚠️ One branch above can't happen (found 2026-09-16, open as wireframe decision D2)
+## ✅ Fixed in #129: accepting is not attending (decision D2)
 
-The diagram draws `A1` as a single agent action, and as built that's accurate: there is only `POST /visits/{id}/confirm`. When the agent calls it on a `PENDING` visit, it moves the visit to `SCHEDULED` **and** stamps `agent_confirmed_at`. Accepting a request and attending the visit are the same write.
+Until #129 the agent had one call, `POST /visits/{id}/confirm`, and on a `PENDING` visit it both moved the visit to `SCHEDULED` **and** stamped `agent_confirmed_at`. Every scheduled visit therefore already carried the agent's confirmation, so `N2 → "only renter" → N4` (agent no-show) could never happen and the sweep only ever penalised renters. A renter could also confirm a pending request, and the agent's acceptance then completed a visit that never took place.
 
-So every `SCHEDULED` visit the nightly job sees already carries the agent's confirmation, and **`N2 → "only renter" → N4` (agent no-show) is unreachable**. The job can only ever penalise the renter. Two more consequences follow:
+As built now:
 
-- a renter can confirm straight after acceptance, before the visit time, which completes the visit and unlocks a review
-- `scheduled_at` is optional at booking and nothing sets it later; `processOverdue()` skips null times, so an untimed visit never expires
+- **`accept`** (agent only) moves `PENDING → SCHEDULED` and records nothing else. It is refused once `scheduled_at` has passed.
+- **`confirm`** records attendance only: `SCHEDULED` visits, once `scheduled_at` has arrived.
+- **`scheduled_at` is required** at booking, so every visit can expire.
+- **Unanswered requests expire** (`P1 → P2`, #50) in the same nightly run, with no trust penalty: nobody agreed to be anywhere. It frees the renter's pending slot.
 
-`NoShowMechanicTest` covers the agent branch with `VisitFactory::scheduled()`, which builds a `SCHEDULED` visit without `agent_confirmed_at`, a state the API can't produce. The proposed fix (separate `accept` and `confirm`, with the time required) is waiting on the user's decision in the round-2 wireframes. Until then this diagram stays as-built.
+`NoShowMechanicTest` proves the agent branch through the API (book → accept → renter confirms → sweep), and `VisitFactory` now only builds states the API can produce.
 
 ## What this changes for the UI
 
 **Six distinct refusals on one button.** Booking can fail six ways with six codes, and they need six different messages — "verify your identity" and "you already have too many pending visits" are unrelated problems with unrelated remedies. A generic error toast wastes all of this.
 
-**Confirmation is mutual and order-independent.** `PENDING → SCHEDULED` happens when the agent confirms; `→ COMPLETED` when both have. Either party can be the one waiting, so the visit card needs a state that reads correctly from both sides — "waiting for them" vs "waiting for you" is the single most important thing on that screen.
+**Confirmation is mutual and order-independent.** `PENDING → SCHEDULED` happens when the agent accepts; `→ COMPLETED` when both have confirmed attendance, which neither can do before the visit time. Either party can be the one waiting, so the visit card needs a state that reads correctly from both sides — "waiting for them" vs "waiting for you" is the single most important thing on that screen.
 
 **The nightly job is invisible and consequential.** Nobody triggers `EXPIRED`; it happens at 02:00 UTC to visits nobody confirmed, and it moves a permanent counter on someone's trust score. The UI has an obligation to warn *before* that, because the penalty is applied silently and cannot be appealed except through dispute.
 

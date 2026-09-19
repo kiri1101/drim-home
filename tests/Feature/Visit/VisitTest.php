@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Enums\VisitStatus;
 use App\Models\Country;
 use App\Models\IdentityVerification;
 use App\Models\MarketActivity;
@@ -42,6 +43,7 @@ it('rejects booking on inactive listing', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertUnprocessable()
         ->assertJsonPath('code', 'LISTING_NOT_ACTIVE');
 });
@@ -52,6 +54,7 @@ it('rejects booking on own listing', function () {
 
     $this->actingAs($agent)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertUnprocessable()
         ->assertJsonPath('code', 'CANNOT_BOOK_OWN_LISTING');
 });
@@ -63,10 +66,12 @@ it('rejects duplicate active visit for same listing', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertCreated();
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertUnprocessable()
         ->assertJsonPath('code', 'DUPLICATE_ACTIVE_VISIT');
 });
@@ -91,6 +96,7 @@ it('rejects booking when renter and listing are in different countries', functio
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertUnprocessable()
         ->assertJsonPath('code', 'CROSS_COUNTRY_BOOKING');
 });
@@ -104,6 +110,7 @@ it('rejects booking from a renter who is not identity-verified', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertForbidden()
         ->assertJsonPath('code', 'IDENTITY_VERIFICATION_REQUIRED');
 
@@ -118,6 +125,7 @@ it('rejects booking from a renter whose verification is only pending', function 
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertForbidden()
         ->assertJsonPath('code', 'IDENTITY_VERIFICATION_REQUIRED');
 });
@@ -161,18 +169,12 @@ it('rejects cancellation of completed visit', function () {
 
 // ── Confirmation ─────────────────────────────────────────────────
 
-it('allows agent to confirm a pending visit (moves to scheduled)', function () {
-    $agent = User::factory()->create();
-    $visit = Visit::factory()->pending()->create(['agent_id' => $agent->id]);
-
-    $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
-        ->assertOk()
-        ->assertJsonPath('data.status', 'scheduled');
-});
-
 it('allows renter to confirm a visit with GPS coordinates', function () {
     $renter = User::factory()->create();
-    $visit = Visit::factory()->scheduled()->create(['renter_id' => $renter->id]);
+    $visit = Visit::factory()->scheduled()->create([
+        'renter_id' => $renter->id,
+        'scheduled_at' => now()->subHour(),
+    ]);
 
     $this->actingAs($renter)->postJson("/api/v1/visits/{$visit->uuid}/confirm", [
         'latitude' => 4.0511,
@@ -213,6 +215,112 @@ it('rejects confirmation from unauthorized user', function () {
 
     $this->actingAs($stranger)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
         ->assertForbidden();
+});
+
+// ── #129 (D2) accepting a request is not attending the visit ─────
+
+it('lets the agent accept a pending visit without recording attendance', function () {
+    $agent = User::factory()->create();
+    $visit = Visit::factory()->pending()->create(['agent_id' => $agent->id]);
+
+    $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/accept")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'scheduled')
+        ->assertJsonPath('data.agent_confirmed_at', null);
+
+    expect($visit->refresh()->agent_confirmed_at)->toBeNull();
+});
+
+it('forbids the renter from accepting their own request', function () {
+    $renter = User::factory()->create();
+    $visit = Visit::factory()->pending()->create(['renter_id' => $renter->id]);
+
+    $this->actingAs($renter)->postJson("/api/v1/visits/{$visit->uuid}/accept")
+        ->assertForbidden();
+
+    expect($visit->refresh()->status)->toBe(VisitStatus::PENDING);
+});
+
+it('refuses to accept a visit that is no longer pending', function () {
+    $agent = User::factory()->create();
+    $visit = Visit::factory()->scheduled()->create(['agent_id' => $agent->id]);
+
+    $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/accept")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_ACCEPTABLE');
+});
+
+it('refuses to accept a request whose visit time has already passed', function () {
+    $agent = User::factory()->create();
+    $visit = Visit::factory()->pending()->create([
+        'agent_id' => $agent->id,
+        'scheduled_at' => now()->subMinute(),
+    ]);
+
+    $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/accept")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_TIME_PASSED');
+
+    expect($visit->refresh()->status)->toBe(VisitStatus::PENDING);
+});
+
+it('refuses an agent confirm on a pending visit, so confirming no longer accepts', function () {
+    $agent = User::factory()->create();
+    $visit = Visit::factory()->pending()->create(['agent_id' => $agent->id]);
+
+    $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_CONFIRMABLE');
+
+    $visit->refresh();
+    expect($visit->status)->toBe(VisitStatus::PENDING);
+    expect($visit->agent_confirmed_at)->toBeNull();
+});
+
+it('does not complete a visit when the renter confirms early and the agent then accepts', function () {
+    $renter = User::factory()->create();
+    $agent = User::factory()->create();
+    $visit = Visit::factory()->pending()->create([
+        'renter_id' => $renter->id,
+        'agent_id' => $agent->id,
+    ]);
+
+    $this->actingAs($renter)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_CONFIRMABLE');
+
+    $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/accept")
+        ->assertOk()
+        ->assertJsonPath('data.status', 'scheduled');
+
+    expect($visit->refresh()->renter_confirmed_at)->toBeNull();
+});
+
+it('refuses attendance confirmation before the visit time', function () {
+    $renter = User::factory()->create();
+    $visit = Visit::factory()->scheduled()->create([
+        'renter_id' => $renter->id,
+        'scheduled_at' => now()->addHour(),
+    ]);
+
+    $this->actingAs($renter)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'VISIT_NOT_STARTED');
+
+    expect($visit->refresh()->renter_confirmed_at)->toBeNull();
+});
+
+it('requires a visit time at booking', function () {
+    $agent = User::factory()->create();
+    $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
+    $renter = User::factory()->identityVerified()->create();
+
+    $this->actingAs($renter)->postJson('/api/v1/visits', [
+        'market_activity_id' => $listing->uuid,
+    ])->assertUnprocessable()
+        ->assertJsonValidationErrors('scheduled_at');
+
+    expect(Visit::query()->count())->toBe(0);
 });
 
 // ── Dispute ──────────────────────────────────────────────────────
@@ -297,6 +405,7 @@ it('allows up to max_concurrent_pending pending visits per renter', function () 
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertCreated();
 
     expect(Visit::where('renter_id', $renter->id)->count())->toBe(3);
@@ -312,6 +421,7 @@ it('rejects a 4th concurrent pending booking with 429', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertStatus(429)
         ->assertJsonPath('code', 'TOO_MANY_PENDING_VISITS');
 
@@ -328,6 +438,7 @@ it('counts SCHEDULED visits against the throttle', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertStatus(429)
         ->assertJsonPath('code', 'TOO_MANY_PENDING_VISITS');
 });
@@ -347,6 +458,7 @@ it('reopens a slot when a pending visit is cancelled', function () {
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertCreated();
 });
 
@@ -362,6 +474,7 @@ it('reopens a slot when a visit is completed', function () {
     // 3 visits total, but only 2 are pending/scheduled — booking 4th total/3rd pending is OK.
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertCreated();
 });
 
@@ -376,6 +489,7 @@ it('throttle is scoped per renter — another renter is pendings do not count', 
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
+        'scheduled_at' => now()->addDays(3)->toISOString(),
     ])->assertCreated();
 });
 

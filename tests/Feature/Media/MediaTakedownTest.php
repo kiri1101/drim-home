@@ -27,6 +27,11 @@ beforeEach(function (): void {
     Storage::fake('local');
     Storage::fake('public');
     Notification::fake();
+
+    // Each fixture carries one photo so what is hidden and restored stays
+    // traceable. The minimum photo count (#131) has its own tests in
+    // MinimumPhotosToPublishTest, so it is switched off here.
+    config(['media.min_photos_to_publish' => 0]);
 });
 
 function takedownAgent(): User
