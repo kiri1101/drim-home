@@ -48,6 +48,95 @@ The seeders can now only set defaults for a **fresh** install, and running a see
   - `EndToEndLifecycleTest`: trial → grace → lapse and pay-in-grace moved from Renter Premium + `ai_alerts` (an unenforced feature) to Agent Pro + `max_active_listings`, the one limit that actually gates anything
   - `PlanSchemaTest` no longer asserts every plan is active
 
+## [2026-09-19] #129: accepting a visit is no longer attending it (decision D2, also closes #50)
+
+**Scope:** `VisitService` (new `accept()`, `confirm()` narrowed), `VisitPolicy::accept`, `VisitController::accept`, new route `POST /visits/{visit}/accept`, `BookVisitRequest` (`scheduled_at` required), `VisitConfirmationService::expireUnanswered()`, `visits:process-confirmations`, `VisitFactory`, `plan/flows/02-visit-booking.md`, `plan/flows/lifecycles.md`. No migration. Suite **910 → 920 / 2364 → 2405**, all green.
+
+### The bug
+
+`POST /visits/{id}/confirm` did two jobs. Called by the agent on a `PENDING` visit, it moved the visit to `SCHEDULED` **and** stamped `agent_confirmed_at`. Accepting a request was recorded as attending it.
+
+- **Agents could never be penalised for a no-show.** Every `SCHEDULED` visit already carried the agent's confirmation, so `processOverdue()`'s "only the renter confirmed → the agent no-showed" branch was unreachable. The trust score punished only renters.
+- **A visit could complete before it happened.** The renter confirms the pending request, then the agent accepts, and that acceptance satisfies "both confirmed". The visit is `COMPLETED` at acceptance time and a review unlocks.
+- **Untimed visits lived forever.** `scheduled_at` was optional with no setter, and the sweep skips nulls.
+- **The tests hid it.** The agent-branch test built a `SCHEDULED` visit without `agent_confirmed_at` through the factory, a state the API could not produce.
+
+### The fix
+
+| Call | Who | Allowed when | Does |
+|---|---|---|---|
+| `POST /visits/{id}/accept` (new) | agent only (`VisitPolicy::accept`) | `PENDING`, `scheduled_at` still ahead | `→ SCHEDULED`, nothing else |
+| `POST /visits/{id}/confirm` | either party | `SCHEDULED`, `scheduled_at` has arrived | stamps that party's attendance; both → `COMPLETED` |
+
+New refusal codes, all `422`: `VISIT_NOT_ACCEPTABLE` (not pending), `VISIT_TIME_PASSED` (accepting after the time), `VISIT_NOT_STARTED` (confirming before the time). `confirm` on a `PENDING` visit is now `VISIT_NOT_CONFIRMABLE`. Both checks run after `lockForUpdate`, like the existing post-lock status re-check (#13).
+
+**Accepting after the time is refused, not allowed.** Accepting late would create a `SCHEDULED` visit in the past that both parties could confirm straight away. The agent cancels, and the renter books a new time.
+
+### #50 folded in: unanswered requests expire
+
+`expireUnanswered()` runs in the same nightly command and sets `PENDING` visits whose `scheduled_at` has passed to `EXPIRED`. **No trust penalty and no `VisitNoShow`**: nobody agreed to be anywhere. It frees the renter's `max_concurrent_pending` slot, which a request the agent never answered used to hold forever. There's no grace window, because `accept()` already refuses at `scheduled_at`. It's one bulk `UPDATE`, not a chunked scan: nothing is loaded into memory, and PostgreSQL re-checks the `status` predicate per row, so a concurrent `accept()` that commits first is skipped. The command prints a second line, `Expired N unanswered request(s).`
+
+### Factory
+
+`VisitFactory::scheduled()` (accepted, visit ahead, no confirmations) is now a reachable state as-is. `agentConfirmed()`, `renterConfirmed()` and `bothConfirmed()` now put `scheduled_at` two hours in the past, with confirmations after it, because a confirmation on a future visit can no longer happen.
+
+### Tests
+
+- **8 new in `VisitTest`:** accept without attendance, renter forbidden to accept, accept refused when not pending, accept refused after the time, agent confirm refused on pending, the early-renter-confirm scenario, confirm refused before the time, time required at booking.
+- **3 new in `NoShowMechanicTest`:**
+  - The agent no-show branch **end to end through the API**: book → accept → travel past the time → renter confirms → travel past grace → command.
+  - Unanswered requests expire while future requests and in-grace accepted visits stay untouched. A mutation check confirmed that dropping the `status` filter fails this test.
+  - An unanswered request is nobody's no-show.
+- **Replaced:** "allows agent to confirm a pending visit (moves to scheduled)", which asserted the bug.
+- **Updated:** 14 booking calls in `VisitTest` and 1 in `AdminSettingsConfigTest` now send the required `scheduled_at`, and the GPS-confirm test uses a visit whose time has passed.
+
+## [2026-09-19] #131: at least 3 photos to publish (decision D5)
+
+**Scope:** `ListingMediaGate::assertEnoughPhotos()`, `config/media.php` (`min_photos_to_publish`), `PlatformSettingSeeder` (7th admin-tunable setting), `BusinessRuleException` (optional `meta`), `MarketActivityFactory::withPhotos()`, new `tests/Feature/Listing/MinimumPhotosToPublishTest.php`, 7 test files adjusted, `plan/media-pipeline.md`. Stacked on #142 (#143), because the rule reads a platform setting and #142 is what makes those readable in production. No migration. Suite **912 → 918 / 2368 → 2382**, all green.
+
+### The rule
+
+`ListingMediaGate::assertPublishable()` checks the count **first**, before the `media.gates.enabled` early return:
+- **What counts:** every `IMAGE` on the listing and its property, processed or not; video doesn't count.
+- **Refusal:** `422 LISTING_TOO_FEW_PHOTOS` with `meta: {required, current}`.
+- **The threshold** is `platform_setting('media.min_photos_to_publish', 3)`: config default 3 (`MEDIA_MIN_PHOTOS_TO_PUBLISH`), seeded as an admin-tunable setting, and `0` turns it off.
+
+Why each choice:
+- **Unprocessed photos count.** Otherwise a slow queue worker would look like a rejected listing, the same reason the quality gates skip them.
+- **Independent of the gates switch.** That switch disables quality heuristics; this is a product rule.
+- **`meta` on `BusinessRuleException`.** It's a new optional constructor argument, rendered only when non-empty, so every existing refusal's JSON is unchanged. It lets the editor say "add 2 more" instead of repeating the rule.
+
+### Tests
+
+- **New `MinimumPhotosToPublishTest` (6):** the refusal and its `meta`, the exact-minimum boundary with unprocessed photos, video not counted, listing and property photos counted together, still enforced with the gates off, and the admin setting honoured end to end through `PATCH /admin/settings/media.min_photos_to_publish`.
+- **`PublishGateTest` and `MediaTakedownTest`** set the minimum to `0` in `beforeEach`, with a comment. Their fixtures are deliberately one or two photos, to isolate a quality heuristic or keep what's hidden and restored traceable. "Does not block a listing that has no photos at all" is renamed to "has no quality objection…", because D5 has now taken the product decision it deferred.
+- **Publish tests about other concerns** (quota, approval, admin allowance, the basic publish) use the new `MarketActivityFactory::withPhotos()`: 3 unprocessed images on the listing's property.
+- **`AdminSettingsConfigTest`:** 7 tunable settings, not 6.
+- **A helper-name collision** (`publishingAgent()` already exists in `ReportFreezesPublishingTest`) crashed the whole suite with "cannot redeclare". The new file's helpers are prefixed `minPhotos*`.
+
+## [2026-09-19] #142: `platform_setting()` threw on every cache hit
+
+**Scope:** `app/Services/Setting/PlatformSettingService.php`, 2 tests in `tests/Feature/Admin/AdminSettingsConfigTest.php`. No migration, no config change. Suite **910 → 912 / 2364 → 2368**, all green.
+
+### The bug
+
+`PlatformSettingService::all()` cached the settings table as a Collection of **Eloquent models**, with `rememberForever`. `config/cache.php` sets `serializable_classes => false`, so the `database` store (the production default, and the local `.env`) hands any cached object back as `__PHP_Incomplete_Class`. The first `platform_setting()` call computed and stored the payload. **Every call after it threw a `TypeError`** until the cache was flushed, and an admin setting update only flushed it until the next read.
+
+That sits under visit booking (`BookVisitRequest`), the pending-visit cap, the nightly visit sweep, the subscription grace window and verification attempts. Reproduced locally with `tinker` before fixing.
+
+Found while starting #131, which adds a setting read to the listing publish path. It's the second instance of the #33 trap, and the only payload in `app/` that broke the scalars/arrays rule: the others cache `true` (OAuth state) and an array (admin metrics).
+
+### The fix
+
+- **The cache holds plain data:** `key => ['value' => ?string, 'type' => string]`. `get()` casts through `SettingValueType::from($type)->cast()`, exactly as before. Callers only use `get()` and `flush()`, so nothing else changes.
+- **The cache key is versioned (`platform_settings.v2`).** The old key was cached forever. Any environment that already stored the model payload would keep reading it after the deploy and throw the same error. A new key means stale entries are never read, with no cache-clearing step anyone has to remember.
+
+### Tests
+
+Both flip `cache.default` to `database`, the pattern from `AdminMetricsTest` (#33), because the suite's `array` store never serializes:
+- **Read twice** through the real store (miss, then hit), with an override and a config fallback. It reproduced the production `TypeError` before the fix.
+- **A stale entry under the old key is ignored.** A mutation check (putting the old key back) confirms the test fails. The first version of this test didn't catch that mutation, because it flushed after planting the stale entry, and with the old key the flush deleted it. It now flushes first.
+
 ## [2026-09-16] The S3 filesystem adapter was never installed
 
 **Scope:** `league/flysystem-aws-s3-v3` added, `simplexml` added to the CI extension list, `tests/Feature/Media/S3DiskTest.php`. No application code or config changed. Suite **909 → 910 / 2361 → 2364**, all green.

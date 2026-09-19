@@ -33,13 +33,14 @@ stateDiagram-v2
 
 ```mermaid
 stateDiagram-v2
-  [*] --> PENDING: POST /visits
-  PENDING --> SCHEDULED: agent confirms
+  [*] --> PENDING: POST /visits (time required)
+  PENDING --> SCHEDULED: agent accepts, before the visit time
   PENDING --> CANCELLED: either party cancels
-  PENDING --> DISPUTED: either party disputes
-  SCHEDULED --> COMPLETED: both parties confirmed
+  PENDING --> DISPUTED: renter disputes
+  PENDING --> EXPIRED: nightly sweep, time passed unanswered (no penalty)
+  SCHEDULED --> COMPLETED: both parties confirmed attendance
   SCHEDULED --> CANCELLED: either party cancels
-  SCHEDULED --> DISPUTED: either party disputes
+  SCHEDULED --> DISPUTED: renter disputes
   SCHEDULED --> EXPIRED: nightly sweep, unconfirmed past grace
   DISPUTED --> CANCELLED: admin upholds
   DISPUTED --> COMPLETED: admin dismisses
@@ -48,7 +49,9 @@ stateDiagram-v2
   EXPIRED --> [*]
 ```
 
-**Only `EXPIRED` has no human actor.** It is applied by `visits:process-confirmations` at 02:00 UTC and carries a trust-score penalty. Everything else is somebody pressing a button.
+**Accepting is not attending (#129).** `POST /visits/{id}/accept` only schedules. Attendance is `POST /visits/{id}/confirm`, allowed on a `SCHEDULED` visit once `scheduled_at` has passed. Before #129 one call did both, so the agent-no-show branch of the sweep was unreachable.
+
+**Only `EXPIRED` has no human actor.** It is applied by `visits:process-confirmations` at 02:00 UTC. From `SCHEDULED` it carries a trust-score penalty. From `PENDING` it carries none (#50): nobody agreed to be anywhere, and expiring the request only frees the renter's pending slot. Everything else is somebody pressing a button.
 
 Non-terminal states are `PENDING` and `SCHEDULED` — those are what the concurrent-booking cap counts, and what the duplicate-visit check looks for.
 

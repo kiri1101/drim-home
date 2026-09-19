@@ -156,11 +156,16 @@ Variance of the Laplacian, computed by hand rather than with `imageconvolution()
 
 The score is **unitless and content-dependent**: a photo of a blank wall scores low while being perfectly in focus. So the floor catches "clearly unusable", never "not studio quality". Interiors in Douala are often dim, and a heuristic that rejects dim rooms rejects honest listings — a false positive costs an agent their listing, a false negative costs one soft photo. **Tune against real `media.sharpness` values before raising it.**
 
-### Not taken here
+### Minimum photo count (#131, decision D5)
 
-**A minimum photo count is a product decision, not a quality one.** Nothing to inspect means nothing to refuse, and a listing with no photos still publishes. If a floor is wanted, it belongs with the tile ladder.
+**A listing needs at least 3 photos to publish** (`LISTING_TOO_FEW_PHOTOS`, 422). The refusal carries `meta.required` and `meta.current`, so the editor can say "add 2 more". It was deliberately left out of the quality gates above, because it's a product decision, not a quality one. D5 took that decision alongside the tile ladder (3–5 photos standard, 6–9 tall, 10+ with a strip).
 
-Everything is switchable: `MEDIA_GATES_ENABLED=false`, and each threshold has its own env var.
+- **Counts every image on the listing and its property, processed or not.** The quality gates skip unprocessed uploads for the same reason: refusing because a worker is behind would make queue lag look like a rejected listing. Concealed photos count too, since they come back on publish (#113). Video doesn't count.
+- **Checked first, and not switched off by `MEDIA_GATES_ENABLED=false`.** That switch disables the quality heuristics, and the minimum is a product rule.
+- **Admin-tunable at runtime:** the platform setting `media.min_photos_to_publish` (config default `MEDIA_MIN_PHOTOS_TO_PUBLISH=3`; `0` turns it off).
+- **Live listings are grandfathered.** The check runs at publish only, and live listings are edit-frozen anyway (#102).
+
+The quality gates are switchable: `MEDIA_GATES_ENABLED=false`, and each threshold has its own env var.
 
 ## Known gaps
 

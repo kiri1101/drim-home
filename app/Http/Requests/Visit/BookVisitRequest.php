@@ -23,7 +23,7 @@ class BookVisitRequest extends FormRequest
 
         return [
             'market_activity_id' => ['required', 'string', 'uuid'],
-            'scheduled_at' => ['nullable', 'date', 'after:now', "before:+{$maxDays} days"],
+            'scheduled_at' => ['required', 'date', 'after:now', "before:+{$maxDays} days"],
         ];
     }
 }

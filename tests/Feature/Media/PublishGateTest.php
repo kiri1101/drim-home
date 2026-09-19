@@ -20,6 +20,11 @@ beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
     Storage::fake('local');
     Storage::fake('public');
+
+    // These tests isolate one quality heuristic with one or two photos. The
+    // minimum photo count (#131) is a separate rule, tested on its own in
+    // MinimumPhotosToPublishTest, so it is switched off here.
+    config(['media.min_photos_to_publish' => 0]);
 });
 
 function gateAgent(): User
@@ -154,9 +159,10 @@ it('does not block on photos the pipeline has not reached yet', function () {
     expect(publish(draftFor($agent, $property))->status)->toBe(MarketActivityStatus::ACTIVE);
 });
 
-it('does not block a listing that has no photos at all', function () {
-    // A minimum photo count is a product decision, not a quality one, and is not
-    // taken here. Nothing to inspect must mean nothing to refuse.
+it('has no quality objection to a listing with no photos', function () {
+    // The minimum photo count is a product rule with its own test file (#131).
+    // With it off, the quality checks alone must not refuse: nothing to inspect
+    // means nothing to refuse.
     $agent = gateAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 

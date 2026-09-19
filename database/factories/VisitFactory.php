@@ -37,6 +37,10 @@ class VisitFactory extends Factory
         ]);
     }
 
+    /**
+     * Accepted by the agent, visit still ahead. Accepting records no
+     * attendance (#129), so neither confirmation is set.
+     */
     public function scheduled(): static
     {
         return $this->state(fn () => [
@@ -45,17 +49,24 @@ class VisitFactory extends Factory
         ]);
     }
 
+    /**
+     * Attendance can only be confirmed once the visit time has passed, so
+     * the confirmed states below put the visit in the past. A confirmation
+     * on a future visit is a state the API can't produce.
+     */
     public function agentConfirmed(): static
     {
         return $this->scheduled()->state(fn () => [
-            'agent_confirmed_at' => now(),
+            'scheduled_at' => now()->subHours(2),
+            'agent_confirmed_at' => now()->subHour(),
         ]);
     }
 
     public function renterConfirmed(): static
     {
         return $this->scheduled()->state(fn () => [
-            'renter_confirmed_at' => now(),
+            'scheduled_at' => now()->subHours(2),
+            'renter_confirmed_at' => now()->subHour(),
         ]);
     }
 
@@ -63,8 +74,9 @@ class VisitFactory extends Factory
     {
         return $this->scheduled()->state(fn () => [
             'status' => VisitStatus::COMPLETED,
-            'agent_confirmed_at' => now(),
-            'renter_confirmed_at' => now(),
+            'scheduled_at' => now()->subHours(2),
+            'agent_confirmed_at' => now()->subHour(),
+            'renter_confirmed_at' => now()->subHour(),
         ]);
     }
 

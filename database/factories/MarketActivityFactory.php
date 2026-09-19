@@ -9,6 +9,7 @@ use App\Enums\MarketActivityType;
 use App\Models\Country;
 use App\Models\Currency;
 use App\Models\MarketActivity;
+use App\Models\Media;
 use App\Models\Property;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -91,5 +92,17 @@ class MarketActivityFactory extends Factory
             'type' => MarketActivityType::SALE,
             'price' => fake()->randomFloat(2, 5000000, 100000000),
         ]);
+    }
+
+    /**
+     * Enough photos on the listing's property to publish (#131 requires 3 by
+     * default). The images are unprocessed, so the photo quality gates skip
+     * them and only the count applies.
+     */
+    public function withPhotos(int $count = 3): static
+    {
+        return $this->afterCreating(function (MarketActivity $listing) use ($count): void {
+            Media::factory()->count($count)->forProperty($listing->property)->create();
+        });
     }
 }
