@@ -4,6 +4,29 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #142: `platform_setting()` threw on every cache hit
+
+**Scope:** `app/Services/Setting/PlatformSettingService.php`, 2 tests in `tests/Feature/Admin/AdminSettingsConfigTest.php`. No migration, no config change. Suite **910 → 912 / 2364 → 2368**, all green.
+
+### The bug
+
+`PlatformSettingService::all()` cached the settings table as a Collection of **Eloquent models**, with `rememberForever`. `config/cache.php` sets `serializable_classes => false`, so the `database` store (the production default, and the local `.env`) hands any cached object back as `__PHP_Incomplete_Class`. The first `platform_setting()` call computed and stored the payload. **Every call after it threw a `TypeError`** until the cache was flushed, and an admin setting update only flushed it until the next read.
+
+That sits under visit booking (`BookVisitRequest`), the pending-visit cap, the nightly visit sweep, the subscription grace window and verification attempts. Reproduced locally with `tinker` before fixing.
+
+Found while starting #131, which adds a setting read to the listing publish path. It's the second instance of the #33 trap, and the only payload in `app/` that broke the scalars/arrays rule: the others cache `true` (OAuth state) and an array (admin metrics).
+
+### The fix
+
+- **The cache holds plain data:** `key => ['value' => ?string, 'type' => string]`. `get()` casts through `SettingValueType::from($type)->cast()`, exactly as before. Callers only use `get()` and `flush()`, so nothing else changes.
+- **The cache key is versioned (`platform_settings.v2`).** The old key was cached forever. Any environment that already stored the model payload would keep reading it after the deploy and throw the same error. A new key means stale entries are never read, with no cache-clearing step anyone has to remember.
+
+### Tests
+
+Both flip `cache.default` to `database`, the pattern from `AdminMetricsTest` (#33), because the suite's `array` store never serializes:
+- **Read twice** through the real store (miss, then hit), with an override and a config fallback. It reproduced the production `TypeError` before the fix.
+- **A stale entry under the old key is ignored.** A mutation check (putting the old key back) confirms the test fails. The first version of this test didn't catch that mutation, because it flushed after planting the stale entry, and with the old key the flush deleted it. It now flushes first.
+
 ## [2026-09-16] The S3 filesystem adapter was never installed
 
 **Scope:** `league/flysystem-aws-s3-v3` added, `simplexml` added to the CI extension list, `tests/Feature/Media/S3DiskTest.php`. No application code or config changed. Suite **909 → 910 / 2361 → 2364**, all green.

@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 use App\Models\AuditLog;
 use App\Models\MarketActivity;
+use App\Models\PlatformSetting;
 use App\Models\User;
 use App\Models\Visit;
+use App\Services\Setting\PlatformSettingService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 
 uses(RefreshDatabase::class);
 
@@ -43,6 +46,40 @@ it('returns the override once set, layered on top of config, and reverts when cl
         ->assertJsonPath('data.is_overridden', false);
 
     expect(platform_setting('subscription.grace_days'))->toBe(7);
+});
+
+it('resolves settings through the cache store production actually uses (#142)', function () {
+    /*
+     * config/cache.php sets `serializable_classes => false`, so the `database`
+     * store hands any cached object back as __PHP_Incomplete_Class. This suite
+     * runs the `array` store, which never serializes, so caching the settings
+     * as Eloquent models passed every test while every platform_setting() call
+     * after the first threw in production. Only the real store catches it: the
+     * first read below is a cache miss, every later one a hit through
+     * unserialize().
+     */
+    config(['cache.default' => 'database']);
+    PlatformSetting::query()->where('key', 'visits.max_concurrent_pending')->update(['value' => '5']);
+    $settings = app(PlatformSettingService::class);
+    $settings->flush();
+
+    expect(platform_setting('visits.max_concurrent_pending'))->toBe(5)
+        ->and(platform_setting('visits.max_concurrent_pending'))->toBe(5)
+        ->and(platform_setting('subscription.grace_days'))->toBe(7);
+
+    $settings->flush();
+});
+
+it('ignores a settings cache entry left over from before #142', function () {
+    // The old key was cached forever. After a deploy it still holds a payload
+    // that unserializes to __PHP_Incomplete_Class, so the service must not read it.
+    config(['cache.default' => 'database']);
+    app(PlatformSettingService::class)->flush();
+    Cache::forever('platform_settings', 'pre-#142 payload');
+
+    expect(platform_setting('subscription.grace_days'))->toBe(7);
+
+    Cache::forget('platform_settings');
 });
 
 // ---- Admin registry + authorization -----------------------------------------

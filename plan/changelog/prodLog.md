@@ -4,6 +4,17 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] Fix: platform settings broke after the first read (#142)
+
+### TL;DR
+
+**Bug fix, no migration, no env vars, no config change.** With the `database` cache store, every `platform_setting()` read after the first failed with a 500. That covers visit booking, the pending-visit cap, the nightly visit sweep, the subscription grace window and verification attempts. The settings cache now holds plain data.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. The cache key changed (`platform_settings` → `platform_settings.v2`), so a stale entry from before the fix is never read and **no `cache:clear` is needed**.
+- [ ] Optional tidy-up: `php artisan cache:forget platform_settings` removes the orphaned old entry. It was cached forever, so it won't expire on its own.
+
 ## [2026-09-16] S3 filesystem adapter installed
 
 ### TL;DR
