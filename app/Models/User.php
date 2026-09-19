@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\PlanAudience;
 use App\Enums\ProfileStatus;
+use App\Enums\PublishingStatus;
 use App\Enums\SocialProvider;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
@@ -325,6 +326,25 @@ class User extends Authenticatable implements MustVerifyEmail
         }
 
         return $this->identityVerifications()->where('status', VerificationStatus::APPROVED)->exists();
+    }
+
+    /**
+     * Whether this agent's listings can reach renters, and why not (#133).
+     * Null for anyone without the agent role: publishing is not theirs to have.
+     */
+    public function publishingStatus(): ?PublishingStatus
+    {
+        if (! $this->hasRole(UserRole::Agent->value)) {
+            return null;
+        }
+
+        if ($this->profile?->publishing_enabled_at !== null) {
+            return PublishingStatus::ENABLED;
+        }
+
+        return $this->isIdentityVerified()
+            ? PublishingStatus::SUSPENDED
+            : PublishingStatus::AWAITING_IDENTITY;
     }
 
     /**

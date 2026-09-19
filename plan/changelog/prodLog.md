@@ -4,6 +4,16 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-19] `/auth/me` returns account state (#133)
+
+### TL;DR
+
+**Additive, no migration, no env vars.** The owner's own user payload (`/auth/me`, login, register, social callback) gains `has_password`, `pending_email` and, for agents, `publishing: {enabled, enabled_at, status}`, where `status` is `enabled`, `awaiting_identity` or `suspended`. None of it appears in any public or cross-user payload.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing else to run.
+
 ## [2026-09-19] New public endpoint: `GET /api/v1/plans` (#132)
 
 ### TL;DR

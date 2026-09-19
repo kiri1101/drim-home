@@ -4,6 +4,35 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #133: account state on `/auth/me`
+
+**Scope:** `UserResource` (`has_password`, `pending_email`, `publishing`), new `App\Enums\PublishingStatus`, `User::publishingStatus()`, new `tests/Feature/Auth/AccountStateOnMeTest.php`, `plan/context.md` (entry for the rest of 2026-09-19). No migration. Suite **944 → 953 / 2468 → 2491**, all green.
+
+### Why
+
+Three client screens branch on facts only admins could see (decision D3):
+
+| Field | Screen | Before |
+|---|---|---|
+| `has_password` | Sign-in & security: "Set a password" for a social-only account vs "Change password" | not exposed |
+| `pending_email` | Confirm email: "we sent a link to …" | column existed, not exposed |
+| `publishing` | Agent home: why listings aren't live | `publishing_enabled_at` only in the admin `IdentityVerificationResource` |
+
+### Design
+
+- **`UserResource` only**, which is the owner's view (`/auth/me`, login, register, social callback, `/user`). A pending address becomes the login identity, and whether a password exists says how an account can be attacked, so neither belongs in `PublicUserResource`. A test proves the pending address never appears in a public listing response, and a mutation check confirms that test fails if the field leaks.
+- **`has_password` is `password !== null`**, the same test `PasswordController` and `EmailChangeService` already use. Social accounts are created with a null password.
+- **`publishing` is `null` for non-agents; otherwise `{enabled, enabled_at, status}`.** `status` is one of:
+  - `enabled`
+  - `awaiting_identity`: the ID isn't approved yet
+  - `suspended`: the ID is approved but publishing was cleared
+
+  The column alone can't tell the last two apart: identity approval sets it, and both admin revocation and a report freeze (#96) clear it to the same null a new agent has. The identity verification is what separates them. It's a derived status, not the raw column, so the revoke/restore path reads correctly; the test drives the real revoke endpoint.
+
+### Tests
+
+9 in `AccountStateOnMeTest`: password vs social accounts, pending address present and absent, the privacy guard, a renter gets no publishing state, and all three agent statuses (suspended via `POST /admin/agents/{user}/publishing/revoke`).
+
 ## [2026-09-19] #132: public `GET /plans`
 
 **Scope:** new `App\Enums\EnforcedFeature`, `PublicPlanResource`, `ListPlansRequest`, `Api\V1\Subscription\PlanController`, route `GET /api/v1/plans` (public), `ListingQuotaService` reads its feature slug from the enum, `plan/flows/03-subscription-paywall.md`. Stacked on #130 (#139). No migration. Suite **918 → 926 / 2388 → 2409** (from #130's branch), all green.

@@ -3101,3 +3101,68 @@ Deferred with no issue: payment status for the return page, saved-search alerts.
 2. **Backend: epic #136**, starting with #129 (D2). Then #130 → #132, #131, and the rest.
 
 **Still open on the user's side:** storage backend (R2 recommended), the VAPID public key, and PayUnit's callback leg.
+
+## 2026-09-19 (later) — Epic #136: four items merged, a production bug found and fixed
+
+**State:** `main` = `07a137c` after six merged PRs, **944 tests / 2468 assertions**. This entry supersedes the resume point above. #133 is in progress on `feat/133-auth-me-account-state`.
+
+### What merged, in order
+
+| PR | Closes | What |
+|---|---|---|
+| #143 | #142 | **sev:high.** `platform_setting()` threw on every cache hit in production |
+| #144 | #131 | At least 3 photos to publish |
+| #137 | — | The wireframe-review context entry above |
+| #138 | #129, #50 | Visit `accept` split from attendance `confirm`; `scheduled_at` required; unanswered requests expire |
+| #139 | #130 | Only plans with an enforced entitlement are sold |
+| #140 | #132 | Public `GET /plans` |
+
+### Decisions worth not relitigating
+
+**#129, visits.**
+- `POST /visits/{id}/accept` (agent only) moves a visit `PENDING → SCHEDULED` and records nothing else. It's refused once `scheduled_at` has passed (`VISIT_TIME_PASSED`), because a late accept would create a past visit both sides could confirm at once.
+- `confirm` is attendance only: `SCHEDULED` visits, and only after the visit time (`VISIT_NOT_STARTED`).
+- `scheduled_at` is required at booking, enforced by the request, not the column: making the column required would have meant a migration.
+- The nightly command also expires `PENDING` requests past their time **without a trust penalty** (#50). An unanswered request isn't a no-show; expiring it frees the renter's pending slot.
+- `VisitFactory` now builds only states the API can produce, and the agent no-show branch is proven end to end through the API.
+
+**#130, plans.**
+- Agent Premium, Renter Explorer and Renter Premium are off sale (`is_active = false`, still seeded, existing grants keep resolving).
+- Agent trial campaigns grant **Pro**; **all renter campaigns are off**.
+- `PlanSeeder` writes `is_active` on **create only**, which closes the last #105-class seeder. A data migration applies the change to existing databases, because the seeders can no longer change an existing row and seeding is optional on deploy.
+
+**#132, `GET /plans`.**
+- `App\Enums\EnforcedFeature` is the single declaration of which features code reads, today only `max_active_listings`. `ListingQuotaService` takes its slug from it. **Implementing a feature means adding its case**, which is what puts it on the pricing page.
+- `PublicPlanResource` returns enforced `entitlements` only (always a JSON object) and no description, because the client translates its own copy.
+- Not cached, because an admin's allowance edit must show immediately.
+
+**#131, photos.**
+- `LISTING_TOO_FEW_PHOTOS` carries `meta: {required, current}`. `BusinessRuleException` gained an optional `meta` argument that is omitted when empty.
+- It counts every image on the listing and its property, processed or not; video doesn't count.
+- It's checked before the `media.gates.enabled` switch, because it's a product rule.
+- The admin setting `media.min_photos_to_publish` makes it tunable (default 3).
+- Tests about other concerns use `MarketActivityFactory::withPhotos()`. The photo-quality and takedown tests switch the rule off, because their one-photo fixtures are deliberate.
+
+**#142, the settings cache.**
+- `PlatformSettingService` cached **Eloquent models**. On the `database` store (production and the local `.env`), with `serializable_classes => false`, every read after the first threw a `TypeError`. That broke booking, the pending cap, the visit sweep, the grace window and verification.
+- The cache now holds `key => [value, type]`, and the **key is versioned** (`platform_settings.v2`). The old entry was cached forever, so a stale payload would otherwise be read again after every deploy.
+- A sweep found no other object payloads in the cache. **Any new cached payload needs a test on the `database` store** (the `AdminMetricsTest` pattern), because the suite's `array` store never serializes.
+
+### Contract changes the frontend must follow
+
+- The agent's **Accept** button calls `/visits/{id}/accept`. **Confirm** is refused before the visit time. Bookings must send `scheduled_at`.
+- Pricing comes from `GET /plans`, not seed data. Renters see no paid tier and no trial wording.
+- The listing editor reads `meta` on `LISTING_TOO_FEW_PHOTOS` to say how many photos to add.
+- ⚠️ `GET /subscriptions/current` still lists every seeded feature (#141). Read entitlements from `GET /plans` until #141 lands.
+
+### How the merges were done
+
+Every PR prepended to `devLog.md` and `prodLog.md`. Each branch after the first two had `main` merged in, the changelog conflict resolved with the branch's entry on top, and the full suite re-run on the combined tree. It was pushed and merged only after CI passed **on the merge commit's SHA**, checked with `gh run list`; `gh pr checks` can briefly show the previous head. Stacked PRs (#139 → #140, #143 → #144) targeted `main` so CI would run.
+
+### ▶️ Resume point
+
+**Backend, epic #136:** #133 (`/auth/me` account state, in progress), then #134 public agent profile, #135 avatar upload, #53 mark rented/sold, and #141 `/subscriptions/current` entitlements.
+
+**Frontend:** mockups for `drim-home-fo` from the approved wireframes, not started.
+
+**Still open on the user's side:** storage backend (R2 recommended), the VAPID public key, and PayUnit's callback leg.
