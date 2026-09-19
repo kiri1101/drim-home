@@ -4,6 +4,25 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-09-20] Agents can mark a listing rented or sold (#53)
+
+### TL;DR
+
+**Additive, plus two stricter refusals. No migration, no env vars.** `POST /listings/{id}/conclude` marks a live listing `rented` (rental) or `sold` (sale) — the status is chosen from the listing's type. The photos come off the public disk and the plan slot is freed.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. Nothing else to run.
+- [ ] Client: My listings gets a *Mark rented / Mark sold* action on live listings, and should handle the two new refusals below.
+
+### API changes
+
+| Endpoint | Change |
+|---|---|
+| `POST /listings/{id}/conclude` | **New.** Owner-only; live listings only (`422 LISTING_NOT_CONCLUDABLE`) |
+| `POST /listings/{id}/publish` | Refuses a listing that is already live: `422 LISTING_ALREADY_ACTIVE`. Publishing from archived, rented or sold still works |
+| `POST /listings/{id}/archive` | Refuses one already archived: `422 LISTING_ALREADY_ARCHIVED` |
+
 ## [2026-09-19] Avatars are uploaded, not linked (#135)
 
 ### TL;DR

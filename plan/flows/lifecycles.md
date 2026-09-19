@@ -10,10 +10,13 @@ stateDiagram-v2
   DRAFT --> ACTIVE: POST /listings/{id}/publish
   ACTIVE --> ARCHIVED: POST /listings/{id}/archive
   DRAFT --> ARCHIVED: POST /listings/{id}/archive
+  ARCHIVED --> ACTIVE: republish (unpublish → edit → publish)
   ACTIVE --> DRAFT: admin revokes publishing
   ACTIVE --> DRAFT: quota sweep (#101 slice 2)
-  ACTIVE --> SOLD: sale concluded
-  ACTIVE --> RENTED: let concluded
+  ACTIVE --> SOLD: POST /listings/{id}/conclude (sale)
+  ACTIVE --> RENTED: POST /listings/{id}/conclude (rental)
+  SOLD --> ACTIVE: re-listed
+  RENTED --> ACTIVE: re-let
   ARCHIVED --> [*]
   note right of DRAFT
     Not visible. Still owned. Publishable again.
@@ -27,7 +30,11 @@ stateDiagram-v2
 
 **Publishing is guarded twice**: `agent.approved` middleware on the route *and* `MarketActivityPolicy::publish`. The duplication is deliberate — audit #25 happened because a route group looked sufficient and was not.
 
-`DRAFT` vs `ARCHIVED` is the distinction that matters for the UI. Revocation and the quota sweep both use `DRAFT` because it already means "not visible, still owned, publishable again" — the reversal needs no new mechanism. `ARCHIVED` is reserved for the terminal ban path.
+`DRAFT` vs `ARCHIVED` is the distinction that matters for the UI. Revocation and the quota sweep both use `DRAFT` because it already means "not visible, still owned, publishable again" — the reversal needs no new mechanism. `ARCHIVED` is what an agent's own unpublish writes, and what the ban path writes.
+
+**`SOLD` and `RENTED` are real since #53.** `POST /listings/{id}/conclude` writes one or the other, chosen from the listing's **type**, so a rental cannot be marked sold. Only a live listing can be concluded (`422 LISTING_NOT_CONCLUDABLE`), the photos come off the public disk as they do on archive, and the plan slot comes back — the quota counts live listings, so leaving a let home published is what costs an agent a slot.
+
+**Only two transitions are refused** (also #53): publishing a listing that is already live (`LISTING_ALREADY_ACTIVE`) and archiving one already archived (`LISTING_ALREADY_ARCHIVED`). Publishing from `ARCHIVED`, `RENTED` or `SOLD` is deliberately allowed: unpublish → edit → republish is the only way to change a live listing (#102), and a home that was let or sold comes back on the market.
 
 ## Visit
 

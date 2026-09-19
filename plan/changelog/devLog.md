@@ -4,6 +4,39 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-20] #53: rented and sold become real states
+
+**Scope:** `ListingService::conclude()` plus source-state guards on `publish()`/`archive()`, `MarketActivityPolicy::conclude`, `ListingController::conclude()`, route `POST /listings/{listing}/conclude`, new `tests/Feature/Listing/ConcludeListingTest.php`, one `MediaTakedownTest` case reworked, `plan/flows/lifecycles.md`. No migration. Suite **973 → 984 / 2557 → 2582**, all green.
+
+### Why
+
+`MarketActivityStatus::SOLD` and `RENTED` existed and **nothing ever set them**, so the board kept advertising homes that were already taken. The audit (QUAL-14) offered "wire them into a real flow or drop them"; decision D3 picked wiring them in, and the My listings screen has the action.
+
+### What
+
+`POST /listings/{listing}/conclude`, owner-only:
+- **The outcome comes from the listing's type** — `RENT` → `RENTED`, `SALE` → `SOLD` — rather than from the request, so a rental can't be marked sold.
+- **Only from `ACTIVE`** (`422 LISTING_NOT_CONCLUDABLE`).
+- **Photos come off the public disk**, the same `syncForListing` archive runs: nothing links to them any more (#113).
+- **The plan slot comes back**, because the quota counts live listings. That is the incentive that keeps the board honest: leaving a let home published is what costs an agent a slot.
+- **Not gated on publishing rights.** An agent whose publishing was revoked must still be able to say a home is taken.
+
+### The guards, and the one the audit got wrong
+
+The audit called out that "publish can flip an ARCHIVED listing back to ACTIVE". **That is a shipped flow, not a defect**: unpublish → edit → republish is the only way to change a live listing (#102), and `FrozenPublishedContentTest` covers the warning that goes with it. Guarding publish to `DRAFT` only would have broken it.
+
+What is refused is narrower, and each has a code:
+- `publish` on a live listing → `LISTING_ALREADY_ACTIVE`
+- `archive` on an archived listing → `LISTING_ALREADY_ARCHIVED`
+
+Publishing from `ARCHIVED`, `RENTED` or `SOLD` stays legal — that's re-letting.
+
+### Tests
+
+11 in `ConcludeListingTest`: rental → rented, sale → sold, refused when not live, forbidden for another agent, gone from the public feed, photos concealed, the freed plan slot proven by publishing another listing, re-listing a concluded one, both new guards, and **archived → active still works**.
+
+`MediaTakedownTest`'s "concealing twice does not lose the files" archived twice to conceal twice, which the new guard refuses. It now calls `MediaVisibilityService::syncForListing()` directly — the sweep, a takedown and a revoke can still sync one property in sequence, which is the case that must stay idempotent.
+
 ## [2026-09-19] #135: the avatar becomes uploaded media
 
 **Scope:** migration `move_profile_avatar_to_media`, `Profile` (`avatarMedia`, `media`), `MediaService::replaceAvatar()`/`removeAvatar()`, `ProfileService::markCompletionIfReached()`, `ProfileController::storeAvatar()`/`destroyAvatar()`, `StoreAvatarRequest`, routes `POST|DELETE /profile/avatar`, `ProfileResource` + `PublicUserResource` (`avatar_url` → `avatar`), `UpdateProfileRequest` (rule dropped), new `tests/Feature/Profile/AvatarUploadTest.php`, `ProfileTest` updated, both schema-sweep allowlists, `plan/media-pipeline.md`. Suite **964 → 973 / 2520 → 2557**, all green.

@@ -133,6 +133,21 @@ class ListingController extends Controller
     }
 
     /**
+     * Mark a live listing rented or sold (#53). Which one follows from the
+     * listing's type, so a rental cannot be marked sold.
+     */
+    public function conclude(Request $request, MarketActivity $listing): JsonResponse
+    {
+        $this->authorize('conclude', $listing);
+
+        $listing = $this->listingService->conclude($listing);
+
+        return response()->json([
+            'data' => new MarketActivityResource($listing),
+        ]);
+    }
+
+    /**
      * Archive a listing.
      */
     public function archive(Request $request, MarketActivity $listing): JsonResponse
