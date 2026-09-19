@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace App\Services\Listing;
 
 use App\Enums\MarketActivityStatus;
+use App\Enums\MarketActivityType;
+use App\Exceptions\BusinessRuleException;
 use App\Models\Amenity;
 use App\Models\Location;
 use App\Models\MarketActivity;
@@ -66,6 +68,16 @@ class ListingService
      */
     public function publish(MarketActivity $listing): MarketActivity
     {
+        /*
+         * The only refused source is "already live" (#53). Publishing from
+         * ARCHIVED is not a defect to close: unpublish → edit → republish is the
+         * only way to change a live listing (#102), and re-listing a home that
+         * was let or sold is the normal end of the cycle.
+         */
+        if ($listing->status === MarketActivityStatus::ACTIVE) {
+            throw new BusinessRuleException('This listing is already live.', 'LISTING_ALREADY_ACTIVE');
+        }
+
         $this->quota->assertCanPublish($listing->user);
         $this->mediaGate->assertPublishable($listing->load(['media', 'property.media']));
 
@@ -78,10 +90,43 @@ class ListingService
     }
 
     /**
+     * The home found its taker: a rental becomes RENTED, a sale SOLD (#53).
+     *
+     * The outcome is read from the listing's own type rather than asked for, so
+     * a rental cannot be marked "sold". It is not terminal — publish() takes a
+     * concluded listing live again when the home comes back on the market — and
+     * because the quota counts live listings only, concluding one hands the
+     * agent their slot back. That is the incentive that keeps the board honest:
+     * leaving a let home published costs them a slot.
+     */
+    public function conclude(MarketActivity $listing): MarketActivity
+    {
+        if ($listing->status !== MarketActivityStatus::ACTIVE) {
+            throw new BusinessRuleException('Only a live listing can be marked rented or sold.', 'LISTING_NOT_CONCLUDABLE');
+        }
+
+        $concluded = $listing->type === MarketActivityType::RENT
+            ? MarketActivityStatus::RENTED
+            : MarketActivityStatus::SOLD;
+
+        $listing->update(['status' => $concluded->value]);
+
+        // Nothing links to the photos any more, so they come off the public
+        // disk exactly as they would on archive (#113).
+        $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
+
+        return $listing->fresh();
+    }
+
+    /**
      * Archive a listing.
      */
     public function archive(MarketActivity $listing): MarketActivity
     {
+        if ($listing->status === MarketActivityStatus::ARCHIVED) {
+            throw new BusinessRuleException('This listing is already archived.', 'LISTING_ALREADY_ARCHIVED');
+        }
+
         $listing->update(['status' => MarketActivityStatus::ARCHIVED->value]);
 
         $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));

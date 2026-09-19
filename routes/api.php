@@ -184,6 +184,9 @@ Route::prefix('v1')->group(function () {
              */
             Route::post('/listings/{listing}/publish', [ListingController::class, 'publish'])
                 ->middleware('agent.approved');
+            // Rented or sold: bookkeeping on the agent's own listing, so it is
+            // not behind agent.approved like publishing is (#53).
+            Route::post('/listings/{listing}/conclude', [ListingController::class, 'conclude']);
             Route::post('/listings/{listing}/archive', [ListingController::class, 'archive']);
             Route::delete('/listings/{listing}', [ListingController::class, 'destroy']);
 

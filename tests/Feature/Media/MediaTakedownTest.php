@@ -14,6 +14,7 @@ use App\Services\Admin\UserModerationService;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
 use App\Services\Media\MediaPipeline;
+use App\Services\Media\MediaVisibilityService;
 use App\Services\Report\ReportService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -233,7 +234,16 @@ it('is idempotent — concealing twice does not lose the files', function () {
     [$property, $media, $listings] = propertyWithPhoto($agent);
 
     app(ListingService::class)->archive($listings[0]);
-    app(ListingService::class)->archive($listings[0]->fresh());
+
+    /*
+     * Conceal a second time. Archiving twice used to be the way to trigger
+     * this, but a listing can only be archived once since #53 — while the
+     * sweep, a takedown and a revoke can all still sync the same property in
+     * sequence, which is the case that must not lose the files.
+     */
+    app(MediaVisibilityService::class)->syncForListing(
+        $listings[0]->fresh()->load(['media', 'property.media']),
+    );
 
     $listings[0]->update(['status' => MarketActivityStatus::DRAFT->value]);
     app(ListingService::class)->publish($listings[0]->fresh());

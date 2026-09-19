@@ -56,6 +56,17 @@ class MarketActivityPolicy
     }
 
     /**
+     * Marking a home rented or sold is bookkeeping about the agent's own
+     * listing, so it needs ownership and nothing else (#53). Deliberately not
+     * gated on publishing rights: an agent whose publishing was revoked must
+     * still be able to say a home is taken.
+     */
+    public function conclude(User $user, MarketActivity $listing): bool
+    {
+        return $user->id === $listing->user_id;
+    }
+
+    /**
      * Deleting a live listing is the same problem as editing one, in its most
      * complete form: a renter holding a booking would find the thing they booked
      * simply gone. Unpublish first.
