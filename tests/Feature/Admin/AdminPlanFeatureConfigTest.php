@@ -169,7 +169,7 @@ it('enforces an admin-raised allowance at the publish endpoint', function () {
         'user_id' => $agent->id,
         'property_id' => $property->id,
     ]);
-    $draft = MarketActivity::factory()->draft()->create([
+    $draft = MarketActivity::factory()->draft()->withPhotos()->create([
         'user_id' => $agent->id,
         'property_id' => $property->id,
     ]);

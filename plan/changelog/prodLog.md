@@ -28,6 +28,36 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 Before this fix, accepting stamped `agent_confirmed_at`. Any `SCHEDULED` visit accepted before this deploy will still read as "agent attended", and the sweep won't penalise that agent. Pre-launch, so nothing real is expected. On a database with test data, clear the stamp on accepted visits that haven't happened yet, or just leave them to age out. Requests with no `scheduled_at` from before this change never expire. Cancel them if any exist.
 
+## [2026-09-19] Listings need at least 3 photos to publish (#131)
+
+### TL;DR
+
+**New publish rule, no migration.** Publishing a listing with fewer than 3 photos returns `422 LISTING_TOO_FEW_PHOTOS`, with `meta.required` and `meta.current`. Video doesn't count, and photos still processing do. Live listings aren't affected. **Deploy after #142 (#143)**: this rule reads a platform setting, and before #142 those reads failed with a 500 on the production cache store.
+
+### Pre-deployment checklist
+
+- [ ] `php artisan db:seed --class=PlatformSettingSeeder`: registers the new admin-tunable setting `media.min_photos_to_publish`. Safe to re-run; it never overwrites an override. Without it the rule still applies at the config default, but admins can't tune it.
+- [ ] Optional env: `MEDIA_MIN_PHOTOS_TO_PUBLISH` (default `3`; `0` disables).
+- [ ] Client: the listing editor should read `meta` from the refusal to tell the agent how many photos to add.
+
+### API change
+
+| Endpoint | Change |
+|---|---|
+| `POST /listings/{id}/publish` | New refusal `422 LISTING_TOO_FEW_PHOTOS` with `meta: {required, current}` |
+| `GET /admin/settings` | Lists 7 settings; `media.min_photos_to_publish` is new |
+
+## [2026-09-19] Fix: platform settings broke after the first read (#142)
+
+### TL;DR
+
+**Bug fix, no migration, no env vars, no config change.** With the `database` cache store, every `platform_setting()` read after the first failed with a 500. That covers visit booking, the pending-visit cap, the nightly visit sweep, the subscription grace window and verification attempts. The settings cache now holds plain data.
+
+### Pre-deployment checklist
+
+- [ ] Deploy code. The cache key changed (`platform_settings` → `platform_settings.v2`), so a stale entry from before the fix is never read and **no `cache:clear` is needed**.
+- [ ] Optional tidy-up: `php artisan cache:forget platform_settings` removes the orphaned old entry. It was cached forever, so it won't expire on its own.
+
 ## [2026-09-16] S3 filesystem adapter installed
 
 ### TL;DR

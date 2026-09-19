@@ -30,7 +30,7 @@ function quotaAgent(): User
 
 function publishAttempt(User $agent): TestResponse
 {
-    $listing = MarketActivity::factory()->draft()->create(['user_id' => $agent->id]);
+    $listing = MarketActivity::factory()->draft()->withPhotos()->create(['user_id' => $agent->id]);
 
     return test()->actingAs($agent)->postJson("/api/v1/listings/{$listing->uuid}/publish");
 }

@@ -86,6 +86,22 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Minimum photos to publish (#131, decision D5)
+    |--------------------------------------------------------------------------
+    |
+    | In the weighted feed a listing with no photos is an empty tile, and a
+    | rental decision needs more than one room. Counts every image on the
+    | listing and its property, processed or not; video doesn't count.
+    |
+    | A product rule, not a quality one, so `gates.enabled` below does not turn
+    | it off. Admin-tunable at runtime as a platform setting under this key.
+    |
+    */
+
+    'min_photos_to_publish' => (int) env('MEDIA_MIN_PHOTOS_TO_PUBLISH', 3),
+
+    /*
+    |--------------------------------------------------------------------------
     | Publish gates
     |--------------------------------------------------------------------------
     |
