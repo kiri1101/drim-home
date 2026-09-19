@@ -19,6 +19,11 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * `is_in_grace_period` disambiguates the two. `paid_plan` exposes the active
  * paid subscription separately so the UI can distinguish "Premium because they
  * paid" from "Premium because of a launch grant".
+ *
+ * Both plans use PublicPlanResource, not the admin-shaped PlanResource (#141):
+ * My plan must list only entitlements the code enforces, exactly as pricing
+ * does since #130. The admin view keeps every seeded feature, because that is
+ * what an admin configures.
  */
 class SubscriptionResource extends JsonResource
 {
@@ -44,11 +49,11 @@ class SubscriptionResource extends JsonResource
                 'value' => $this->audience->value,
                 'label' => $this->audience->label(),
             ],
-            'effective_plan' => $effectivePlan !== null ? new PlanResource($this->loadPlanRelations($effectivePlan)) : null,
+            'effective_plan' => $effectivePlan !== null ? new PublicPlanResource($this->loadPlanRelations($effectivePlan)) : null,
             'effective_until' => $gate->effectiveUntil($user, $this->audience),
             'is_in_grace_period' => $gate->isInGracePeriod($user, $this->audience),
             'grace_until' => $gate->graceUntil($user, $this->audience),
-            'paid_plan' => $paidPlan !== null ? new PlanResource($this->loadPlanRelations($paidPlan)) : null,
+            'paid_plan' => $paidPlan !== null ? new PublicPlanResource($this->loadPlanRelations($paidPlan)) : null,
         ];
     }
 

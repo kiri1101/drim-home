@@ -63,6 +63,58 @@ it('returns the subscription state for the authenticated user', function () {
     $response->assertJsonPath('data.effective_plan.slug', 'renter-premium');
 });
 
+// ---- #141: My plan sells nothing the code does not enforce --------------------
+
+it('carries enforced entitlements, not every seeded feature', function () {
+    /*
+     * The same problem as #130, one screen along. Agent Pro is seeded with
+     * listing_analytics, lead_management, a response-time badge and zone
+     * coverage; none of them gate anything, so a My plan screen built from this
+     * payload would list four features the product does not have.
+     */
+    $user = User::factory()->create();
+    UserGrant::factory()->create([
+        'user_id' => $user->id,
+        'plan_id' => Plan::query()->where('slug', 'agent-pro')->value('id'),
+        'source' => GrantSource::SIGNUP,
+        'granted_at' => now(),
+        'expires_at' => now()->addDays(30),
+    ]);
+
+    $response = $this->actingAs($user)
+        ->getJson('/api/v1/subscriptions/current?audience=agent')
+        ->assertOk()
+        ->assertJsonPath('data.effective_plan.slug', 'agent-pro')
+        ->assertJsonPath('data.effective_plan.entitlements.max_active_listings', -1);
+
+    expect(array_keys($response->json('data.effective_plan.entitlements')))->toBe(['max_active_listings'])
+        ->and($response->getContent())->not->toContain('listing_analytics')
+        ->and($response->getContent())->not->toContain('lead_management');
+});
+
+it('leaves the seeded sales copy out of the plan payload', function () {
+    // description is English-only seeder text; the client renders its own,
+    // translated, from the entitlements (#132).
+    $user = User::factory()->create();
+    UserGrant::factory()->create([
+        'user_id' => $user->id,
+        'plan_id' => Plan::query()->where('slug', 'agent-pro')->value('id'),
+        'source' => GrantSource::SIGNUP,
+        'granted_at' => now(),
+        'expires_at' => now()->addDays(30),
+    ]);
+
+    $plan = $this->actingAs($user)
+        ->getJson('/api/v1/subscriptions/current?audience=agent')
+        ->assertOk()
+        ->json('data.effective_plan');
+
+    expect($plan)->not->toHaveKey('description')
+        ->and($plan)->not->toHaveKey('features')
+        ->and(array_keys($plan))
+        ->toBe(['id', 'slug', 'name', 'audience', 'tier_rank', 'price', 'currency', 'billing_period', 'entitlements']);
+});
+
 it('returns null effective_plan when the user has no plan in that audience', function () {
     $user = User::factory()->create();
 

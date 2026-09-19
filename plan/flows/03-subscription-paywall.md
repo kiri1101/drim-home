@@ -77,7 +77,7 @@ A plan goes back on sale when it gets its first real feature. That is a delibera
 
 **`GET /plans` (#132)** is that API: public, optional `?audience=agent|renter`, active plans only, grouped by audience in tier order. Each plan carries its `id` (the UUID `POST /subscriptions/{plan}/subscribe` takes), price, currency, billing period and `entitlements`: **enforced features only**, always a JSON object (`{}` when empty). There's no description, because the client renders its own translated copy from the entitlements. "Enforced" is declared in code by `App\Enums\EnforcedFeature`: implementing a feature means adding its case there, and that is what puts it on the pricing page.
 
-⚠️ **`GET /subscriptions/current` still returns every seeded feature** in `effective_plan.features` and `paid_plan.features` (it uses the admin-shaped `PlanResource`). A "My plan" screen built from it would list features that gate nothing. Read entitlements from `GET /plans`, or narrow that resource in a follow-up.
+✅ **`GET /subscriptions/current` matches (#141).** `effective_plan` and `paid_plan` use the same `PublicPlanResource`, so My plan and the pricing page describe a plan identically: enforced `entitlements` only, and no seeded description. The admin-shaped `PlanResource`, with every seeded feature, stays on `GET /admin/plans`, which is where features are configured.
 
 ## What this changes for the UI
 
