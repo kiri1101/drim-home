@@ -34,6 +34,7 @@ use App\Http\Controllers\Api\V1\Profile\ProfileController;
 use App\Http\Controllers\Api\V1\Report\ReportController;
 use App\Http\Controllers\Api\V1\Review\ReviewController;
 use App\Http\Controllers\Api\V1\Review\TrustScoreController;
+use App\Http\Controllers\Api\V1\Subscription\PlanController;
 use App\Http\Controllers\Api\V1\Subscription\SubscriptionController;
 use App\Http\Controllers\Api\V1\Verification\VerificationController;
 use App\Http\Controllers\Api\V1\Visit\VisitController;
@@ -104,6 +105,9 @@ Route::prefix('v1')->group(function () {
     Route::get('/locations/tree', [LocationController::class, 'tree']);
     Route::get('/locations', [LocationController::class, 'index']);
     Route::get('/locations/{location}', [LocationController::class, 'show']);
+
+    // Public pricing: plans on sale and their enforced entitlements (#132)
+    Route::get('/plans', [PlanController::class, 'index']);
 
     // Public listings (browse, search & map)
     Route::get('/listings/map', [ListingController::class, 'map']);

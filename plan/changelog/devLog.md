@@ -4,6 +4,37 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-09-19] #132: public `GET /plans`
+
+**Scope:** new `App\Enums\EnforcedFeature`, `PublicPlanResource`, `ListPlansRequest`, `Api\V1\Subscription\PlanController`, route `GET /api/v1/plans` (public), `ListingQuotaService` reads its feature slug from the enum, `plan/flows/03-subscription-paywall.md`. Stacked on #130 (#139). No migration. Suite **918 → 926 / 2388 → 2409** (from #130's branch), all green.
+
+### Why
+
+`POST /subscriptions/{plan:uuid}/subscribe` takes a plan UUID, but the only way to list plans was `GET /admin/plans`. The Plans and My plan screens had nothing to render, and Home couldn't show the free allowance without hardcoding a number an admin can change (#101).
+
+### Design
+
+- **Public, active plans only**, ordered by audience then `tier_rank`, with an optional `?audience=` filter validated against `PlanAudience` (`422` otherwise). No throttle, matching the other public reads (`/listings`, `/property-types`, `/locations`).
+- **`PublicPlanResource`, not `PlanResource`.** The existing resource is the admin/subscriber view and returns every seeded feature plus the English description. The public one returns `entitlements` with **enforced features only**, and **no description**, because the client renders translated copy from the entitlements. The split mirrors `PublicUserResource` / `UserResource`.
+- **`EnforcedFeature` enum:** the single declaration of which features code actually reads. Today it holds only `MAX_ACTIVE_LISTINGS`, and `ListingQuotaService` takes its slug from it, so the quota check and the pricing page can't drift apart. Implementing a feature means adding its case, which is what puts it on the pricing page. (Enum cases are UPPER_SNAKE to match every sibling enum in `app/Enums`, rather than the TitleCase the guidelines suggest.)
+- **`entitlements` is always a JSON object.** An empty PHP array serialises as `[]`, so it's cast to `object` and a plan with none reads `{}`.
+- **Not cached.** Three rows plus one eager-loaded feature query. Caching would need invalidation on the admin plan-feature edit, and the endpoint has to show that edit immediately (a test covers it).
+
+### Tests
+
+8 in `PublicPlansEndpointTest`:
+- guest listing and order, made discriminating with a late-inserted agent plan (a mutation check confirmed that removing `orderBy` fails it)
+- the exact shape of a plan, from hand-written values
+- unenforced features left out
+- an admin-changed allowance shows immediately
+- `{}` when there are no entitlements
+- the audience filter, and a `422` for an unknown audience
+- the returned `id` is accepted by `subscribe`
+
+### Follow-up (not done here)
+
+`SubscriptionResource` (`GET /subscriptions/current`) still embeds `PlanResource`, so `effective_plan.features` lists every seeded feature, most of which gate nothing. That's the same D4 problem on the My plan screen. Noted in the paywall flow doc.
+
 ## [2026-09-19] #130: sell only enforced entitlements (decision D4)
 
 **Scope:** `PlanSeeder`, `PromotionalCampaignSeeder`, new data migration `2026_09_19_180631_sell_only_enforced_plans`, `tests/Feature/Subscription/SellOnlyEnforcedPlansTest.php`, 7 existing test files updated, `plan/flows/03-subscription-paywall.md`, `plan/flows/lifecycles.md`. No application code changed: the subscribe guard on `is_active` already existed. Suite **910 → 918 / 2364 → 2388**, all green.
