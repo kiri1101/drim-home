@@ -23,3 +23,9 @@
 Homestead.json
 Homestead.yaml
 Thumbs.db
+
+# Browser-automation output (screenshots, console logs, accessibility-tree
+# dumps). Written automatically by the Playwright/Chrome DevTools MCP servers.
+# Never commit: the .yml snapshots are full text dumps of whatever page was
+# open, so driving an authenticated page writes its contents here.
+.playwright-mcp/
