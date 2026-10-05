@@ -42,3 +42,48 @@ it('seeds amenities under existing categories without touching admin-owned flags
 
     expect($amenity->fresh()->is_active)->toBeFalse();
 });
+
+it('is idempotent: seeding twice creates no duplicates', function (): void {
+    $this->seed(AmenityCategorySeeder::class);
+    $this->seed(LocationSeeder::class);
+    $this->seed(AmenitySeeder::class);
+
+    expect(Location::count())->toBe(15);
+
+    $amenities = Amenity::count();
+
+    $this->seed(LocationSeeder::class);
+    $this->seed(AmenitySeeder::class);
+
+    $cameroon = Location::where('name', 'Cameroon')->firstOrFail();
+    $douala = Location::where('name', 'Douala')->firstOrFail();
+    $neighbourhoods = Location::where('type', 'neighborhood')->get();
+
+    expect(Location::count())->toBe(15)
+        ->and($douala->parent_id)->toBe($cameroon->id)
+        ->and($neighbourhoods)->toHaveCount(13)
+        ->and($neighbourhoods->pluck('parent_id')->unique()->all())->toBe([$douala->id])
+        ->and($neighbourhoods->whereNull('lat')->count())->toBe(0)
+        ->and($neighbourhoods->whereNull('long')->count())->toBe(0)
+        ->and(Location::where('name', 'Douala')->count())->toBe(1)
+        ->and(Amenity::count())->toBe($amenities);
+});
+
+it('leaves soft-deleted rows deleted and does not duplicate or throw', function (): void {
+    $this->seed(AmenityCategorySeeder::class);
+    $this->seed(LocationSeeder::class);
+    $this->seed(AmenitySeeder::class);
+
+    Amenity::where('name', 'Piscine')->firstOrFail()->delete();
+    Location::where('name', 'Makepe')->firstOrFail()->delete();
+    $locations = Location::withTrashed()->count();
+    $amenities = Amenity::withTrashed()->count();
+
+    $this->seed(LocationSeeder::class);
+    $this->seed(AmenitySeeder::class);
+
+    expect(Amenity::withTrashed()->count())->toBe($amenities)
+        ->and(Amenity::where('name', 'Piscine')->count())->toBe(0)
+        ->and(Location::withTrashed()->count())->toBe($locations)
+        ->and(Location::where('name', 'Makepe')->count())->toBe(0);
+});

@@ -15,6 +15,10 @@ use Illuminate\Database\Seeder;
  * `firstOrCreate` rather than `updateOrCreate`: `is_active` is admin-editable,
  * and a seeder that rewrites it would switch an admin's decision back on at the
  * next deploy — the defect filed as #105.
+ *
+ * `name` is the identity key: renaming a seeded amenity in the admin makes the
+ * next deploy recreate the original alongside it. Accepted limitation of
+ * name-keyed seeding.
  */
 class AmenitySeeder extends Seeder
 {
@@ -35,7 +39,7 @@ class AmenitySeeder extends Seeder
             }
 
             foreach ($names as $name) {
-                Amenity::firstOrCreate(
+                Amenity::withTrashed()->firstOrCreate(
                     ['name' => $name],
                     ['amenity_category_id' => $category->id, 'is_active' => true],
                 );

@@ -13,16 +13,20 @@ use Illuminate\Database\Seeder;
  *
  * Goes through the model (not the query builder) so HasUuid fills the NOT NULL
  * uuid column, and uses `firstOrCreate` so it is safe to run on every deploy.
+ *
+ * `name` (within a parent) is the identity key: renaming a seeded location in
+ * the admin makes the next deploy recreate the original alongside it. Accepted
+ * limitation of name-keyed seeding.
  */
 class LocationSeeder extends Seeder
 {
     public function run(): void
     {
-        $cameroon = Location::firstOrCreate(
+        $cameroon = Location::withTrashed()->firstOrCreate(
             ['parent_id' => null, 'type' => LocationType::Country, 'name' => 'Cameroon'],
         );
 
-        $douala = Location::firstOrCreate(
+        $douala = Location::withTrashed()->firstOrCreate(
             ['parent_id' => $cameroon->id, 'type' => LocationType::City, 'name' => 'Douala'],
             ['lat' => 4.0511, 'long' => 9.7679],
         );
@@ -45,7 +49,7 @@ class LocationSeeder extends Seeder
         ];
 
         foreach ($neighborhoods as $neighborhood) {
-            Location::firstOrCreate(
+            Location::withTrashed()->firstOrCreate(
                 ['parent_id' => $douala->id, 'type' => LocationType::Neighborhood, 'name' => $neighborhood['name']],
                 ['lat' => $neighborhood['lat'], 'long' => $neighborhood['long']],
             );
