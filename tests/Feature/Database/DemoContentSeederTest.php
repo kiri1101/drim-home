@@ -54,6 +54,13 @@ it('reproduces uuids, faker content and dates exactly on repeated runs', functio
 
     $first = demoContentProjection();
 
+    // Anchored to the seeder's frozen clock, not the real one: faker's own 'now'
+    // ignores Carbon, so this fails the moment available_from is left to faker.
+    $availableFrom = collect($first)->pluck('available_from')->map(fn (mixed $date): string => substr((string) $date, 0, 10));
+
+    expect($availableFrom->min())->toBe('2026-10-06')
+        ->and($availableFrom->max())->toBeLessThanOrEqual('2027-01-03');
+
     // A later day must not move anything: faker's own 'now' is the real clock.
     $this->travelTo(now()->addDays(40));
 
