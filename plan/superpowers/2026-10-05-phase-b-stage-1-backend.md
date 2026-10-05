@@ -860,7 +860,7 @@ moderated photo cannot reappear through the feed or shift a tile's shape."
 Four separate `whereHas('property', …)` calls become four correlated `EXISTS` subqueries against one table.
 
 **Files:**
-- Modify: `app/Services/Listing/ListingService.php:199-224`
+- Modify: `app/Services/Listing/ListingService.php` — **locate the five consecutive `whereHas('property', …)` blocks by content, not by line number.** Tasks 3 and 4 both edit this method before you, so any line number written here is already stale.
 - Test: `tests/Feature/Listing/ListingSearchEdgeCaseTest.php`
 
 **Interfaces:**
@@ -903,8 +903,6 @@ it('matches only properties carrying every requested amenity', function (): void
         'property_id' => $hasTwo->id,
         'status' => MarketActivityStatus::ACTIVE,
     ]);
-
-    $all = $amenities->pluck('uuid')->implode(',');
 
     $response = $this->getJson("/api/v1/listings?amenity_ids[]={$amenities[0]->uuid}&amenity_ids[]={$amenities[1]->uuid}&amenity_ids[]={$amenities[2]->uuid}")
         ->assertOk();
