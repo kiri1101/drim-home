@@ -54,7 +54,7 @@ class PublicUserResource extends JsonResource
                 'tz' => $this->profile->tz,
             ]),
             'trust' => $this->whenLoaded('trustScore', fn (): ?array => $this->trustScore === null ? null : [
-                'score' => (int) $this->trustScore->score,
+                'score' => $this->trustScore->score,
             ]),
             'created_at' => $this->created_at,
         ];
