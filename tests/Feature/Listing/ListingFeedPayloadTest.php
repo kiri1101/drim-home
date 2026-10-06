@@ -129,12 +129,12 @@ it('leads with the cover photo even when it is not the first upload', function (
         'mediable_type' => Property::class,
         'mediable_id' => $listing->property_id,
     ])->values();
-    $media[2]->update(['is_primary' => true]);
+    $media[4]->update(['is_primary' => true]);
 
     $response = $this->getJson('/api/v1/listings')->assertOk();
 
     expect(collect($response->json('data.0.property.media'))->pluck('id')->all())
-        ->toBe([$media[2]->uuid, $media[0]->uuid, $media[1]->uuid]);
+        ->toBe([$media[4]->uuid, $media[0]->uuid, $media[1]->uuid]);
 });
 
 it('orders non-primary media by their display position before upload order', function (): void {
