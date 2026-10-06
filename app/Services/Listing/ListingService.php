@@ -321,7 +321,7 @@ class ListingService
             ->join('property_types', 'properties.property_type_id', '=', 'property_types.id')
             ->join('currencies', 'market_activities.currency_id', '=', 'currencies.id')
             ->select([
-                'market_activities.uuid as id',
+                'market_activities.uuid as listing_uuid',
                 'locations.lat',
                 'locations.long as lng',
                 'market_activities.price',
@@ -401,9 +401,10 @@ class ListingService
         $data = $pins->map(function ($pin) use ($covers): array {
             $cover = $covers->get($pin->cover_media_id);
             $attributes = $pin->toArray();
-            unset($attributes['cover_media_id']);
+            unset($attributes['cover_media_id'], $attributes['listing_uuid']);
 
             return [
+                'id' => $pin->listing_uuid,
                 ...$attributes,
                 'price_label' => $this->abbreviatePrice((float) $pin->price),
                 'image' => $cover === null ? null : (new MediaResource($cover))->resolve(),

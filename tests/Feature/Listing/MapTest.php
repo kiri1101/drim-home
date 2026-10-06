@@ -360,3 +360,34 @@ it('excludes draft listings from tree counts', function () {
     $locationNode = collect($response->json('data'))->firstWhere('id', $location->uuid);
     expect($locationNode['listing_count'])->toBe(2);
 });
+
+// --- Pin identity (#170) ---
+
+it('carries the listing uuid as the pin id, not an integer cast of it', function () {
+    [, $listing] = mapListing();
+    $listing->forceFill(['uuid' => 'abcdef01-0000-4000-8000-000000000001'])->save();
+
+    $id = $this->getJson('/api/v1/listings/map')->assertOk()->json('data.0.id');
+
+    expect($id)->toBeString()->toBe('abcdef01-0000-4000-8000-000000000001');
+});
+
+it('gives every pin a distinct id', function () {
+    $uuids = [];
+    foreach (['a', 'b', 'c', 'd'] as $letter) {
+        [, $listing] = mapListing();
+        $listing->forceFill(['uuid' => "{$letter}0000000-0000-4000-8000-000000000000"])->save();
+        $uuids[] = $listing->uuid;
+    }
+
+    $ids = collect($this->getJson('/api/v1/listings/map')->assertOk()->json('data'))->pluck('id');
+
+    expect($ids->unique()->count())->toBe(4)
+        ->and($ids->sort()->values()->all())->toBe($uuids);
+});
+
+it('does not leak the internal uuid alias onto the pin', function () {
+    mapListing();
+
+    $this->getJson('/api/v1/listings/map')->assertJsonMissingPath('data.0.listing_uuid');
+});
