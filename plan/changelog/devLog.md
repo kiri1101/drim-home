@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-10-06] Phase B Stage 1: backend prerequisites for the client app
 
-**Scope:** 20 commits on `feat/phase-b-backend`. Seeders (`LocationSeeder` rewritten, new `AmenitySeeder`, new dev-only `DemoContentSeeder` + `demo:seed` command), `PublicUserResource`, `ListingService`, `ListingController::show`, one index migration. Suite **986 → 1052 / 2592 → 2937**, all green. Plan: `plan/superpowers/2026-10-05-phase-b-stage-1-backend.md`. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-05-client-app-phase-b-design.md`.
+**Scope:** 20 commits on `feat/phase-b-backend`. Seeders (`LocationSeeder` rewritten, new `AmenitySeeder`, new dev-only `DemoContentSeeder` + `demo:seed` command), `PublicUserResource`, `ListingService`, `ListingController::show`, one index migration. Suite **986 → 1060 / 2592 → 2966**, all green. Plan: `plan/superpowers/2026-10-05-phase-b-stage-1-backend.md`. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-05-client-app-phase-b-design.md`.
 
 ### Why
 
@@ -24,6 +24,15 @@ The client app captures real API responses as committed fixtures, and the six ap
 - **`/listings/map` pins carry the cover image** (#152): chosen exactly as the feed tile chooses it — images only, not concealed, cover first — as a `MediaResource`-shaped `image`. It used to return the raw upload path, which production deletes after processing, and an `.mp4` path whenever a video was primary.
 - **`SearchIndexTest` derives its SQL from `ListingService::search()`** (#153) instead of a hand-written string, which had silently gone stale when the `id` tiebreaker landed — it was asserting a query the app no longer ran.
 - **`DemoContentSeeder`** — 5,000 listings by default, deterministic (fixed UUIDs, faker seed and clock) so fixtures stay diffable, skewed by neighbourhood so query plans are realistic, with processed images, verified publishing agents on Agent Pro, rent and sale. Sales span every property type (#154) — they had all landed on Rooms because sales and types rotated on the same `i % 7`. Refuses production; refuses to re-seed over an existing catalogue.
+
+### Review fixes (#170-#176)
+
+- **#170** map pin `id` was `(int) uuid`, so 204 of 500 pins shared `id: 0`. The UUID is now aliased to `listing_uuid` (not the model key) and emitted as `id`; the model is still hydrated, so every other pin field keeps its casts.
+- **#172** `MediaResource.url` is `null` for a processed image (`Media::isProcessed()`); videos and unprocessed images keep it. New `MediaResourceUrlTest`.
+- **#171** MapTest asserted on a `json_encode`d string that escapes the slashes it searched for; it now asserts `url === null` on the decoded pin.
+- **#173** the map page query orders `created_at DESC, id DESC` (page query only). Plan at 5,000 listings: 6.5 ms (early-exit limit) to about 18 ms (full scan + top-N sort); it now scales with active listings. #37 untouched.
+- **#175** the cover subquery binds `(new Property)->getMorphClass()`; the test registers a morph map and restores it in `finally`.
+- **#174** demo sales: 392 listings, exactly 8 sales per property type. **#176** `market_activities.type` joined the determinism projection.
 
 ### Lessons worth keeping
 

@@ -24,8 +24,10 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 - Feed tiles: `property.media` holds at most three images, cover first; `property.media_count` counts visible images; `property.amenities` is no longer included (the detail endpoint still has it).
 - `GET /listings/{id}`: `user.profile` is now included; the gallery is ordered cover-first and excludes concealed media.
 - Every sort has an `id` tiebreaker, so pagination over equal values is stable.
-- **Breaking — `GET /listings/map`:** `primary_image_url` is removed. Each pin now has `image` — the same `MediaResource` shape as feed tiles (`variants`, `width`, `height`, …), or `null` when the listing has no visible image. No client consumed the old field. Render from `image.variants`: `image.url` is the original upload path, deleted after processing (#172).
-- **Known defect, not fixed here — `GET /listings/map` pin `id`:** returned as an integer cast of the listing UUID, so most pins share `id: 0` (#170, sev:high). Do not rely on pin ids until it is fixed.
+- **Breaking — `GET /listings/map`:** `primary_image_url` is removed. Each pin now has `image` — the same `MediaResource` shape as feed tiles (`variants`, `width`, `height`, …), or `null` when the listing has no visible image. No client consumed the old field. Render from `image.variants`; `image.url` is `null` once processed (#172).
+- **`GET /listings/map` pin `id` is the listing UUID** (#170). It was an integer cast of the UUID, so most pins shared `id: 0`; pins can now be keyed by `id`.
+- **`GET /listings/map` ordering** (#173): newest first (`created_at DESC, id DESC`, the feed's default), so when more than 500 listings match, `meta.bounds_limited` is true and the pins returned are the 500 newest. Previously the 500 were whichever the query plan reached first.
+- **Breaking, every endpoint that returns media — `MediaResource.url`** (#172): `url` is now `null` for a processed image, because the upload it pointed at is deleted after processing; only `variants` are servable. Videos and images still waiting for the queue keep their `url`. The key is always present (`string | null`). This reaches feed tiles, listing detail, map pins, the media upload and list endpoints, and avatars. No client consumed it yet.
 - A renter's own visit view now carries `renter.trust` — already public via `GET /trust-scores/{user}`, so nothing new is exposed.
 
 ## [2026-09-20] My plan shows only real entitlements (#141)
