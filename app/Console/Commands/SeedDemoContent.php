@@ -21,6 +21,12 @@ class SeedDemoContent extends Command
 
     protected $description = 'Seed the dev-only demo catalogue';
 
+    /**
+     * Refuse production and a malformed count before anything is written.
+     *
+     * The count is validated rather than cast: `(int) 'abc'` and `(int) '-5'`
+     * would quietly seed the agents and no listings, and report success.
+     */
     public function handle(DemoContentSeeder $seeder): int
     {
         if (app()->environment('production')) {
@@ -29,11 +35,19 @@ class SeedDemoContent extends Command
             return self::FAILURE;
         }
 
-        $seeder->setCount((int) $this->option('count'));
+        $count = filter_var($this->option('count'), FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+        if ($count === false) {
+            $this->error('--count must be a whole number of at least 1.');
+
+            return self::INVALID;
+        }
+
+        $seeder->setCount($count);
         $seeder->setCommand($this);
         $seeder->run();
 
-        $this->info("Seeded {$this->option('count')} listings.");
+        $this->info("Seeded {$count} listings.");
 
         return self::SUCCESS;
     }

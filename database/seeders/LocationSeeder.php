@@ -12,7 +12,10 @@ use Illuminate\Database\Seeder;
  * Seeds the Cameroon -> Douala -> neighbourhood tree.
  *
  * Goes through the model (not the query builder) so HasUuid fills the NOT NULL
- * uuid column, and uses `firstOrCreate` so it is safe to run on every deploy.
+ * uuid column, and uses `withTrashed()->firstOrCreate` so it is safe to run on
+ * every deploy. `withTrashed` is the part that carries the behaviour: without
+ * it a location an admin soft-deleted is invisible to the lookup, so the next
+ * deploy would create a fresh copy and silently undo the deletion (#105).
  *
  * `name` (within a parent) is the identity key: renaming a seeded location in
  * the admin makes the next deploy recreate the original alongside it. Accepted
