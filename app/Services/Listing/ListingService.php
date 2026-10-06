@@ -8,9 +8,11 @@ use App\Enums\MarketActivityStatus;
 use App\Enums\MarketActivityType;
 use App\Enums\MediaType;
 use App\Exceptions\BusinessRuleException;
+use App\Http\Resources\V1\MediaResource;
 use App\Models\Amenity;
 use App\Models\Location;
 use App\Models\MarketActivity;
+use App\Models\Media;
 use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\SavedListing;
@@ -18,6 +20,7 @@ use App\Models\User;
 use App\Services\Media\ListingMediaGate;
 use App\Services\Media\MediaVisibilityService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 
 class ListingService
 {
@@ -317,11 +320,6 @@ class ListingService
             ->join('locations', 'properties.location_id', '=', 'locations.id')
             ->join('property_types', 'properties.property_type_id', '=', 'property_types.id')
             ->join('currencies', 'market_activities.currency_id', '=', 'currencies.id')
-            ->leftJoin('media', function ($join) {
-                $join->on('media.mediable_id', '=', 'properties.id')
-                    ->where('media.mediable_type', '=', Property::class)
-                    ->where('media.is_primary', '=', true);
-            })
             ->select([
                 'market_activities.uuid as id',
                 'locations.lat',
@@ -333,8 +331,8 @@ class ListingService
                 'properties.bedrooms',
                 'properties.is_furnished',
                 'property_types.name as property_type',
-                'media.url as primary_image_url',
-            ]);
+            ])
+            ->selectSub($this->coverMediaIdSubquery(), 'cover_media_id');
 
         if ($countryId !== null) {
             $query->where('market_activities.country_id', $countryId);
@@ -388,19 +386,59 @@ class ListingService
         $total = $query->count();
         $boundsLimited = $total > $pinCap;
 
-        $pins = $query->limit($pinCap)->get()->map(function ($pin) {
-            $pin->price_label = $this->abbreviatePrice((float) $pin->price);
+        $pins = $query->limit($pinCap)->get();
 
-            return $pin;
-        });
+        /*
+         * One query for every cover, however many pins there are. The cover id
+         * was chosen per row in SQL; the rows themselves are loaded together so
+         * MediaResource can build the variant URLs the feed tiles carry.
+         */
+        $covers = Media::query()
+            ->whereIn('id', $pins->pluck('cover_media_id')->filter()->all())
+            ->get()
+            ->keyBy('id');
+
+        $data = $pins->map(function ($pin) use ($covers): array {
+            $cover = $covers->get($pin->cover_media_id);
+            $attributes = $pin->toArray();
+            unset($attributes['cover_media_id']);
+
+            return [
+                ...$attributes,
+                'price_label' => $this->abbreviatePrice((float) $pin->price),
+                'image' => $cover === null ? null : (new MediaResource($cover))->resolve(),
+            ];
+        })->all();
 
         return [
-            'data' => $pins->toArray(),
+            'data' => $data,
             'meta' => [
                 'total' => $total,
                 'bounds_limited' => $boundsLimited,
             ],
         ];
+    }
+
+    /**
+     * Correlated subquery yielding the id of a listing's cover image.
+     *
+     * Chooses exactly as {@see self::tileEagerLoads()} does — images only, not
+     * concealed, primary first, then `order`, then `id` — so a pin and a tile
+     * never show different photos of the same listing. At most one row per
+     * property, so it cannot multiply pins the way a join would.
+     */
+    private function coverMediaIdSubquery(): Builder
+    {
+        return Media::query()
+            ->select('media.id')
+            ->whereColumn('media.mediable_id', 'properties.id')
+            ->where('media.mediable_type', Property::class)
+            ->where('media.type', MediaType::IMAGE)
+            ->whereNull('media.concealed_at')
+            ->orderByDesc('media.is_primary')
+            ->orderBy('media.order')
+            ->orderBy('media.id')
+            ->limit(1);
     }
 
     /**
