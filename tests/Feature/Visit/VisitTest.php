@@ -516,7 +516,7 @@ it('exposes renter trust signals when the agent fetches the visit', function () 
         ->assertJsonPath('data.renter.identity_verified', true);
 });
 
-it('does not expose renter trust signals when the renter views their own visit', function () {
+it('shows the renter their own trust score but not the agent-only signals', function () {
     $renter = User::factory()->identityVerified()->create();
     TrustScore::factory()->create(['user_id' => $renter->id, 'score' => 72.50]);
 
@@ -525,8 +525,15 @@ it('does not expose renter trust signals when the renter views their own visit',
     $response = $this->actingAs($renter)->getJson("/api/v1/visits/{$visit->uuid}")
         ->assertOk();
 
+    // Deliberate: the score is already public through GET /trust-scores/{user},
+    // so showing renters their own reveals nothing new.
     $renterPayload = $response->json('data.renter');
     expect($renterPayload)->toBeArray()
+        ->toHaveKey('trust')
+        ->and($response->json('data.renter.trust.score'))->toBe('72.50');
+
+    // The enriched shape stays agent-only.
+    expect($renterPayload)
         ->not->toHaveKey('trust_score')
         ->not->toHaveKey('completed_visits_count')
         ->not->toHaveKey('no_show_count')

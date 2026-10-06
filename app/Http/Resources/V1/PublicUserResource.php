@@ -17,8 +17,11 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * self endpoints (`/auth/me`, `/user` via UserResource) and the admin detail
  * view (AdminUserResource).
  *
- * `trust` is present only when the caller eager-loads `trustScore`. The feed
- * relies on it, so ListingService::search() loads it; anything else embedding a
+ * `trust` is present only when the caller eager-loads `trustScore`, and is null
+ * for a user who has no score yet. Loaded by the listing tiles (feed and agent
+ * profile, via ListingService), the listing detail, and the visit endpoints —
+ * including a renter viewing their own visit, which is deliberate: the score is
+ * already public through GET /trust-scores/{user}. Anything else embedding a
  * user without that relation simply omits the key.
  *
  * @mixin User
