@@ -143,6 +143,30 @@ class ListingService
     }
 
     /**
+     * Eager loads for listing tiles (feed and agent profile): at most three
+     * non-concealed images plus a count, and no amenities, which no tile renders.
+     *
+     * The count sits on the property's own eager load because `withCount` on
+     * the market activity would count the wrong relation.
+     *
+     * @return array<int|string, mixed>
+     */
+    private function tileEagerLoads(): array
+    {
+        return [
+            'property' => fn ($q) => $q->withCount([
+                'media' => fn ($m) => $m->whereNull('concealed_at'),
+            ]),
+            'property.propertyType',
+            'property.location',
+            'property.media' => fn ($q) => $q->whereNull('concealed_at')->orderBy('id')->limit(3),
+            'user.trustScore',
+            'currency',
+            'country',
+        ];
+    }
+
+    /**
      * One agent's live listings, for their public profile (#134).
      *
      * Geo-fenced exactly like browsing: `$countryId` non-null restricts to that
@@ -154,7 +178,7 @@ class ListingService
         $query = MarketActivity::query()
             ->where('user_id', $agent->id)
             ->where('status', MarketActivityStatus::ACTIVE)
-            ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user.trustScore', 'currency', 'country']);
+            ->with($this->tileEagerLoads());
 
         if ($countryId !== null) {
             $query->where('country_id', $countryId);
@@ -178,7 +202,7 @@ class ListingService
 
         $query = MarketActivity::query()
             ->where('status', MarketActivityStatus::ACTIVE)
-            ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user.trustScore', 'currency', 'country']);
+            ->with($this->tileEagerLoads());
 
         if ($countryId !== null) {
             $query->where('country_id', $countryId);
