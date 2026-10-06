@@ -21,7 +21,16 @@ class MediaResource extends JsonResource
         return [
             'id' => $this->uuid,
             'type' => $this->type->value,
-            'url' => $this->url,
+
+            /*
+             * For a processed image `url` is the original upload, which the
+             * pipeline deletes once the derivatives exist — it points at nothing,
+             * and only `variants` are servable. It stays a key (null, not
+             * omitted) so a typed client sees `string | null` either way. A
+             * video, or an image still waiting for the queue, keeps its real,
+             * servable file.
+             */
+            'url' => $this->isProcessed() ? null : $this->url,
             'mime_type' => $this->mime_type,
             'size' => $this->size,
             'alt_text' => $this->alt_text,
