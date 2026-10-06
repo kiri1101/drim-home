@@ -222,30 +222,50 @@ class ListingService
             $query->where('price', '<=', $filters['max_price']);
         }
 
-        if (isset($filters['location_id'])) {
-            $query->whereHas('property', fn ($q) => $q->where('location_id', $filters['location_id']));
-        }
+        /*
+         * One correlated subquery, not six. Each whereHas emits its own
+         * EXISTS (SELECT … FROM properties …); null values (a present but
+         * empty query-string key) are dropped so they never produce an
+         * empty EXISTS. `false` and `0` are real values and survive.
+         */
+        $propertyFilters = array_filter(
+            array_intersect_key($filters, array_flip([
+                'location_id', 'property_type_id', 'min_bedrooms', 'max_bedrooms', 'is_furnished', 'amenity_ids',
+            ])),
+            fn (mixed $value): bool => $value !== null && $value !== [],
+        );
 
-        if (isset($filters['property_type_id'])) {
-            $query->whereHas('property', fn ($q) => $q->where('property_type_id', $filters['property_type_id']));
-        }
+        if ($propertyFilters !== []) {
+            $query->whereHas('property', function ($q) use ($propertyFilters): void {
+                if (isset($propertyFilters['location_id'])) {
+                    $q->where('location_id', $propertyFilters['location_id']);
+                }
 
-        if (isset($filters['min_bedrooms'])) {
-            $query->whereHas('property', fn ($q) => $q->where('bedrooms', '>=', $filters['min_bedrooms']));
-        }
+                if (isset($propertyFilters['property_type_id'])) {
+                    $q->where('property_type_id', $propertyFilters['property_type_id']);
+                }
 
-        if (isset($filters['max_bedrooms'])) {
-            $query->whereHas('property', fn ($q) => $q->where('bedrooms', '<=', $filters['max_bedrooms']));
-        }
+                if (isset($propertyFilters['min_bedrooms'])) {
+                    $q->where('bedrooms', '>=', $propertyFilters['min_bedrooms']);
+                }
 
-        if (isset($filters['is_furnished'])) {
-            $query->whereHas('property', fn ($q) => $q->where('is_furnished', $filters['is_furnished']));
-        }
+                if (isset($propertyFilters['max_bedrooms'])) {
+                    $q->where('bedrooms', '<=', $propertyFilters['max_bedrooms']);
+                }
 
-        if (! empty($filters['amenity_ids'])) {
-            $amenityIds = $filters['amenity_ids'];
-            $query->whereHas('property', function ($q) use ($amenityIds) {
-                $q->whereHas('amenities', fn ($aq) => $aq->whereIn('amenities.id', $amenityIds), '>=', count($amenityIds));
+                if (isset($propertyFilters['is_furnished'])) {
+                    $q->where('is_furnished', $propertyFilters['is_furnished']);
+                }
+
+                if (! empty($propertyFilters['amenity_ids'])) {
+                    $amenityIds = $propertyFilters['amenity_ids'];
+                    $q->whereHas(
+                        'amenities',
+                        fn ($aq) => $aq->whereIn('amenities.id', $amenityIds),
+                        '>=',
+                        count($amenityIds),
+                    );
+                }
             });
         }
 
