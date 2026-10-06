@@ -8,6 +8,7 @@ use App\Models\Location;
 use App\Models\MarketActivity;
 use App\Models\Property;
 use App\Models\User;
+use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -101,6 +102,43 @@ it('keeps is_furnished=0 as a real filter value', function (): void {
 
     expect($response->json('data'))->toHaveCount(1)
         ->and($response->json('data.0.property.is_furnished'))->toBeFalse();
+});
+
+it('breaks ties in the chosen sort by id, in the same direction', function (): void {
+    $agent = User::factory()->create();
+    $listings = collect(range(1, 3))->map(fn (): MarketActivity => MarketActivity::factory()->create([
+        'user_id' => $agent->id,
+        'property_id' => Property::factory()->create(['owner_id' => $agent->id])->id,
+        'status' => MarketActivityStatus::ACTIVE,
+        'price' => 100000,
+        'available_from' => '2026-11-01',
+    ]));
+
+    // Descending on purpose: with no tiebreaker the tied rows come back in
+    // physical (insertion) order, which a descending id order contradicts.
+    $byPrice = $this->getJson('/api/v1/listings?sort_by=price&sort_direction=desc')->assertOk();
+    $byDate = $this->getJson('/api/v1/listings?sort_by=available_from&sort_direction=desc')->assertOk();
+
+    $expected = $listings->reverse()->pluck('uuid')->values()->all();
+
+    expect(collect($byPrice->json('data'))->pluck('id')->all())->toBe($expected)
+        ->and(collect($byDate->json('data'))->pluck('id')->all())->toBe($expected);
+});
+
+it('breaks created_at ties by id on the public agent profile listings', function (): void {
+    $this->seed(RoleSeeder::class);
+    $agent = User::factory()->withRole('agent')->identityVerified()->publishingEnabled()->create();
+    $listings = collect(range(1, 3))->map(fn (): MarketActivity => MarketActivity::factory()->create([
+        'user_id' => $agent->id,
+        'property_id' => Property::factory()->create(['owner_id' => $agent->id])->id,
+        'status' => MarketActivityStatus::ACTIVE,
+        'created_at' => '2026-10-01 09:00:00',
+    ]));
+
+    $response = $this->getJson("/api/v1/agents/{$agent->uuid}/listings")->assertOk();
+
+    expect(collect($response->json('data'))->pluck('id')->all())
+        ->toBe($listings->reverse()->pluck('uuid')->values()->all());
 });
 
 it('keeps zero bedroom bounds as a real filter value', function (): void {

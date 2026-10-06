@@ -6,6 +6,7 @@ namespace App\Services\Listing;
 
 use App\Enums\MarketActivityStatus;
 use App\Enums\MarketActivityType;
+use App\Enums\MediaType;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Amenity;
 use App\Models\Location;
@@ -149,17 +150,24 @@ class ListingService
      * The count sits on the property's own eager load because `withCount` on
      * the market activity would count the wrong relation.
      *
+     * Images only, in both the load and the count. Uploads accept video, and the
+     * first upload becomes the cover whatever its type, so without the filter a
+     * listing whose first upload was a video would lead its tile with a video
+     * that has no variants, and `media_count` — which drives "N photos" and the
+     * tile's shape — would count it as a photo.
+     *
      * @return array<int|string, mixed>
      */
     private function tileEagerLoads(): array
     {
         return [
             'property' => fn ($q) => $q->withCount([
-                'media' => fn ($m) => $m->whereNull('concealed_at'),
+                'media' => fn ($m) => $m->whereNull('concealed_at')->where('type', MediaType::IMAGE),
             ]),
             'property.propertyType',
             'property.location',
             'property.media' => fn ($q) => $q->whereNull('concealed_at')
+                ->where('type', MediaType::IMAGE)
                 ->orderByDesc('is_primary')->orderBy('order')->orderBy('id')
                 ->limit(3),
             'user.trustScore',
@@ -174,6 +182,8 @@ class ListingService
      * Geo-fenced exactly like browsing: `$countryId` non-null restricts to that
      * country, null (admin) shows every one. Scoping this loosely would make
      * the agent profile a way around the fence that `search()` applies.
+     *
+     * `id` breaks ties in `created_at` for the reason given on `search()`.
      */
     public function forAgent(User $agent, ?int $countryId = null, int $perPage = 15): LengthAwarePaginator
     {
@@ -186,7 +196,7 @@ class ListingService
             $query->where('country_id', $countryId);
         }
 
-        return $query->latest()->paginate(min($perPage, 100));
+        return $query->latest()->orderBy('id', 'desc')->paginate(min($perPage, 100));
     }
 
     /**
@@ -269,10 +279,17 @@ class ListingService
             });
         }
 
+        /*
+         * `id` is the tiebreaker, in the same direction as the sort so a
+         * (sort column, id) index serves both. `available_from` is a DATE and
+         * prices repeat, so without it rows that tie have no defined order and
+         * OFFSET pagination can repeat or skip them between pages — a tile seen
+         * twice, or never, in infinite scroll.
+         */
         $allowedSorts = ['created_at', 'price', 'available_from'];
         $sortBy = in_array($filters['sort_by'] ?? null, $allowedSorts, true) ? $filters['sort_by'] : 'created_at';
         $sortDirection = ($filters['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
-        $query->orderBy($sortBy, $sortDirection);
+        $query->orderBy($sortBy, $sortDirection)->orderBy('id', $sortDirection);
 
         $perPage = min((int) ($filters['per_page'] ?? 15), 100);
 

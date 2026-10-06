@@ -39,9 +39,13 @@ it('returns a null trust score for an agent who has none yet', function (): void
         'status' => MarketActivityStatus::ACTIVE,
     ]);
 
-    $this->getJson('/api/v1/listings')
-        ->assertOk()
-        ->assertJsonPath('data.0.user.trust', null);
+    $response = $this->getJson('/api/v1/listings')->assertOk();
+
+    // assertJsonPath reads a missing key as null too, so pin that the key is
+    // present: `trust: null` (no score yet) and no `trust` key at all (the
+    // relation was never loaded) are different contracts.
+    expect($response->json('data.0.user'))->toHaveKey('trust')
+        ->and($response->json('data.0.user.trust'))->toBeNull();
 });
 
 /**

@@ -52,27 +52,31 @@ function seedFeedRowsForPlanner(): void
     DB::statement('ANALYZE market_activities');
 }
 
-it('indexes available_from, which is an allowed sort', function (): void {
+it('indexes available_from with its id tiebreaker, the whole sort key', function (): void {
     $matching = array_filter(
         indexDefinitionsFor('market_activities'),
-        fn (string $definition): bool => str_contains($definition, '(available_from)'),
+        fn (string $definition): bool => str_contains($definition, '(available_from, id)'),
     );
 
     expect($matching)->not->toBeEmpty();
 });
 
 it('carries no duplicate index on media mediable lookups', function (): void {
-    $mediableIndexes = array_filter(
+    $mediableIndexes = array_values(array_filter(
         indexDefinitionsFor('media'),
         fn (string $definition): bool => str_contains($definition, '(mediable_type, mediable_id)')
             && ! str_contains($definition, 'WHERE'),
-    );
+    ));
 
     // Two identical indexes cost a write on every media insert and buy nothing.
-    expect($mediableIndexes)->toHaveCount(1);
+    // The survivor is named because the 2026_08_27 migration's down() drops the
+    // other one by name: dropping the wrong one would leave that rollback
+    // removing the only lookup index media has.
+    expect($mediableIndexes)->toHaveCount(1)
+        ->and($mediableIndexes[0])->toContain('INDEX media_mediable_type_mediable_id_index ON');
 });
 
-it('serves the available_from sort from an index without sorting', function (): void {
+it('serves the available_from sort and its tiebreaker from an index without sorting', function (): void {
     seedFeedRowsForPlanner();
 
     DB::statement('SET LOCAL enable_seqscan = off');
@@ -80,9 +84,11 @@ it('serves the available_from sort from an index without sorting', function (): 
     $plan = collect(DB::select(
         "EXPLAIN SELECT * FROM market_activities
          WHERE status = 'active'
-         ORDER BY available_from DESC
+         ORDER BY available_from DESC, id DESC
          LIMIT 15"
     ))->pluck('QUERY PLAN')->implode("\n");
 
+    // "Sort Key" also catches an Incremental Sort, which is what an index on
+    // available_from alone produces for the tiebreaker.
     expect($plan)->not->toContain('Sort Key');
 });
