@@ -4,6 +4,28 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-06] Phase B Stage 1: listing payload and indexes
+
+### TL;DR
+
+**One index migration (CONCURRENTLY, non-blocking), additive response changes, no env vars.** Listing payloads gain an agent trust score and a photo count, and the feed returns fewer media. Reference seeders now create the location tree and amenities.
+
+### Pre-deployment checklist
+
+- [ ] **Check `locations` on QA and production first.** `LocationSeeder` now runs in the base seed and keys on name within a parent; if an admin already built a location tree with different names, a second Cameroon tree would be added.
+- [ ] Run migrations. `2026_10_06_134052_phase_b_feed_indexes` uses `CREATE INDEX CONCURRENTLY` outside a transaction, so it does not lock `market_activities` or `media`.
+- [ ] Run `php artisan db:seed --force` to create the location tree and amenities.
+- [ ] **Never run `demo:seed` or `DemoContentSeeder` in production.** Both refuse, but do not rely on it.
+- [ ] Dev databases that ran an earlier build of this branch hold an index under its old name — `migrate:fresh` locally.
+
+### API changes (additive)
+
+- Listings in `GET /listings`, `GET /agents/{user}/listings` and `GET /listings/{id}`: `user.trust` is `{score: "92.50"}` or `null` when the agent has no score yet.
+- Feed tiles: `property.media` holds at most three images, cover first; `property.media_count` counts visible images; `property.amenities` is no longer included (the detail endpoint still has it).
+- `GET /listings/{id}`: `user.profile` is now included; the gallery is ordered cover-first and excludes concealed media.
+- Every sort has an `id` tiebreaker, so pagination over equal values is stable.
+- A renter's own visit view now carries `renter.trust` — already public via `GET /trust-scores/{user}`, so nothing new is exposed.
+
 ## [2026-09-20] My plan shows only real entitlements (#141)
 
 ### TL;DR

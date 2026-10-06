@@ -4,6 +4,30 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-06] Phase B Stage 1: backend prerequisites for the client app
+
+**Scope:** 20 commits on `feat/phase-b-backend`. Seeders (`LocationSeeder` rewritten, new `AmenitySeeder`, new dev-only `DemoContentSeeder` + `demo:seed` command), `PublicUserResource`, `ListingService`, `ListingController::show`, one index migration. Suite **986 → 1043 / 2592 → 2911**, all green. Plan: `plan/superpowers/2026-10-05-phase-b-stage-1-backend.md`. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-05-client-app-phase-b-design.md`.
+
+### Why
+
+The client app captures real API responses as committed fixtures, and the six approved screens need data the backend could not serve. The listings payload had no trust score for the feed tile; the database was empty; and `LocationSeeder` was orphaned and broken — it inserted through `DB::table()` without the NOT NULL `uuid`, so it had never been able to run.
+
+### What
+
+- **Reference data.** `LocationSeeder` rewritten through the model with `withTrashed()->firstOrCreate` (idempotent, respects soft-deletes); new `AmenitySeeder`. Both wired into `DatabaseSeeder`. Neither overwrites an admin-editable column (the #105 rule).
+- **Trust on the listing payload.** `user.trust.score`, eager-loaded on the feed, the agent profile and the detail page. Emitted as the decimal string, like every other decimal in this API.
+- **A lean feed.** `tileEagerLoads()` shared by `search()` and `forAgent()`: at most three IMAGES per listing (concealed excluded), ordered cover-first (`is_primary DESC, order, id`), plus `media_count`. No amenities — no tile renders them.
+- **One property subquery instead of six** correlated `EXISTS`, behaviour-preserving; null and `[]` filter values dropped, `false` and `0` kept.
+- **Deterministic pagination** — an `id` tiebreaker on every sort.
+- **Indexes.** `(available_from, id)`; dropped `media_mediable_lookup_index`, an accidental duplicate of the index `morphs()` already creates.
+- **Detail page** loads the agent's profile and orders its gallery cover-first.
+- **`DemoContentSeeder`** — 5,000 listings by default, deterministic (fixed UUIDs, faker seed and clock) so fixtures stay diffable, skewed by neighbourhood so query plans are realistic, with processed images, verified publishing agents on Agent Pro, rent and sale. Refuses production; refuses to re-seed over an existing catalogue.
+
+### Lessons worth keeping
+
+- **Twelve tests in this work could not fail for the reason they named**, every one because its fixture sat where correct and broken code give the same answer. Each new test was proven by mutating production code and watching it go red.
+- **Reset a dev database with `migrate:fresh`, never a hand-picked `TRUNCATE`.** `profiles.avatar_media_id` is the only foreign key into `media`, so `TRUNCATE media … CASCADE` silently deleted every profile. `RefreshDatabase` never truncates, so no test could see it.
+
 ## [2026-09-20] #141: My plan lists only enforced entitlements
 
 **Scope:** `SubscriptionResource` (both embedded plans), 2 tests in `SubscriptionCurrentEndpointTest`, `plan/flows/03-subscription-paywall.md`. No migration. Suite **984 → 986 / 2582 → 2592**, all green. **Last item of epic #136.**
