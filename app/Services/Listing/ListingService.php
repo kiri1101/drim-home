@@ -386,7 +386,16 @@ class ListingService
         $total = $query->count();
         $boundsLimited = $total > $pinCap;
 
-        $pins = $query->limit($pinCap)->get();
+        /*
+         * Newest first with `id` as the tiebreaker, matching the feed's default
+         * sort. Without it the cap keeps whichever 500 rows the plan happens to
+         * reach first. Page query only: ordering a COUNT is wasted work.
+         */
+        $pins = $query
+            ->orderByDesc('market_activities.created_at')
+            ->orderByDesc('market_activities.id')
+            ->limit($pinCap)
+            ->get();
 
         /*
          * One query for every cover, however many pins there are. The cover id
@@ -433,7 +442,7 @@ class ListingService
         return Media::query()
             ->select('media.id')
             ->whereColumn('media.mediable_id', 'properties.id')
-            ->where('media.mediable_type', Property::class)
+            ->where('media.mediable_type', (new Property)->getMorphClass())
             ->where('media.type', MediaType::IMAGE)
             ->whereNull('media.concealed_at')
             ->orderByDesc('media.is_primary')

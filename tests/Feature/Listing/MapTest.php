@@ -10,6 +10,8 @@ use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Property;
 use App\Models\PropertyType;
+use App\Models\User;
+use Illuminate\Database\Eloquent\Relations\Relation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 
@@ -391,4 +393,67 @@ it('does not leak the internal uuid alias onto the pin', function () {
     mapListing();
 
     $this->getJson('/api/v1/listings/map')->assertJsonMissingPath('data.0.listing_uuid');
+});
+
+// --- Deterministic cap (#173) ---
+
+it('keeps the newest pins when over the cap, newest first with id breaking ties', function () {
+    $location = Location::factory()->create(['lat' => 4.05, 'long' => 9.73]);
+    $owner = User::factory()->create();
+    $propertyType = PropertyType::factory()->create();
+    $base = now()->subDays(2)->startOfMinute();
+
+    /*
+     * Inserted oldest first, so physical order and id order both run OPPOSITE to
+     * the expected newest-first answer: an unordered query returns the 500
+     * oldest rows and fails. The last two share a timestamp so only the id
+     * tiebreaker can order them.
+     */
+    $listings = collect(range(0, 502))->map(function (int $i) use ($location, $owner, $propertyType, $base): MarketActivity {
+        $property = Property::factory()->create([
+            'owner_id' => $owner->id,
+            'location_id' => $location->id,
+            'property_type_id' => $propertyType->id,
+        ]);
+
+        return MarketActivity::factory()->active()->create([
+            'property_id' => $property->id,
+            'user_id' => $owner->id,
+            'created_at' => $base->copy()->addMinutes(min($i, 501)),
+        ]);
+    });
+
+    $expected = $listings->slice(3)->reverse()->pluck('uuid')->values()->all();
+
+    $response = $this->getJson('/api/v1/listings/map')->assertOk()
+        ->assertJsonPath('meta.total', 503)
+        ->assertJsonPath('meta.bounds_limited', true);
+
+    expect($response->json('data'))->toHaveCount(500)
+        ->and(collect($response->json('data'))->pluck('id')->all())->toBe($expected);
+});
+
+// --- Morph-map safety (#175) ---
+
+it('finds the cover when Property is registered under a morph alias', function () {
+    $previousMap = Relation::morphMap();
+    Relation::morphMap(['property' => Property::class]);
+
+    try {
+        [$property] = mapListing();
+        $media = $property->media()->create([
+            'type' => 'image',
+            'url' => 'properties/1/aliased.jpg',
+            'is_primary' => true,
+            'order' => 0,
+        ]);
+        $media->forceFill(['processed_at' => now(), 'width' => 1600, 'height' => 1000])->save();
+
+        expect($media->fresh()->mediable_type)->toBe('property');
+
+        $this->getJson('/api/v1/listings/map')->assertOk()
+            ->assertJsonPath('data.0.image.id', $media->uuid);
+    } finally {
+        Relation::morphMap($previousMap, false);
+    }
 });
