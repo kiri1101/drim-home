@@ -244,6 +244,21 @@ it('spreads sale listings across agents and away from recency', function (): voi
         ->and($hotInOldestHalf)->toBeGreaterThan(30);
 });
 
+it('spreads sale listings across property types', function (): void {
+    seedDemoReferenceData();
+    seedDemoCatalogue(400);
+
+    $typesWithSales = DB::table('market_activities')
+        ->join('properties', 'properties.id', '=', 'market_activities.property_id')
+        ->where('market_activities.type', 'sale')
+        ->distinct()
+        ->count('properties.property_type_id');
+
+    // Property type rotates on `i % 7`; a sale rule that is a function of the
+    // same residue puts every sale on one type.
+    expect($typesWithSales)->toBe(7);
+});
+
 it('seeds both rent and sale listings', function (): void {
     seedDemoReferenceData();
 

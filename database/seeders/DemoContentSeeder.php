@@ -301,7 +301,15 @@ class DemoContentSeeder extends Seeder
 
             $this->seedPropertyMedia($property, $i);
 
-            $isSale = $i % 7 === 0;
+            /*
+             * Property type rotates on `$i % 7`, so any sale rule that is a
+             * function of `$i % 7` alone (`$i % 7 === 0`) puts every sale on one
+             * type. Comparing the type slot with the *block* number
+             * `intdiv($i, 7) % 7` instead gives each type exactly one sale in
+             * seven of its own listings, and the period (49) shares no factor
+             * with the agent (25) or hot-slot (10) cycles.
+             */
+            $isSale = intdiv($i, 7) % 7 === $i % 7;
 
             MarketActivity::factory()->create([
                 'property_id' => $property->id,
