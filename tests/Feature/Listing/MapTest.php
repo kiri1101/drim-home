@@ -167,7 +167,8 @@ it('gives the pin the same image representation the feed tiles carry', function 
     expect($image['id'])->toBe($media->uuid)
         ->and($image['variants'])->not->toBeEmpty()
         ->and($image['variants'])->toBe((new MediaResource($media))->resolve()['variants'])
-        ->and(json_encode($image))->not->toContain('properties/1/hero.jpg');
+        ->and($image)->toHaveKey('url')
+        ->and($image['url'])->toBeNull();
 });
 
 it('picks the cover by primary flag, not by lowest id or lowest order', function () {
