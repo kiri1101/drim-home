@@ -24,6 +24,8 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 - Feed tiles: `property.media` holds at most three images, cover first; `property.media_count` counts visible images; `property.amenities` is no longer included (the detail endpoint still has it).
 - `GET /listings/{id}`: `user.profile` is now included; the gallery is ordered cover-first and excludes concealed media.
 - Every sort has an `id` tiebreaker, so pagination over equal values is stable.
+- **Breaking — `GET /listings/map`:** `primary_image_url` is removed. Each pin now has `image` — the same `MediaResource` shape as feed tiles (`variants`, `width`, `height`, …), or `null` when the listing has no visible image. No client consumed the old field. Render from `image.variants`: `image.url` is the original upload path, deleted after processing (#172).
+- **Known defect, not fixed here — `GET /listings/map` pin `id`:** returned as an integer cast of the listing UUID, so most pins share `id: 0` (#170, sev:high). Do not rely on pin ids until it is fixed.
 - A renter's own visit view now carries `renter.trust` — already public via `GET /trust-scores/{user}`, so nothing new is exposed.
 
 ## [2026-09-20] My plan shows only real entitlements (#141)
