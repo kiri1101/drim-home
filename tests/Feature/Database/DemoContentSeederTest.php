@@ -58,6 +58,7 @@ function demoContentProjection(): array
             'market_activities.available_from',
             'market_activities.created_at',
             'market_activities.price',
+            'market_activities.type',
         ])
         ->map(fn (object $row): array => (array) $row)
         ->all();
@@ -244,19 +245,24 @@ it('spreads sale listings across agents and away from recency', function (): voi
         ->and($hotInOldestHalf)->toBeGreaterThan(30);
 });
 
-it('spreads sale listings across property types', function (): void {
+it('balances sale listings evenly across property types', function (): void {
     seedDemoReferenceData();
-    seedDemoCatalogue(400);
+    // 392 = 8 whole periods of 49, the period of `intdiv($i, 7) % 7 === $i % 7`.
+    seedDemoCatalogue(392);
 
-    $typesWithSales = DB::table('market_activities')
+    $salesPerType = DB::table('market_activities')
         ->join('properties', 'properties.id', '=', 'market_activities.property_id')
         ->where('market_activities.type', 'sale')
-        ->distinct()
-        ->count('properties.property_type_id');
+        ->groupBy('properties.property_type_id')
+        ->selectRaw('properties.property_type_id, count(*) as sales')
+        ->pluck('sales', 'property_type_id')
+        ->all();
 
     // Property type rotates on `i % 7`; a sale rule that is a function of the
-    // same residue puts every sale on one type.
-    expect($typesWithSales)->toBe(7);
+    // same residue puts every sale on one type, and a lopsided one still touches
+    // all seven, so coverage alone proves nothing: every type gets exactly 8.
+    expect($salesPerType)->toHaveCount(7)
+        ->and(array_values($salesPerType))->each->toBe(8);
 });
 
 it('seeds both rent and sale listings', function (): void {
