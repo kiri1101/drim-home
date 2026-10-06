@@ -69,7 +69,7 @@ function feedQueryCount(): array
 {
     DB::flushQueryLog();
     DB::enableQueryLog();
-    $response = test()->getJson('/api/v1/listings')->assertOk();
+    $response = test()->getJson('/api/v1/listings?per_page=50')->assertOk();
     $queries = count(DB::getQueryLog());
     DB::disableQueryLog();
 
@@ -78,13 +78,19 @@ function feedQueryCount(): array
 
 it('does not lazy-load a trust score per listing', function (): void {
     seedAgentsWithTrustedListings(5);
-    [$queriesForFive, $response] = feedQueryCount();
-
-    // A missing eager-load drops the key (whenLoaded), so check every value.
-    expect($response->json('data.*.user.trust.score'))->toHaveCount(15)->each->not->toBeNull();
+    [$queriesForFive, $responseForFive] = feedQueryCount();
 
     seedAgentsWithTrustedListings(5);
-    [$queriesForTen] = feedQueryCount();
+    [$queriesForTen, $responseForTen] = feedQueryCount();
+
+    // per_page=50 keeps both pages uncapped, so the second really holds twice
+    // the rows and users; otherwise a page cap would hide a lazy load.
+    expect($responseForFive->json('data'))->toHaveCount(15)
+        ->and($responseForTen->json('data'))->toHaveCount(30);
+
+    // A missing eager-load drops the key (whenLoaded), so check every value.
+    expect($responseForFive->json('data.*.user.trust.score'))->toHaveCount(15)->each->not->toBeNull()
+        ->and($responseForTen->json('data.*.user.trust.score'))->toHaveCount(30)->each->not->toBeNull();
 
     // Constant cost: doubling the agents must not add a single query.
     expect($queriesForTen)->toBe($queriesForFive);
