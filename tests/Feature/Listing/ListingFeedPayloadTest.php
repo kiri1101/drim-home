@@ -122,3 +122,36 @@ it('still returns amenities and all media on the detail endpoint', function (): 
     expect($response->json('data.property'))->toHaveKey('amenities')
         ->and($response->json('data.property.media'))->toHaveCount(12);
 });
+
+it('leads with the cover photo even when it is not the first upload', function (): void {
+    $listing = activeListingWithMedia(0);
+    $media = Media::factory()->count(5)->create([
+        'mediable_type' => Property::class,
+        'mediable_id' => $listing->property_id,
+    ])->values();
+    $media[2]->update(['is_primary' => true]);
+
+    $response = $this->getJson('/api/v1/listings')->assertOk();
+
+    expect(collect($response->json('data.0.property.media'))->pluck('id')->all())
+        ->toBe([$media[2]->uuid, $media[0]->uuid, $media[1]->uuid]);
+});
+
+it('orders non-primary media by their display position before upload order', function (): void {
+    $listing = activeListingWithMedia(0);
+    $first = Media::factory()->create([
+        'mediable_type' => Property::class,
+        'mediable_id' => $listing->property_id,
+        'order' => 5,
+    ]);
+    $second = Media::factory()->create([
+        'mediable_type' => Property::class,
+        'mediable_id' => $listing->property_id,
+        'order' => 1,
+    ]);
+
+    $response = $this->getJson('/api/v1/listings')->assertOk();
+
+    expect(collect($response->json('data.0.property.media'))->pluck('id')->all())
+        ->toBe([$second->uuid, $first->uuid]);
+});

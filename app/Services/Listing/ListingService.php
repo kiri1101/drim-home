@@ -159,7 +159,9 @@ class ListingService
             ]),
             'property.propertyType',
             'property.location',
-            'property.media' => fn ($q) => $q->whereNull('concealed_at')->orderBy('id')->limit(3),
+            'property.media' => fn ($q) => $q->whereNull('concealed_at')
+                ->orderByDesc('is_primary')->orderBy('order')->orderBy('id')
+                ->limit(3),
             'user.trustScore',
             'currency',
             'country',
