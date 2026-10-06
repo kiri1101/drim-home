@@ -66,7 +66,7 @@ class ListingController extends Controller
             abort(404);
         }
 
-        $listing->load(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'media', 'currency', 'country']);
+        $listing->load(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user.trustScore', 'media', 'currency', 'country']);
 
         return response()->json([
             'data' => new MarketActivityResource($listing),

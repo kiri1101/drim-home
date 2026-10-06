@@ -17,6 +17,10 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * self endpoints (`/auth/me`, `/user` via UserResource) and the admin detail
  * view (AdminUserResource).
  *
+ * `trust` is present only when the caller eager-loads `trustScore`. The feed
+ * relies on it, so ListingService::search() loads it; anything else embedding a
+ * user without that relation simply omits the key.
+ *
  * @mixin User
  */
 class PublicUserResource extends JsonResource
@@ -48,6 +52,9 @@ class PublicUserResource extends JsonResource
                 'bio' => $this->profile->bio,
                 'avatar' => $this->profile->avatarMedia === null ? null : new MediaResource($this->profile->avatarMedia),
                 'tz' => $this->profile->tz,
+            ]),
+            'trust' => $this->whenLoaded('trustScore', fn (): ?array => $this->trustScore === null ? null : [
+                'score' => (int) $this->trustScore->score,
             ]),
             'created_at' => $this->created_at,
         ];
