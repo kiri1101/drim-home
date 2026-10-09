@@ -4,6 +4,42 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-06] Phase B Stage 1: backend prerequisites for the client app
+
+**Scope:** `feat/phase-b-backend`. Seeders (`LocationSeeder` rewritten, new `AmenitySeeder`, new dev-only `DemoContentSeeder` + `demo:seed` command), `PublicUserResource`, `ListingService`, `ListingController::show`, one index migration. Suite **986 → 1060 / 2592 → 2971**, all green. Plan: `plan/superpowers/2026-10-05-phase-b-stage-1-backend.md`. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-05-client-app-phase-b-design.md`.
+
+### Why
+
+The client app captures real API responses as committed fixtures, and the six approved screens need data the backend could not serve. The listings payload had no trust score for the feed tile; the database was empty; and `LocationSeeder` was orphaned and broken — it inserted through `DB::table()` without the NOT NULL `uuid`, so it had never been able to run.
+
+### What
+
+- **Reference data.** `LocationSeeder` rewritten through the model with `withTrashed()->firstOrCreate` (idempotent, respects soft-deletes); new `AmenitySeeder`. Both wired into `DatabaseSeeder`. Neither overwrites an admin-editable column (the #105 rule).
+- **Trust on the listing payload.** `user.trust.score`, eager-loaded on the feed, the agent profile and the detail page. Emitted as the decimal string, like every other decimal in this API.
+- **A lean feed.** `tileEagerLoads()` shared by `search()` and `forAgent()`: at most three IMAGES per listing (concealed excluded), ordered cover-first (`is_primary DESC, order, id`), plus `media_count`. No amenities — no tile renders them.
+- **One property subquery instead of six** correlated `EXISTS`, behaviour-preserving; null and `[]` filter values dropped, `false` and `0` kept.
+- **Deterministic pagination** — an `id` tiebreaker on every sort.
+- **Indexes.** `(available_from, id)`; dropped `media_mediable_lookup_index`, an accidental duplicate of the index `morphs()` already creates.
+- **Detail page** loads the agent's profile and orders its gallery cover-first.
+- **`/listings/map` pins carry the cover image** (#152): chosen exactly as the feed tile chooses it — images only, not concealed, cover first — as a `MediaResource`-shaped `image`. It used to return the raw upload path, which production deletes after processing, and an `.mp4` path whenever a video was primary.
+- **`SearchIndexTest` derives its SQL from `ListingService::search()`** (#153) instead of a hand-written string, which had silently gone stale when the `id` tiebreaker landed — it was asserting a query the app no longer ran.
+- **`DemoContentSeeder`** — 5,000 listings by default, deterministic (fixed UUIDs, faker seed and clock) so fixtures stay diffable, skewed by neighbourhood so query plans are realistic, with processed images, verified publishing agents on Agent Pro, rent and sale. Sales span every property type (#154) — they had all landed on Rooms because sales and types rotated on the same `i % 7`. Refuses production; refuses to re-seed over an existing catalogue.
+
+### Review fixes (#170-#176, #179)
+
+- **#170** map pin `id` was `(int) uuid`, so 204 of 500 pins shared `id: 0`. The UUID is now aliased to `listing_uuid` (not the model key) and emitted as `id`; the model is still hydrated, so every other pin field keeps its casts.
+- **#172** `MediaResource.url` is `null` for a processed image (`Media::isProcessed()`); videos and unprocessed images keep it. New `MediaResourceUrlTest`.
+- **#171** MapTest asserted on a `json_encode`d string that escapes the slashes it searched for; it now asserts `url === null` on the decoded pin.
+- **#173** the map page query orders `created_at DESC, id DESC` (page query only). Plan at 5,000 listings: 6.5 ms (early-exit limit) to about 18 ms (full scan + top-N sort); it now scales with active listings. #37 untouched.
+- **#175** the cover subquery binds `(new Property)->getMorphClass()`; the test registers a morph map and restores it in `finally`.
+- **#179** the #173 ordering test inserted rows in `created_at` order, so `ORDER BY id DESC` alone passed it. `created_at` is now a permutation of insertion order (`addMinutes(($i * 7) % 503)`) with listing 100 forced onto listing 200's minute to exercise the `id` tiebreak; the expected list is computed in PHP. Proven red under `id DESC` alone and under no `ORDER BY`.
+- **#174** demo sales: 392 listings, exactly 8 sales per property type. **#176** `market_activities.type` joined the determinism projection.
+
+### Lessons worth keeping
+
+- **Thirteen tests in this work could not fail for the reason they named**, every one because its fixture sat where correct and broken code give the same answer. Each new test was proven by mutating production code and watching it go red.
+- **Reset a dev database with `migrate:fresh`, never a hand-picked `TRUNCATE`.** `profiles.avatar_media_id` is the only foreign key into `media`, so `TRUNCATE media … CASCADE` silently deleted every profile. `RefreshDatabase` never truncates, so no test could see it.
+
 ## [2026-09-20] #141: My plan lists only enforced entitlements
 
 **Scope:** `SubscriptionResource` (both embedded plans), 2 tests in `SubscriptionCurrentEndpointTest`, `plan/flows/03-subscription-paywall.md`. No migration. Suite **984 → 986 / 2582 → 2592**, all green. **Last item of epic #136.**

@@ -21,7 +21,9 @@ class DatabaseSeeder extends Seeder
         $this->call([
             RoleSeeder::class,
             PropertyTypeSeeder::class,
+            LocationSeeder::class,
             AmenityCategorySeeder::class,
+            AmenitySeeder::class,
             CurrencySeeder::class,
             CountrySeeder::class,
             PaymentGatewaySeeder::class,

@@ -6,10 +6,13 @@ namespace App\Services\Listing;
 
 use App\Enums\MarketActivityStatus;
 use App\Enums\MarketActivityType;
+use App\Enums\MediaType;
 use App\Exceptions\BusinessRuleException;
+use App\Http\Resources\V1\MediaResource;
 use App\Models\Amenity;
 use App\Models\Location;
 use App\Models\MarketActivity;
+use App\Models\Media;
 use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\SavedListing;
@@ -17,6 +20,7 @@ use App\Models\User;
 use App\Services\Media\ListingMediaGate;
 use App\Services\Media\MediaVisibilityService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\Eloquent\Builder;
 
 class ListingService
 {
@@ -143,24 +147,59 @@ class ListingService
     }
 
     /**
+     * Eager loads for listing tiles (feed and agent profile): at most three
+     * non-concealed images plus a count, and no amenities, which no tile renders.
+     *
+     * The count sits on the property's own eager load because `withCount` on
+     * the market activity would count the wrong relation.
+     *
+     * Images only, in both the load and the count. Uploads accept video, and the
+     * first upload becomes the cover whatever its type, so without the filter a
+     * listing whose first upload was a video would lead its tile with a video
+     * that has no variants, and `media_count` — which drives "N photos" and the
+     * tile's shape — would count it as a photo.
+     *
+     * @return array<int|string, mixed>
+     */
+    private function tileEagerLoads(): array
+    {
+        return [
+            'property' => fn ($q) => $q->withCount([
+                'media' => fn ($m) => $m->whereNull('concealed_at')->where('type', MediaType::IMAGE),
+            ]),
+            'property.propertyType',
+            'property.location',
+            'property.media' => fn ($q) => $q->whereNull('concealed_at')
+                ->where('type', MediaType::IMAGE)
+                ->orderByDesc('is_primary')->orderBy('order')->orderBy('id')
+                ->limit(3),
+            'user.trustScore',
+            'currency',
+            'country',
+        ];
+    }
+
+    /**
      * One agent's live listings, for their public profile (#134).
      *
      * Geo-fenced exactly like browsing: `$countryId` non-null restricts to that
      * country, null (admin) shows every one. Scoping this loosely would make
      * the agent profile a way around the fence that `search()` applies.
+     *
+     * `id` breaks ties in `created_at` for the reason given on `search()`.
      */
     public function forAgent(User $agent, ?int $countryId = null, int $perPage = 15): LengthAwarePaginator
     {
         $query = MarketActivity::query()
             ->where('user_id', $agent->id)
             ->where('status', MarketActivityStatus::ACTIVE)
-            ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'currency', 'country']);
+            ->with($this->tileEagerLoads());
 
         if ($countryId !== null) {
             $query->where('country_id', $countryId);
         }
 
-        return $query->latest()->paginate(min($perPage, 100));
+        return $query->latest()->orderBy('id', 'desc')->paginate(min($perPage, 100));
     }
 
     /**
@@ -178,7 +217,7 @@ class ListingService
 
         $query = MarketActivity::query()
             ->where('status', MarketActivityStatus::ACTIVE)
-            ->with(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'currency', 'country']);
+            ->with($this->tileEagerLoads());
 
         if ($countryId !== null) {
             $query->where('country_id', $countryId);
@@ -196,37 +235,64 @@ class ListingService
             $query->where('price', '<=', $filters['max_price']);
         }
 
-        if (isset($filters['location_id'])) {
-            $query->whereHas('property', fn ($q) => $q->where('location_id', $filters['location_id']));
-        }
+        /*
+         * One correlated subquery, not six. Each whereHas emits its own
+         * EXISTS (SELECT … FROM properties …); null values (a present but
+         * empty query-string key) are dropped so they never produce an
+         * empty EXISTS. `false` and `0` are real values and survive.
+         */
+        $propertyFilters = array_filter(
+            array_intersect_key($filters, array_flip([
+                'location_id', 'property_type_id', 'min_bedrooms', 'max_bedrooms', 'is_furnished', 'amenity_ids',
+            ])),
+            fn (mixed $value): bool => $value !== null && $value !== [],
+        );
 
-        if (isset($filters['property_type_id'])) {
-            $query->whereHas('property', fn ($q) => $q->where('property_type_id', $filters['property_type_id']));
-        }
+        if ($propertyFilters !== []) {
+            $query->whereHas('property', function ($q) use ($propertyFilters): void {
+                if (isset($propertyFilters['location_id'])) {
+                    $q->where('location_id', $propertyFilters['location_id']);
+                }
 
-        if (isset($filters['min_bedrooms'])) {
-            $query->whereHas('property', fn ($q) => $q->where('bedrooms', '>=', $filters['min_bedrooms']));
-        }
+                if (isset($propertyFilters['property_type_id'])) {
+                    $q->where('property_type_id', $propertyFilters['property_type_id']);
+                }
 
-        if (isset($filters['max_bedrooms'])) {
-            $query->whereHas('property', fn ($q) => $q->where('bedrooms', '<=', $filters['max_bedrooms']));
-        }
+                if (isset($propertyFilters['min_bedrooms'])) {
+                    $q->where('bedrooms', '>=', $propertyFilters['min_bedrooms']);
+                }
 
-        if (isset($filters['is_furnished'])) {
-            $query->whereHas('property', fn ($q) => $q->where('is_furnished', $filters['is_furnished']));
-        }
+                if (isset($propertyFilters['max_bedrooms'])) {
+                    $q->where('bedrooms', '<=', $propertyFilters['max_bedrooms']);
+                }
 
-        if (! empty($filters['amenity_ids'])) {
-            $amenityIds = $filters['amenity_ids'];
-            $query->whereHas('property', function ($q) use ($amenityIds) {
-                $q->whereHas('amenities', fn ($aq) => $aq->whereIn('amenities.id', $amenityIds), '>=', count($amenityIds));
+                if (isset($propertyFilters['is_furnished'])) {
+                    $q->where('is_furnished', $propertyFilters['is_furnished']);
+                }
+
+                if (! empty($propertyFilters['amenity_ids'])) {
+                    $amenityIds = $propertyFilters['amenity_ids'];
+                    $q->whereHas(
+                        'amenities',
+                        fn ($aq) => $aq->whereIn('amenities.id', $amenityIds),
+                        '>=',
+                        count($amenityIds),
+                    );
+                }
             });
         }
 
+        /*
+         * `id` is the tiebreaker, in the same direction as the sort so a
+         * (sort column, id) index serves both. `available_from` is a DATE and
+         * prices repeat, so without it rows that tie have no defined order and
+         * OFFSET pagination can repeat or skip them between pages — a tile seen
+         * twice, or never, in infinite scroll.
+         */
         $allowedSorts = ['created_at', 'price', 'available_from'];
         $sortBy = in_array($filters['sort_by'] ?? null, $allowedSorts, true) ? $filters['sort_by'] : 'created_at';
         $sortDirection = ($filters['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
-        $query->orderBy($sortBy, $sortDirection);
+        $query->orderBy($sortBy, $sortDirection)->orderBy('id', $sortDirection);
 
         $perPage = min((int) ($filters['per_page'] ?? 15), 100);
 
@@ -254,13 +320,8 @@ class ListingService
             ->join('locations', 'properties.location_id', '=', 'locations.id')
             ->join('property_types', 'properties.property_type_id', '=', 'property_types.id')
             ->join('currencies', 'market_activities.currency_id', '=', 'currencies.id')
-            ->leftJoin('media', function ($join) {
-                $join->on('media.mediable_id', '=', 'properties.id')
-                    ->where('media.mediable_type', '=', Property::class)
-                    ->where('media.is_primary', '=', true);
-            })
             ->select([
-                'market_activities.uuid as id',
+                'market_activities.uuid as listing_uuid',
                 'locations.lat',
                 'locations.long as lng',
                 'market_activities.price',
@@ -270,8 +331,8 @@ class ListingService
                 'properties.bedrooms',
                 'properties.is_furnished',
                 'property_types.name as property_type',
-                'media.url as primary_image_url',
-            ]);
+            ])
+            ->selectSub($this->coverMediaIdSubquery(), 'cover_media_id');
 
         if ($countryId !== null) {
             $query->where('market_activities.country_id', $countryId);
@@ -325,19 +386,69 @@ class ListingService
         $total = $query->count();
         $boundsLimited = $total > $pinCap;
 
-        $pins = $query->limit($pinCap)->get()->map(function ($pin) {
-            $pin->price_label = $this->abbreviatePrice((float) $pin->price);
+        /*
+         * Newest first with `id` as the tiebreaker, matching the feed's default
+         * sort. Without it the cap keeps whichever 500 rows the plan happens to
+         * reach first. Page query only: ordering a COUNT is wasted work.
+         */
+        $pins = $query
+            ->orderByDesc('market_activities.created_at')
+            ->orderByDesc('market_activities.id')
+            ->limit($pinCap)
+            ->get();
 
-            return $pin;
-        });
+        /*
+         * One query for every cover, however many pins there are. The cover id
+         * was chosen per row in SQL; the rows themselves are loaded together so
+         * MediaResource can build the variant URLs the feed tiles carry.
+         */
+        $covers = Media::query()
+            ->whereIn('id', $pins->pluck('cover_media_id')->filter()->all())
+            ->get()
+            ->keyBy('id');
+
+        $data = $pins->map(function ($pin) use ($covers): array {
+            $cover = $covers->get($pin->cover_media_id);
+            $attributes = $pin->toArray();
+            unset($attributes['cover_media_id'], $attributes['listing_uuid']);
+
+            return [
+                'id' => $pin->listing_uuid,
+                ...$attributes,
+                'price_label' => $this->abbreviatePrice((float) $pin->price),
+                'image' => $cover === null ? null : (new MediaResource($cover))->resolve(),
+            ];
+        })->all();
 
         return [
-            'data' => $pins->toArray(),
+            'data' => $data,
             'meta' => [
                 'total' => $total,
                 'bounds_limited' => $boundsLimited,
             ],
         ];
+    }
+
+    /**
+     * Correlated subquery yielding the id of a listing's cover image.
+     *
+     * Chooses exactly as {@see self::tileEagerLoads()} does — images only, not
+     * concealed, primary first, then `order`, then `id` — so a pin and a tile
+     * never show different photos of the same listing. At most one row per
+     * property, so it cannot multiply pins the way a join would.
+     */
+    private function coverMediaIdSubquery(): Builder
+    {
+        return Media::query()
+            ->select('media.id')
+            ->whereColumn('media.mediable_id', 'properties.id')
+            ->where('media.mediable_type', (new Property)->getMorphClass())
+            ->where('media.type', MediaType::IMAGE)
+            ->whereNull('media.concealed_at')
+            ->orderByDesc('media.is_primary')
+            ->orderBy('media.order')
+            ->orderBy('media.id')
+            ->limit(1);
     }
 
     /**

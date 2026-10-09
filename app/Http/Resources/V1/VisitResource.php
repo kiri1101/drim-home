@@ -43,8 +43,14 @@ class VisitResource extends JsonResource
     /**
      * Agent-facing renter payload — adds trust signals on top of the base
      * PublicUserResource shape so agents can evaluate incoming visit requests now
-     * that escrow no longer pre-screens. Renter never sees this enriched
-     * shape for themselves.
+     * that escrow no longer pre-screens.
+     *
+     * A renter viewing their own visit gets the base shape, which still carries
+     * `trust` (their own score) because the visit endpoints eager-load
+     * `trustScore`. That is deliberate: the score is already public through
+     * GET /trust-scores/{user}. The agent-only additions are
+     * `completed_visits_count`, `no_show_count`, `identity_verified` and the flat
+     * `trust_score`.
      *
      * Counts assume the controller eager-loaded via
      * VisitService::renterWithTrustSignalsEagerLoader(). The fallback queries

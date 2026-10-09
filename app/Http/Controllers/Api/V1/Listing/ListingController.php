@@ -16,6 +16,8 @@ use App\Models\MarketActivity;
 use App\Services\Country\CountryInferenceService;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -59,6 +61,20 @@ class ListingController extends Controller
 
     /**
      * Show a single listing (public, must be active).
+     *
+     * Every collection here is ordered explicitly, because without an ORDER BY
+     * PostgreSQL returns rows in whatever order the plan produces — which can
+     * change with table size, so a gallery or amenity list captured at 50 rows
+     * could reorder at 5,000. Galleries lead with the agent's chosen cover
+     * (`is_primary`), then follow their display position, with `id` as the final
+     * tiebreaker; concealed rows are moderated images and never ship (#113).
+     *
+     * The ordering lives in these load closures rather than on
+     * `Property::media()`: an ordered relation breaks a plain `->count()` on it
+     * under PostgreSQL ("must appear in the GROUP BY clause").
+     *
+     * The agent's profile is loaded so the agent card can show the agency and
+     * avatar; without it PublicUserResource omits `profile` entirely.
      */
     public function show(MarketActivity $listing): JsonResponse
     {
@@ -66,7 +82,24 @@ class ListingController extends Controller
             abort(404);
         }
 
-        $listing->load(['property.propertyType', 'property.location', 'property.amenities', 'property.media', 'user', 'media', 'currency', 'country']);
+        $visibleInDisplayOrder = fn (MorphMany $media): MorphMany => $media
+            ->whereNull('concealed_at')
+            ->orderByDesc('is_primary')
+            ->orderBy('order')
+            ->orderBy('id');
+
+        $listing->load([
+            'property.propertyType',
+            'property.location',
+            'property.amenities' => fn (BelongsToMany $amenities): BelongsToMany => $amenities->orderBy('amenities.name'),
+            'property.media' => $visibleInDisplayOrder,
+            'user.trustScore',
+            'user.profile.avatarMedia',
+            'user.profile.country',
+            'media' => $visibleInDisplayOrder,
+            'currency',
+            'country',
+        ]);
 
         return response()->json([
             'data' => new MarketActivityResource($listing),

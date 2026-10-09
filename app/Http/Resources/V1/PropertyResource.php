@@ -32,6 +32,10 @@ class PropertyResource extends JsonResource
             'location' => new LocationResource($this->whenLoaded('location')),
             'amenities' => AmenityResource::collection($this->whenLoaded('amenities')),
             'media' => MediaResource::collection($this->whenLoaded('media')),
+            'media_count' => $this->when(
+                $this->media_count !== null,
+                fn (): int => (int) $this->media_count,
+            ),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

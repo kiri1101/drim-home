@@ -17,6 +17,13 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * self endpoints (`/auth/me`, `/user` via UserResource) and the admin detail
  * view (AdminUserResource).
  *
+ * `trust` is present only when the caller eager-loads `trustScore`, and is null
+ * for a user who has no score yet. Loaded by the listing tiles (feed and agent
+ * profile, via ListingService), the listing detail, and the visit endpoints —
+ * including a renter viewing their own visit, which is deliberate: the score is
+ * already public through GET /trust-scores/{user}. Anything else embedding a
+ * user without that relation simply omits the key.
+ *
  * @mixin User
  */
 class PublicUserResource extends JsonResource
@@ -48,6 +55,9 @@ class PublicUserResource extends JsonResource
                 'bio' => $this->profile->bio,
                 'avatar' => $this->profile->avatarMedia === null ? null : new MediaResource($this->profile->avatarMedia),
                 'tz' => $this->profile->tz,
+            ]),
+            'trust' => $this->whenLoaded('trustScore', fn (): ?array => $this->trustScore === null ? null : [
+                'score' => $this->trustScore->score,
             ]),
             'created_at' => $this->created_at,
         ];

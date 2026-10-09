@@ -4,35 +4,37 @@ declare(strict_types=1);
 
 namespace Database\Seeders;
 
+use App\Enums\LocationType;
+use App\Models\Location;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Facades\DB;
 
+/**
+ * Seeds the Cameroon -> Douala -> neighbourhood tree.
+ *
+ * Goes through the model (not the query builder) so HasUuid fills the NOT NULL
+ * uuid column, and uses `withTrashed()->firstOrCreate` so it is safe to run on
+ * every deploy. `withTrashed` is the part that carries the behaviour: without
+ * it a location an admin soft-deleted is invisible to the lookup, so the next
+ * deploy would create a fresh copy and silently undo the deletion (#105).
+ *
+ * `name` (within a parent) is the identity key: renaming a seeded location in
+ * the admin makes the next deploy recreate the original alongside it. Accepted
+ * limitation of name-keyed seeding.
+ */
 class LocationSeeder extends Seeder
 {
     public function run(): void
     {
-        $now = now();
+        $cameroon = Location::withTrashed()->firstOrCreate(
+            ['parent_id' => null, 'type' => LocationType::Country, 'name' => 'Cameroon'],
+        );
 
-        $cameroonId = DB::table('locations')->insertGetId([
-            'parent_id' => null,
-            'type' => 'country',
-            'name' => 'Cameroon',
-            'lat' => null,
-            'long' => null,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
+        $douala = Location::withTrashed()->firstOrCreate(
+            ['parent_id' => $cameroon->id, 'type' => LocationType::City, 'name' => 'Douala'],
+            ['lat' => 4.0511, 'long' => 9.7679],
+        );
 
-        $doualaId = DB::table('locations')->insertGetId([
-            'parent_id' => $cameroonId,
-            'type' => 'city',
-            'name' => 'Douala',
-            'lat' => 4.0511,
-            'long' => 9.7679,
-            'created_at' => $now,
-            'updated_at' => $now,
-        ]);
-
+        /** @var list<array{name: string, lat: float, long: float}> $neighborhoods */
         $neighborhoods = [
             ['name' => 'Akwa', 'lat' => 4.0435, 'long' => 9.6966],
             ['name' => 'Bonanjo', 'lat' => 4.0282, 'long' => 9.6897],
@@ -50,15 +52,10 @@ class LocationSeeder extends Seeder
         ];
 
         foreach ($neighborhoods as $neighborhood) {
-            DB::table('locations')->insert([
-                'parent_id' => $doualaId,
-                'type' => 'neighborhood',
-                'name' => $neighborhood['name'],
-                'lat' => $neighborhood['lat'],
-                'long' => $neighborhood['long'],
-                'created_at' => $now,
-                'updated_at' => $now,
-            ]);
+            Location::withTrashed()->firstOrCreate(
+                ['parent_id' => $douala->id, 'type' => LocationType::Neighborhood, 'name' => $neighborhood['name']],
+                ['lat' => $neighborhood['lat'], 'long' => $neighborhood['long']],
+            );
         }
     }
 }

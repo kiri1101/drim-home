@@ -4,6 +4,32 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-06] Phase B Stage 1: listing payload and indexes
+
+### TL;DR
+
+**One index migration (CONCURRENTLY, non-blocking), two breaking response changes, no env vars.** `GET /listings/map` drops `primary_image_url` for `image`, and `MediaResource.url` is `null` for processed images. The other response changes are additive. Listing payloads gain an agent trust score and a photo count, and the feed returns fewer media. Reference seeders now create the location tree and amenities.
+
+### Pre-deployment checklist
+
+- [ ] **Check `locations` on QA and production first.** `LocationSeeder` now runs in the base seed and keys on name within a parent; if an admin already built a location tree with different names, a second Cameroon tree would be added.
+- [ ] Run migrations. `2026_10_06_134052_phase_b_feed_indexes` uses `CREATE INDEX CONCURRENTLY` outside a transaction, so it does not lock `market_activities` or `media`.
+- [ ] Run `php artisan db:seed --force` to create the location tree and amenities.
+- [ ] **Never run `demo:seed` or `DemoContentSeeder` in production.** Both refuse, but do not rely on it.
+- [ ] Dev databases that ran an earlier build of this branch hold an index under its old name — `migrate:fresh` locally.
+
+### API changes
+
+- Listings in `GET /listings`, `GET /agents/{user}/listings` and `GET /listings/{id}`: `user.trust` is `{score: "92.50"}` or `null` when the agent has no score yet.
+- Feed tiles: `property.media` holds at most three images, cover first; `property.media_count` counts visible images; `property.amenities` is no longer included (the detail endpoint still has it).
+- `GET /listings/{id}`: `user.profile` is now included; the gallery is ordered cover-first and excludes concealed media.
+- Every sort has an `id` tiebreaker, so pagination over equal values is stable.
+- **Breaking — `GET /listings/map`:** `primary_image_url` is removed. Each pin now has `image` — the same `MediaResource` shape as feed tiles (`variants`, `width`, `height`, …), or `null` when the listing has no visible image. No client consumed the old field. Render from `image.variants`; `image.url` is `null` once processed (#172).
+- **`GET /listings/map` pin `id` is the listing UUID** (#170). It was an integer cast of the UUID, so most pins shared `id: 0`; pins can now be keyed by `id`.
+- **`GET /listings/map` ordering** (#173): newest first (`created_at DESC, id DESC`, the feed's default), so when more than 500 listings match, `meta.bounds_limited` is true and the pins returned are the 500 newest. Previously the 500 were whichever the query plan reached first.
+- **Breaking, every endpoint that returns media — `MediaResource.url`** (#172): `url` is now `null` for a processed image, because the upload it pointed at is deleted after processing; only `variants` are servable. Videos and images still waiting for the queue keep their `url`. The key is always present (`string | null`). It reaches every response that embeds media: `POST /properties/{property}/media` and `POST /media/{medium}/primary` (the only direct `MediaController` responses; there is no media list endpoint), the `media` of listing and property payloads (`MarketActivityResource`, `PropertyResource`: feed tiles and listing detail), map pins (`ListingService::mapPins()`), and avatars (`ProfileResource`, `PublicUserResource`). No client consumed it yet.
+- A renter's own visit view now carries `renter.trust` — already public via `GET /trust-scores/{user}`, so nothing new is exposed.
+
 ## [2026-09-20] My plan shows only real entitlements (#141)
 
 ### TL;DR

@@ -8,6 +8,7 @@ use App\Models\Country;
 use App\Models\Currency;
 use App\Models\Property;
 use App\Models\User;
+use App\Services\Listing\ListingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -17,7 +18,7 @@ uses(RefreshDatabase::class);
 // ── Audit finding HIGH-2 (#30) — missing composite search index ───
 //
 // The geo-fenced browse always runs
-//   WHERE status = 'active' AND country_id = ? ORDER BY created_at DESC
+//   WHERE status = 'active' AND country_id = ? ORDER BY created_at DESC, id DESC
 // and on PostgreSQL `foreignId()->constrained()` creates the FK but NOT an
 // index, unlike MySQL/InnoDB. So country_id was unindexed and no composite
 // matched the access path, leaving a seq scan plus a sort on every browse.
@@ -87,7 +88,7 @@ it('indexes market_activities on country_id, status and created_at in that order
     expect($matching)->not->toBeEmpty();
 });
 
-it('can serve the geo-fenced browse from an index without sorting', function () {
+it('serves the geo-fenced browse from the composite index with at most an incremental sort', function () {
     seedListingsForPlanner();
 
     // enable_seqscan=off removes the small-table shortcut, so the plan shows
@@ -99,23 +100,46 @@ it('can serve the geo-fenced browse from an index without sorting', function () 
     $countryId = Country::query()->orderBy('id')->value('id');
 
     /*
-     * LIMIT is part of the query, not a detail: the browse is paginated, and
-     * pagination is exactly what makes the ordering worth indexing. Without it
-     * the planner may reasonably bitmap-scan and sort the whole match set; with
-     * it, walking the index in order and stopping after a page is decisively
-     * cheaper. Asserting against the unpaginated form tested a query the
-     * application never runs.
+     * The SQL is captured from ListingService::search() itself rather than
+     * written out here. A hand-written copy is what went stale once already:
+     * the id tiebreaker was added to the app and this test kept explaining a
+     * query the application no longer ran. LIMIT is part of that query — the
+     * browse is paginated, and pagination is what makes the ordering worth
+     * indexing.
      */
-    $plan = collect(DB::select(
-        "EXPLAIN SELECT * FROM market_activities
-         WHERE status = 'active' AND country_id = {$countryId}
-         ORDER BY created_at DESC
-         LIMIT 15"
-    ))->pluck('QUERY PLAN')->implode("\n");
+    DB::enableQueryLog();
+    app(ListingService::class)->search([], $countryId);
+    $log = DB::getQueryLog();
+    DB::disableQueryLog();
 
-    // With real statistics the composite wins for a reason rather than by a
-    // rounding difference: it answers both equality predicates and hands back
-    // the rows already ordered, so no sort node is needed at all.
+    $page = collect($log)->first(
+        fn (array $entry): bool => str_starts_with($entry['query'], 'select * from "market_activities"')
+            && str_contains($entry['query'], 'limit 15'),
+    );
+
+    expect($page)->not->toBeNull();
+
+    $sql = DB::connection()->getQueryGrammar()->substituteBindingsIntoRawSql($page['query'], $page['bindings']);
+
+    // Pin the capture to the query this test claims to be about, so a change to
+    // the app's ordering cannot silently turn this into a different assertion.
+    expect($sql)->toContain('order by "created_at" desc, "id" desc');
+
+    $plan = collect(DB::select("EXPLAIN {$sql}"))->pluck('QUERY PLAN')->implode("\n");
+
+    /*
+     * The deployed composite is (country_id, status, created_at) and carries no
+     * id, so PostgreSQL adds an Incremental Sort that orders only within runs of
+     * equal created_at — usually one row, measured at ~0.08 ms. That is
+     * acceptable; a *full* sort of the match set is not. "Presorted Key" is what
+     * distinguishes the two: it appears only when the index already delivers
+     * created_at order. Extending the index to (…, created_at, id) belongs with
+     * the keyset-pagination work.
+     */
     expect($plan)->toContain('market_activities_country_id_status_created_at_index')
-        ->and($plan)->not->toContain('Sort Key');
+        ->and($plan)->not->toContain('Seq Scan');
+
+    if (str_contains($plan, 'Sort Key')) {
+        expect($plan)->toContain('Presorted Key: created_at');
+    }
 });
