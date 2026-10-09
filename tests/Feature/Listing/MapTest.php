@@ -404,10 +404,10 @@ it('keeps the newest pins when over the cap, newest first with id breaking ties'
     $base = now()->subDays(2)->startOfMinute();
 
     /*
-     * Inserted oldest first, so physical order and id order both run OPPOSITE to
-     * the expected newest-first answer: an unordered query returns the 500
-     * oldest rows and fails. The last two share a timestamp so only the id
-     * tiebreaker can order them.
+     * created_at is a permutation of insertion order (503 is prime, so 7 is
+     * coprime with it): id order and created_at order genuinely disagree, which
+     * is what the demo seeder produces. Listing 100 is forced onto listing 200's
+     * minute so only the id tiebreaker can order that pair, inside the cap.
      */
     $listings = collect(range(0, 502))->map(function (int $i) use ($location, $owner, $propertyType, $base): MarketActivity {
         $property = Property::factory()->create([
@@ -416,14 +416,30 @@ it('keeps the newest pins when over the cap, newest first with id breaking ties'
             'property_type_id' => $propertyType->id,
         ]);
 
+        $minute = $i === 100 ? (200 * 7) % 503 : ($i * 7) % 503;
+
         return MarketActivity::factory()->active()->create([
             'property_id' => $property->id,
             'user_id' => $owner->id,
-            'created_at' => $base->copy()->addMinutes(min($i, 501)),
+            'created_at' => $base->copy()->addMinutes($minute),
         ]);
     });
 
-    $expected = $listings->slice(3)->reverse()->pluck('uuid')->values()->all();
+    $expected = $listings
+        ->sort(fn (MarketActivity $a, MarketActivity $b): int => [$b->created_at->getTimestamp(), $b->id] <=> [$a->created_at->getTimestamp(), $a->id])
+        ->take(500)
+        ->pluck('uuid')
+        ->values()
+        ->all();
+
+    $tieIds = [$listings[100]->id, $listings[200]->id];
+    $tiePositions = collect($expected)->flip()->only([$listings[100]->uuid, $listings[200]->uuid])->all();
+
+    expect($listings[100]->created_at->equalTo($listings[200]->created_at))->toBeTrue()
+        ->and($tiePositions)->toHaveCount(2)
+        ->and($tiePositions[$listings[200]->uuid])->toBeLessThan($tiePositions[$listings[100]->uuid])
+        ->and($tieIds[1])->toBeGreaterThan($tieIds[0])
+        ->and($expected)->not->toBe($listings->sortByDesc('id')->take(500)->pluck('uuid')->values()->all());
 
     $response = $this->getJson('/api/v1/listings/map')->assertOk()
         ->assertJsonPath('meta.total', 503)
