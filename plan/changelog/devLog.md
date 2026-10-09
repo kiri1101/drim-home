@@ -25,7 +25,7 @@ The client app captures real API responses as committed fixtures, and the six ap
 - **`SearchIndexTest` derives its SQL from `ListingService::search()`** (#153) instead of a hand-written string, which had silently gone stale when the `id` tiebreaker landed — it was asserting a query the app no longer ran.
 - **`DemoContentSeeder`** — 5,000 listings by default, deterministic (fixed UUIDs, faker seed and clock) so fixtures stay diffable, skewed by neighbourhood so query plans are realistic, with processed images, verified publishing agents on Agent Pro, rent and sale. Sales span every property type (#154) — they had all landed on Rooms because sales and types rotated on the same `i % 7`. Refuses production; refuses to re-seed over an existing catalogue.
 
-### Review fixes (#170-#176)
+### Review fixes (#170-#176, #179)
 
 - **#170** map pin `id` was `(int) uuid`, so 204 of 500 pins shared `id: 0`. The UUID is now aliased to `listing_uuid` (not the model key) and emitted as `id`; the model is still hydrated, so every other pin field keeps its casts.
 - **#172** `MediaResource.url` is `null` for a processed image (`Media::isProcessed()`); videos and unprocessed images keep it. New `MediaResourceUrlTest`.
