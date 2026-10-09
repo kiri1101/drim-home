@@ -6,7 +6,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ## [2026-10-06] Phase B Stage 1: backend prerequisites for the client app
 
-**Scope:** 20 commits on `feat/phase-b-backend`. Seeders (`LocationSeeder` rewritten, new `AmenitySeeder`, new dev-only `DemoContentSeeder` + `demo:seed` command), `PublicUserResource`, `ListingService`, `ListingController::show`, one index migration. Suite **986 → 1060 / 2592 → 2966**, all green. Plan: `plan/superpowers/2026-10-05-phase-b-stage-1-backend.md`. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-05-client-app-phase-b-design.md`.
+**Scope:** `feat/phase-b-backend`. Seeders (`LocationSeeder` rewritten, new `AmenitySeeder`, new dev-only `DemoContentSeeder` + `demo:seed` command), `PublicUserResource`, `ListingService`, `ListingController::show`, one index migration. Suite **986 → 1060 / 2592 → 2971**, all green. Plan: `plan/superpowers/2026-10-05-phase-b-stage-1-backend.md`. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-05-client-app-phase-b-design.md`.
 
 ### Why
 
@@ -32,6 +32,7 @@ The client app captures real API responses as committed fixtures, and the six ap
 - **#171** MapTest asserted on a `json_encode`d string that escapes the slashes it searched for; it now asserts `url === null` on the decoded pin.
 - **#173** the map page query orders `created_at DESC, id DESC` (page query only). Plan at 5,000 listings: 6.5 ms (early-exit limit) to about 18 ms (full scan + top-N sort); it now scales with active listings. #37 untouched.
 - **#175** the cover subquery binds `(new Property)->getMorphClass()`; the test registers a morph map and restores it in `finally`.
+- **#179** the #173 ordering test inserted rows in `created_at` order, so `ORDER BY id DESC` alone passed it. `created_at` is now a permutation of insertion order (`addMinutes(($i * 7) % 503)`) with listing 100 forced onto listing 200's minute to exercise the `id` tiebreak; the expected list is computed in PHP. Proven red under `id DESC` alone and under no `ORDER BY`.
 - **#174** demo sales: 392 listings, exactly 8 sales per property type. **#176** `market_activities.type` joined the determinism projection.
 
 ### Lessons worth keeping
