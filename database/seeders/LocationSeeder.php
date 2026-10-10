@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use App\Enums\LocationType;
 use App\Models\Location;
+use Database\Seeders\Support\ReferenceUuid;
 use Illuminate\Database\Seeder;
 
 /**
@@ -25,14 +26,14 @@ class LocationSeeder extends Seeder
 {
     public function run(): void
     {
-        $cameroon = Location::withTrashed()->firstOrCreate(
+        $cameroon = ReferenceUuid::pinned('locations', 'Cameroon', fn () => Location::withTrashed()->firstOrCreate(
             ['parent_id' => null, 'type' => LocationType::Country, 'name' => 'Cameroon'],
-        );
+        ));
 
-        $douala = Location::withTrashed()->firstOrCreate(
+        $douala = ReferenceUuid::pinned('locations', 'Cameroon/Douala', fn () => Location::withTrashed()->firstOrCreate(
             ['parent_id' => $cameroon->id, 'type' => LocationType::City, 'name' => 'Douala'],
             ['lat' => 4.0511, 'long' => 9.7679],
-        );
+        ));
 
         /** @var list<array{name: string, lat: float, long: float}> $neighborhoods */
         $neighborhoods = [
@@ -52,10 +53,10 @@ class LocationSeeder extends Seeder
         ];
 
         foreach ($neighborhoods as $neighborhood) {
-            Location::withTrashed()->firstOrCreate(
+            ReferenceUuid::pinned('locations', "Cameroon/Douala/{$neighborhood['name']}", fn () => Location::withTrashed()->firstOrCreate(
                 ['parent_id' => $douala->id, 'type' => LocationType::Neighborhood, 'name' => $neighborhood['name']],
                 ['lat' => $neighborhood['lat'], 'long' => $neighborhood['long']],
-            );
+            ));
         }
     }
 }

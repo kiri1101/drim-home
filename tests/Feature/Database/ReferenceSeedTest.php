@@ -3,10 +3,14 @@
 declare(strict_types=1);
 
 use App\Models\Amenity;
+use App\Models\AmenityCategory;
 use App\Models\Location;
+use App\Models\PropertyType;
 use Database\Seeders\AmenityCategorySeeder;
 use Database\Seeders\AmenitySeeder;
 use Database\Seeders\LocationSeeder;
+use Database\Seeders\PropertyTypeSeeder;
+use Database\Seeders\Support\ReferenceUuid;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
@@ -86,4 +90,26 @@ it('leaves soft-deleted rows deleted and does not duplicate or throw', function 
         ->and(Amenity::where('name', 'Piscine')->count())->toBe(0)
         ->and(Location::withTrashed()->count())->toBe($locations)
         ->and(Location::where('name', 'Makepe')->count())->toBe(0);
+});
+
+it('gives every reference row the uuid of its natural key, so a fresh seed reproduces it', function (): void {
+    $this->seed([PropertyTypeSeeder::class, LocationSeeder::class, AmenityCategorySeeder::class, AmenitySeeder::class]);
+
+    PropertyType::all()->each(fn (PropertyType $type) => expect($type->uuid)
+        ->toBe(ReferenceUuid::for('property_types', $type->name)));
+
+    AmenityCategory::all()->each(fn (AmenityCategory $category) => expect($category->uuid)
+        ->toBe(ReferenceUuid::for('amenity_categories', $category->name)));
+
+    Amenity::with('category')->get()->each(fn (Amenity $amenity) => expect($amenity->uuid)
+        ->toBe(ReferenceUuid::for('amenities', "{$amenity->category->name}/{$amenity->name}")));
+
+    $cameroon = Location::query()->whereNull('parent_id')->where('name', 'Cameroon')->sole();
+    $douala = Location::query()->where('parent_id', $cameroon->id)->where('name', 'Douala')->sole();
+
+    expect($cameroon->uuid)->toBe(ReferenceUuid::for('locations', 'Cameroon'))
+        ->and($douala->uuid)->toBe(ReferenceUuid::for('locations', 'Cameroon/Douala'));
+
+    Location::query()->where('parent_id', $douala->id)->get()->each(fn (Location $hood) => expect($hood->uuid)
+        ->toBe(ReferenceUuid::for('locations', "Cameroon/Douala/{$hood->name}")));
 });

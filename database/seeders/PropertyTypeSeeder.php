@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Models\PropertyType;
+use Database\Seeders\Support\ReferenceUuid;
 use Illuminate\Database\Seeder;
 
 class PropertyTypeSeeder extends Seeder
@@ -22,10 +23,10 @@ class PropertyTypeSeeder extends Seeder
         ];
 
         foreach ($types as $type) {
-            PropertyType::updateOrCreate(
+            ReferenceUuid::pinned('property_types', $type['name'], fn () => PropertyType::updateOrCreate(
                 ['name' => $type['name']],
                 $type,
-            );
+            ));
         }
     }
 }

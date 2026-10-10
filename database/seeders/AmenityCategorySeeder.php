@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Database\Seeders;
 
 use App\Models\AmenityCategory;
+use Database\Seeders\Support\ReferenceUuid;
 use Illuminate\Database\Seeder;
 
 class AmenityCategorySeeder extends Seeder
@@ -18,10 +19,10 @@ class AmenityCategorySeeder extends Seeder
         ];
 
         foreach ($categories as $category) {
-            AmenityCategory::updateOrCreate(
+            ReferenceUuid::pinned('amenity_categories', $category['name'], fn () => AmenityCategory::updateOrCreate(
                 ['name' => $category['name']],
                 $category,
-            );
+            ));
         }
     }
 }
