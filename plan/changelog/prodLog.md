@@ -4,6 +4,23 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-10] Phase B Stage 2 prerequisites
+
+### TL;DR
+
+**Additive. No migration, no env var, no deploy step.**
+
+### API changes
+
+- `GET /listings` and `GET /listings/map` accept `max_price` (and `/listings` `max_bedrooms`) without the matching minimum (#185). They returned 422 before. A maximum below a supplied minimum is still 422.
+
+### Seeders
+
+- Reference rows (locations, property types, amenity categories, amenities) that a seeder **creates from now on** get a deterministic uuid derived from their natural key (#193). Rows that already exist on QA and production keep the uuid they have; nothing is rewritten.
+- `DemoContentSeeder` copy is French (#189). It is dev-only and refuses to run in production.
+
+---
+
 ## [2026-10-06] Phase B Stage 1: listing payload and indexes
 
 ### TL;DR
