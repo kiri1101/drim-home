@@ -126,7 +126,61 @@ class DemoContentSeeder extends Seeder
         'Je vous accompagne de la première visite à la remise des clés, sans frais cachés.',
         'Location et vente de maisons familiales dans les quartiers résidentiels de Douala.',
         'Studios et chambres pour étudiants et jeunes actifs, visites possibles le week-end.',
-        'Bureaux, commerces et entrepôts : je connais chaque zone d\'activité de la ville.',
+        'Bureaux, commerces et entrepôts : je connais chaque zone d’activité de la ville.',
+    ];
+
+    /**
+     * French nouns for the seeded property types. Titles are written in French
+     * whatever language the reference data is in (#166).
+     */
+    private const TYPE_NOUNS = [
+        'Room' => 'Chambre',
+        'Studio' => 'Studio',
+        'Apartment' => 'Appartement',
+        'House' => 'Maison',
+        'Land' => 'Terrain',
+        'Commercial' => 'Local commercial',
+        'Industrial' => 'Entrepôt',
+    ];
+
+    /** "What, and where" — the shape agents actually write. No elision traps: always "à". */
+    private const TITLE_PATTERNS = [
+        '%s à %s',
+        '%s à %s, proche des commodités',
+        '%s à %s, rue calme',
+        '%s à %s, accès facile',
+    ];
+
+    private const RESIDENTIAL_SENTENCES = [
+        'Lumineux et bien ventilé, avec de grandes ouvertures sur l’extérieur.',
+        'Cuisine équipée et rangements dans chaque pièce.',
+        'Eau courante et compteur prépayé au nom du locataire.',
+        'Quartier calme, à quelques minutes à pied des commerces.',
+        'Accès fermé et gardien présent la nuit.',
+        'Carrelage neuf et peinture refaite récemment.',
+        'Proche d’un axe de taxis et des écoles du quartier.',
+        'Balcon ou cour selon l’étage, pratique pour sécher le linge.',
+        'Visite possible en semaine et le samedi matin.',
+        'Entretien des parties communes compris dans le loyer.',
+        'Groupe électrogène partagé pour les coupures.',
+        'Stationnement possible dans la cour fermée.',
+    ];
+
+    private const LAND_SENTENCES = [
+        'Terrain plat, accessible par une route praticable toute l’année.',
+        'Bornage récent, documents disponibles à la visite.',
+        'Adapté à un projet résidentiel ou à un petit immeuble.',
+    ];
+
+    private const COMMERCIAL_SENTENCES = [
+        'Grande façade visible depuis la route, fort passage.',
+        'Arrivée électrique triphasée et point d’eau.',
+        'Accès facile pour les livraisons, stationnement à proximité.',
+    ];
+
+    private const PHOTO_CAPTIONS = [
+        'Façade', 'Séjour', 'Cuisine', 'Chambre', 'Salle de bain', 'Vue depuis la fenêtre',
+        'Entrée', 'Couloir', 'Balcon', 'Cour', 'Détail des finitions', 'Extérieur',
     ];
 
     /**
@@ -294,12 +348,14 @@ class DemoContentSeeder extends Seeder
                 'owner_id' => $agent->id,
                 'location_id' => $location->id,
                 'property_type_id' => $propertyType->id,
+                'title' => $this->titleFor($propertyType, $location, $i),
+                'description' => $this->descriptionFor($propertyType, $i),
                 ...$this->roomsFor($propertyType),
             ]);
 
             $property->amenities()->attach($this->amenitiesFor($i, $amenities));
 
-            $this->seedPropertyMedia($property, $i);
+            $this->seedPropertyMedia($property, $propertyType, $i);
 
             /*
              * Property type rotates on `$i % 7`, so any sale rule that is a
@@ -408,6 +464,7 @@ class DemoContentSeeder extends Seeder
             'mediable_type' => Profile::class,
             'mediable_id' => $profile->id,
             'url' => "avatars/{$profile->uuid}/avatar.jpg",
+            'alt_text' => 'Photo de profil',
             'is_primary' => false,
             'order' => 0,
             'processed_at' => Carbon::now(),
@@ -439,7 +496,7 @@ class DemoContentSeeder extends Seeder
      * which MediaService accepts and never processes, so it has no dimensions
      * and no variants.
      */
-    private function seedPropertyMedia(Property $property, int $i): void
+    private function seedPropertyMedia(Property $property, PropertyType $propertyType, int $i): void
     {
         $mediaCount = 3 + ($i % 10);
         $hasVideo = $i % 8 === 3;
@@ -455,6 +512,7 @@ class DemoContentSeeder extends Seeder
                 'mediable_type' => Property::class,
                 'mediable_id' => $property->id,
                 'url' => "properties/{$property->uuid}/{$position}.".($isVideo ? 'mp4' : 'jpg'),
+                'alt_text' => $isVideo ? 'Visite en vidéo' : $this->captionFor($propertyType, $position),
                 'is_primary' => $position === $cover,
                 'order' => $position,
                 'processed_at' => $isVideo ? null : Carbon::now(),
@@ -484,6 +542,50 @@ class DemoContentSeeder extends Seeder
         $cover = ($i * 3) % $mediaCount;
 
         return $hasVideo && $cover === 0 ? 1 : $cover;
+    }
+
+    /**
+     * A French title: what the property is, and where.
+     */
+    private function titleFor(PropertyType $propertyType, Location $location, int $i): string
+    {
+        $noun = self::TYPE_NOUNS[$propertyType->name] ?? $propertyType->name;
+
+        return sprintf(self::TITLE_PATTERNS[$i % count(self::TITLE_PATTERNS)], $noun, $location->name);
+    }
+
+    /**
+     * Three distinct sentences from the bank that fits the type. On the
+     * twelve-sentence bank, offsets 0, 4 and 8 can never collide.
+     */
+    private function descriptionFor(PropertyType $propertyType, int $i): string
+    {
+        $bank = match ($propertyType->name) {
+            'Land' => self::LAND_SENTENCES,
+            'Commercial', 'Industrial' => self::COMMERCIAL_SENTENCES,
+            default => self::RESIDENTIAL_SENTENCES,
+        };
+
+        if (count($bank) <= 3) {
+            return implode(' ', $bank);
+        }
+
+        $size = count($bank);
+
+        return implode(' ', [$bank[$i % $size], $bank[($i + 4) % $size], $bank[($i + 8) % $size]]);
+    }
+
+    /**
+     * Alt text by upload position. Land and business premises get a neutral
+     * caption — "Cuisine" on a plot of land would be nonsense.
+     */
+    private function captionFor(PropertyType $propertyType, int $position): string
+    {
+        if (in_array($propertyType->name, ['Land', 'Commercial', 'Industrial'], true)) {
+            return sprintf('Vue %d', $position + 1);
+        }
+
+        return self::PHOTO_CAPTIONS[$position % count(self::PHOTO_CAPTIONS)];
     }
 
     /**

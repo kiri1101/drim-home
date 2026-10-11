@@ -4,6 +4,22 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-10] Phase B Stage 2 prerequisites
+
+**Scope:** `fix/phase-b-capture-prereqs`. `SearchListingRequest`, `MapListingRequest`, new `Database\Seeders\Support\ReferenceUuid`, the four reference seeders, `DemoContentSeeder`. Three defects that would have made the client fixtures wrong or non-deterministic.
+
+### Fixes
+
+- **#185** An upper bound sent alone (`max_price`, `max_bedrooms`) was rejected with 422, because `gte:min_price` fails when the field is absent. The comparison is now applied only when the lower bound is present, on `/listings` and `/listings/map`. A bound below its minimum is still rejected.
+- **#193** `HasUuid` drew a random v4 uuid for every reference row, so each `migrate:fresh --seed` gave Akwa or "Apartment" a new id. `PropertyTypeSeeder`, `LocationSeeder`, `AmenityCategorySeeder` and `AmenitySeeder` now pin the uuid to a uuid5 of the row's natural key (`ReferenceUuid::pinned()`). `updateOrCreate`/`firstOrCreate` stay as they were: only rows a seeder creates are affected.
+- **#189** `DemoContentSeeder` wrote Faker's Latin for titles, descriptions and alt texts. They are now French (type noun + "à" + neighbourhood; three sentences from a type-appropriate bank; photo captions), with typographic apostrophes. Every non-text column is byte-identical: the sha256 of a non-text projection of `market_activities`, `properties`, `media` and `trust_scores` matched before and after (`22d27f23...6d1b`, 392 listings).
+
+### Tests
+
+`UpperBoundFilterTest` (new), `ReferenceSeedTest` (natural-key uuids), `DemoContentSeederTest` (French copy). Each was proven by breaking the production line it protects.
+
+---
+
 ## [2026-10-06] Phase B Stage 1: backend prerequisites for the client app
 
 **Scope:** `feat/phase-b-backend`. Seeders (`LocationSeeder` rewritten, new `AmenitySeeder`, new dev-only `DemoContentSeeder` + `demo:seed` command), `PublicUserResource`, `ListingService`, `ListingController::show`, one index migration. Suite **986 → 1060 / 2592 → 2971**, all green. Plan: `plan/superpowers/2026-10-05-phase-b-stage-1-backend.md`. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-05-client-app-phase-b-design.md`.

@@ -6,6 +6,7 @@ namespace Database\Seeders;
 
 use App\Models\Amenity;
 use App\Models\AmenityCategory;
+use Database\Seeders\Support\ReferenceUuid;
 use Illuminate\Database\Seeder;
 
 /**
@@ -39,10 +40,10 @@ class AmenitySeeder extends Seeder
             }
 
             foreach ($names as $name) {
-                Amenity::withTrashed()->firstOrCreate(
+                ReferenceUuid::pinned('amenities', "{$categoryName}/{$name}", fn () => Amenity::withTrashed()->firstOrCreate(
                     ['name' => $name],
                     ['amenity_category_id' => $category->id, 'is_active' => true],
-                );
+                ));
             }
         }
     }

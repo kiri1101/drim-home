@@ -26,9 +26,19 @@ class SearchListingRequest extends FormRequest
             'location_id' => ['nullable', 'uuid', 'exists:locations,uuid'],
             'property_type_id' => ['nullable', 'uuid', 'exists:property_types,uuid'],
             'min_price' => ['nullable', 'numeric', 'min:0'],
-            'max_price' => ['nullable', 'numeric', 'min:0', 'gte:min_price'],
+            /*
+             * `gte:<field>` fails when <field> is absent, so a bare upper
+             * bound — "under 100 000 FCFA" — was rejected (#185). Compare only
+             * when the lower bound is present.
+             */
+            'max_price' => ['nullable', 'numeric', 'min:0', Rule::when($this->filled('min_price'), ['gte:min_price'])],
             'min_bedrooms' => ['nullable', 'integer', 'min:0'],
-            'max_bedrooms' => ['nullable', 'integer', 'min:0', 'gte:min_bedrooms'],
+            /*
+             * `gte:<field>` fails when <field> is absent, so a bare upper
+             * bound — "under 100 000 FCFA" — was rejected (#185). Compare only
+             * when the lower bound is present.
+             */
+            'max_bedrooms' => ['nullable', 'integer', 'min:0', Rule::when($this->filled('min_bedrooms'), ['gte:min_bedrooms'])],
             'is_furnished' => ['nullable', 'boolean'],
             'amenity_ids' => ['nullable', 'array'],
             'amenity_ids.*' => ['uuid', 'exists:amenities,uuid'],

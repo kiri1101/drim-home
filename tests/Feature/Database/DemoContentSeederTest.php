@@ -434,3 +434,27 @@ it('seeds the listing shapes the client has to render', function (): void {
 
     expect($scores->contains(fn (string $score): bool => ! str_ends_with($score, '.00')))->toBeTrue();
 });
+
+it('writes its copy in French, with typographic apostrophes', function (): void {
+    seedDemoReferenceData();
+    seedDemoCatalogue(49);
+
+    $titles = Property::query()->pluck('title');
+
+    expect($titles)->each->toMatch('/^(Chambre|Studio|Appartement|Maison|Terrain|Local commercial|Entrepôt) à /u');
+
+    $copy = $titles
+        ->merge(Property::query()->pluck('description'))
+        ->merge(Media::query()->pluck('alt_text'))
+        ->merge(DB::table('profiles')->whereNotNull('bio')->pluck('bio'))
+        ->merge(DB::table('profiles')->whereNotNull('agency_name')->pluck('agency_name'))
+        ->filter();
+
+    // Faker's Latin, and the ASCII apostrophe the copy gate forbids.
+    $latin = '/\b(lorem|ipsum|dolor|amet|consectetur|voluptas|voluptatem|quia|sed|aut|eius|nesciunt)\b/iu';
+
+    foreach ($copy as $text) {
+        expect(preg_match($latin, $text))->toBe(0, "Latin placeholder in: {$text}")
+            ->and(preg_match("/\p{L}'\p{L}/u", $text))->toBe(0, "ASCII apostrophe in: {$text}");
+    }
+});
