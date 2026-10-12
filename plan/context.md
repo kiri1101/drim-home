@@ -3166,3 +3166,95 @@ Every PR prepended to `devLog.md` and `prodLog.md`. Each branch after the first 
 **Frontend:** mockups for `drim-home-fo` from the approved wireframes, not started.
 
 **Still open on the user's side:** storage backend (R2 recommended), the VAPID public key, and PayUnit's callback leg.
+
+
+---
+
+## 2026-10-05 → 2026-10-12 — Phase B: the client app's first three pages, on captured fixtures
+
+**State:** backend `main` = `e241758`; client (`drim-home-fo`) `main` = `c0eb7dc`. Both have CI green. This entry supersedes the resume point above.
+
+### What Phase B is
+
+The six approved mockup screens, built as a real Nuxt app: home, rent search, sale search, the filter sheet, the empty state and the listing page. The app reads **captured API responses** ("fixtures"), not a live backend. That keeps the look review independent of deployment and makes every page reproducible.
+
+It was built in stages:
+1. **Stage 1 (backend):** make the API able to serve what the screens need.
+2. **Stage 2 (client):** capture those responses as committed fixtures.
+3. **Stage 3 (client):** build the pages on them.
+
+### What merged
+
+| PR | Repo | What |
+|---|---|---|
+| #184 | drim-home | **Stage 1.** Reference seeders that work, trust score on listing payloads, a lean tile payload, deterministic pagination, the dev-only `demo:seed` (5,000 listings), map pins that carry a usable cover image |
+| #7 | drim-home-fo | Spec amendment: criterion 4 separates the page query from the count query |
+| #194 | drim-home | **Capture prerequisites.** An upper price or bedroom bound sent alone is accepted (#185); reference rows get a uuid5 of their natural key, so a fresh seed reproduces every fixture key (#193); demo titles, descriptions and alt texts are French (#189) |
+| #39 | drim-home-fo | **Stages 2 and 3.** 293 fixtures, three server-rendered routes, a French error page, an enforced Content Security Policy, gates on every page, the docs |
+
+### Decisions worth not relitigating
+
+Item-level rulings live with the code they govern. For the backend they are in epic #151 ("Decided — not filed"); for the client, in epic `drim-home-fo#1` (same heading). The ones that shape later work:
+
+**Fixtures are deterministic, and that is load-bearing.**
+- `ReferenceUuid::pinned()` gives each reference row a uuid5 of its natural key. Only rows a seeder *creates* are affected; existing ids are never rewritten.
+- `demo:seed` is deterministic. A full re-seed reproduced every fixture byte for byte (`npm run fixtures:check`: "Fixtures match a fresh capture (293 files)").
+- **To reset the dev database, use `migrate:fresh --seed` then `demo:seed`.** Never use a hand-picked `TRUNCATE`: `profiles.avatar_media_id` is the only foreign key into `media`, so `TRUNCATE media … CASCADE` once wiped every profile.
+
+**The client talks only to its own server routes.**
+- Pages fetch `/api/*` on the Nuxt server. In Phase B those routes read `fixtures/`. At integration only the route bodies change; no component learns where data comes from.
+- `shared/utils/search-query.ts` is the single search model. The page URL, the server-route query and the fixture key are all derived from it.
+
+**PrimeVue is 4.5.5, pinned exactly, used unstyled.**
+- 5.x is commercially licensed and is npm's `latest`. A licence test fails the build if any Prime package stops being MIT.
+- It is used for one thing only: the headless `Dialog` behind the filter sheet and the photo viewer. Every pixel comes from our tokens.
+
+**The map.**
+- MapLibre GL 6 with the OpenFreeMap "positron" style for Phase B. **The launch tile source is still undecided** (`drim-home-fo#3`).
+- The map loads only when it is shown: at 1280 px and wider, or after "Carte" is pressed. A phone that never opens it downloads neither the library nor the pins.
+- MapLibre's worker has to be handed to the bundler explicitly (`?url` + `setWorkerUrl`). A missing worker does **not** stop the pins from drawing, so a test checks that the worker actually runs.
+
+**Security on the client.**
+- The Content Security Policy is enforced, with a fresh nonce per request and `'strict-dynamic'`.
+- Three `nuxt-security` defaults are switched off on purpose, each with its reason in `nuxt.config.ts`:
+  - the CORS handler, because it allowed every origin;
+  - the input filter, because it rejects any text it would rewrite, such as "Loyer < 100 000";
+  - console stripping, because the console is the only diagnostic channel until error tracking exists.
+
+**How tests are judged.**
+- A test counts only if its fixture sits where correct and broken code disagree. Each one was proven by breaking the code it protects and watching it fail. Several tests written from the plan could not fail and were replaced.
+- Browser tests cannot reach the real tile server. A Playwright fixture answers the map style locally and refuses every other request to the map origin.
+
+### What the demo does not show (expected, not bugs)
+
+- Only some filter combinations were captured. Any other combination shows a notice.
+- 345 of the 500 rent map pins point at listings with no captured detail page. They open "Cette annonce n’est pas dans la démonstration".
+- Property type names are in English, from backend reference data (#166).
+- Photos are placeholders. The demo catalogue has no real images.
+
+### Contract notes for the integration stage
+
+- **Trust on listings:** `user.trust.score` arrives as a decimal string, like every decimal in this API. It is `null` for an unscored agent, and the client then shows no score.
+- **Map pins:** `/listings/map` takes fewer filters than the feed. It takes no location, because the viewport bounds it, and no `max_bedrooms` (#164). Pins carry a `MediaResource`-shaped `image`.
+- **Coordinates:** they are `long` on listing locations but `lng` on the tree and the map (#188).
+- **Location tree:** leaf nodes omit `children` (#199). The client treats it as optional.
+- **Page size:** `per_page` is capped at **50** (`SearchListingRequest`), not 100.
+- **Before the client proxies to Laravel, read `drim-home-fo#28`.** It lists what changes:
+  - the image origin must be added to the policy, or every photo is blocked;
+  - request headers must be forwarded;
+  - failure status codes must be decided;
+  - the alternative-count fan-out needs a cap or a single endpoint.
+
+### How the work was done
+
+Each stage was planned as a numbered task list, and each task was built by one implementer and reviewed against its brief. Fix rounds ran until the review approved; a whole-branch review and one fix wave closed each branch. Every finding that was not fixed in place became a GitHub issue at once: backend #152–#199 under epic #151, client `drim-home-fo#2`–`#38` under epic `drim-home-fo#1`.
+
+### ▶️ Resume point
+
+**The user's look review of the running client app is the open gate** (spec success criterion 6). To run it: `npm run dev` in `drim-home-fo`. The 58 review screenshots are regenerated with `REVIEW_SCREENS=1 npm run test:browser -- gates`.
+
+**Next stage: integration.** Replace the fixture-reading route bodies with calls to Laravel, starting from `drim-home-fo#28`. The screens after these six need authentication: `/connexion`, `/inscription`, `/tarifs`, visit requests, messages.
+
+**Before any deploy,** read #178 (unprocessed originals with GPS data on a web-facing disk) and #182 (moving derivatives to R2 silently stops processing).
+
+**Still open on the user's side:** the launch map tile source (`drim-home-fo#3`), the storage backend, the VAPID public key, and PayUnit's callback leg.
