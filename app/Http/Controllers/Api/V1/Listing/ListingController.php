@@ -14,12 +14,14 @@ use App\Http\Requests\Listing\UpdateMarketActivityRequest;
 use App\Http\Resources\V1\MarketActivityResource;
 use App\Models\MarketActivity;
 use App\Services\Country\CountryInferenceService;
+use App\Services\Listing\CatalogueCache;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Pagination\Paginator;
 
 class ListingController extends Controller
 {
@@ -29,38 +31,64 @@ class ListingController extends Controller
         private ListingService $listingService,
         private CountryInferenceService $countryInference,
         private ListingQuotaService $quota,
+        private CatalogueCache $catalogue,
     ) {}
 
     /**
      * Lightweight pin data for map rendering (public).
+     *
+     * Cached per filter set and fenced country. The JSON round trip turns the
+     * pins, which carry a resolved MediaResource, into plain arrays: the only
+     * values the cache may hold.
      */
     public function map(MapListingRequest $request): JsonResponse
     {
-        $result = $this->listingService->mapPins(
-            $request->validated(),
-            $this->resolveGeoFenceCountryId($request, $this->countryInference),
-        );
+        $filters = $request->validated();
+        $countryId = $this->resolveGeoFenceCountryId($request, $this->countryInference);
 
-        return response()->json($result);
+        return response()->json($this->catalogue->remember(
+            CatalogueCache::LISTINGS,
+            'map',
+            ['filters' => $filters, 'country' => $countryId],
+            fn (): array => response()->json($this->listingService->mapPins($filters, $countryId))->getData(true),
+        ));
     }
 
     /**
      * Browse active listings (public).
+     *
+     * The first `catalogue.cache.max_page` pages are cached per filter set,
+     * page and fenced country. Deeper pages are rare and stay uncached, which
+     * bounds how many entries one search can create. The page is resolved the
+     * way the paginator resolves it, so `?page=abc` and `?page=1` share an entry.
      */
     public function index(SearchListingRequest $request): JsonResponse
     {
-        $listings = $this->listingService->search(
-            $request->validated(),
-            $this->resolveGeoFenceCountryId($request, $this->countryInference),
-        );
+        $filters = $request->validated();
+        $countryId = $this->resolveGeoFenceCountryId($request, $this->countryInference);
+        $page = Paginator::resolveCurrentPage();
+        $search = fn (): array => MarketActivityResource::collection(
+            $this->listingService->search($filters, $countryId),
+        )->response()->getData(true);
 
-        return response()->json(
-            MarketActivityResource::collection($listings)->response()->getData(true),
-        );
+        if ($page > (int) config('catalogue.cache.max_page')) {
+            return response()->json($search());
+        }
+
+        return response()->json($this->catalogue->remember(
+            CatalogueCache::LISTINGS,
+            'search',
+            ['filters' => $filters, 'country' => $countryId, 'page' => $page],
+            $search,
+        ));
     }
 
     /**
      * Show a single listing (public, must be active).
+     *
+     * Cached per listing. The route binding still loads the row on every
+     * request, so a listing that leaves ACTIVE answers 404 at once, even while
+     * its payload is cached.
      *
      * Every collection here is ordered explicitly, because without an ORDER BY
      * PostgreSQL returns rows in whatever order the plan produces — which can
@@ -82,28 +110,33 @@ class ListingController extends Controller
             abort(404);
         }
 
-        $visibleInDisplayOrder = fn (MorphMany $media): MorphMany => $media
-            ->whereNull('concealed_at')
-            ->orderByDesc('is_primary')
-            ->orderBy('order')
-            ->orderBy('id');
+        return response()->json($this->catalogue->remember(
+            CatalogueCache::LISTINGS,
+            'listing',
+            ['id' => $listing->id],
+            function () use ($listing): array {
+                $visibleInDisplayOrder = fn (MorphMany $media): MorphMany => $media
+                    ->whereNull('concealed_at')
+                    ->orderByDesc('is_primary')
+                    ->orderBy('order')
+                    ->orderBy('id');
 
-        $listing->load([
-            'property.propertyType',
-            'property.location',
-            'property.amenities' => fn (BelongsToMany $amenities): BelongsToMany => $amenities->orderBy('amenities.name'),
-            'property.media' => $visibleInDisplayOrder,
-            'user.trustScore',
-            'user.profile.avatarMedia',
-            'user.profile.country',
-            'media' => $visibleInDisplayOrder,
-            'currency',
-            'country',
-        ]);
+                $listing->load([
+                    'property.propertyType',
+                    'property.location',
+                    'property.amenities' => fn (BelongsToMany $amenities): BelongsToMany => $amenities->orderBy('amenities.name'),
+                    'property.media' => $visibleInDisplayOrder,
+                    'user.trustScore',
+                    'user.profile.avatarMedia',
+                    'user.profile.country',
+                    'media' => $visibleInDisplayOrder,
+                    'currency',
+                    'country',
+                ]);
 
-        return response()->json([
-            'data' => new MarketActivityResource($listing),
-        ]);
+                return response()->json(['data' => new MarketActivityResource($listing)])->getData(true);
+            },
+        ));
     }
 
     /**

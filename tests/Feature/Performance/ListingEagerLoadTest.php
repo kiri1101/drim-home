@@ -51,6 +51,9 @@ function queryCountFor(Closure $callback): int
 }
 
 it('does not scale queries with listing count on the public browse', function () {
+    // Measures the uncached build: a cached feed would hide a missing eager load.
+    config(['catalogue.cache.ttl' => 0]);
+
     MarketActivity::factory()->active()->count(2)->create();
 
     $few = queryCountFor(fn () => $this->getJson('/api/v1/listings?per_page=50')->assertSuccessful());

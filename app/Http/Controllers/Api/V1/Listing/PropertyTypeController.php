@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Listing;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\PropertyTypeResource;
 use App\Models\PropertyType;
+use App\Services\Listing\CatalogueCache;
 use Illuminate\Http\JsonResponse;
 
 class PropertyTypeController extends Controller
@@ -14,12 +15,15 @@ class PropertyTypeController extends Controller
     /**
      * List all property types.
      */
-    public function index(): JsonResponse
+    public function index(CatalogueCache $catalogue): JsonResponse
     {
-        $types = PropertyType::orderBy('name')->get();
-
-        return response()->json([
-            'data' => PropertyTypeResource::collection($types),
-        ]);
+        return response()->json($catalogue->remember(
+            CatalogueCache::REFERENCE,
+            'property-types',
+            [],
+            fn (): array => response()->json([
+                'data' => PropertyTypeResource::collection(PropertyType::orderBy('name')->get()),
+            ])->getData(true),
+        ));
     }
 }

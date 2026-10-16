@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Providers;
 
+use App\Services\Listing\CatalogueCache;
 use App\Services\Media\ImageProcessor;
 use App\Services\Media\InterventionImageProcessor;
 use App\Services\Notification\NotificationTypeRegistry;
@@ -29,6 +30,9 @@ class AppServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->singleton(FeatureGateService::class);
+
+        // One instance per request: CatalogueCache::batch() holds its state.
+        $this->app->singleton(CatalogueCache::class);
 
         /*
          * The image engine is a configuration choice, not a code one. Binding the
