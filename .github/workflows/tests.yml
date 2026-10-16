@@ -46,6 +46,15 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
+      redis:
+        image: redis:7
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
 
     env:
       DB_CONNECTION: pgsql
@@ -54,6 +63,8 @@ jobs:
       DB_DATABASE: drim_home_test
       DB_USERNAME: postgres
       DB_PASSWORD: postgres
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
 
     steps:
       - uses: actions/checkout@v7
@@ -64,8 +75,9 @@ jobs:
           php-version: '8.4'
           # gd → UploadedFile::fake()->image(); bcmath → PaymentService bccomp;
           # pdo_pgsql/pgsql → Postgres test DB; intl → libphonenumber region maps;
-          # simplexml → aws/aws-sdk-php (S3 filesystem driver).
-          extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, openssl, pdo, pdo_pgsql, pgsql, simplexml
+          # simplexml → aws/aws-sdk-php (S3 filesystem driver);
+          # redis → the cache and rate-limiter store (Phase C1).
+          extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, openssl, pdo, pdo_pgsql, pgsql, simplexml, redis
           coverage: none
 
       # v4 is required for Node 24: it bumps the transitive actions/cache to v5.
