@@ -4,6 +4,41 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-16] Phase C1, visitor and cache
+
+**Scope:** `feat/c1-visitor-cache`. New `config/trustedproxy.php`, `config/throttle.php`, `config/catalogue.php`; `AppServiceProvider` limiters; `routes/api.php`; new `CatalogueCache` and `BumpsCatalogueCache`; the four public listing controllers; `UserModerationService`, `ListingTakedownService`, `SeedDemoContent`. Suite **1066 → 1128**, all green. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md`. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-16-client-app-phase-c1-live-data.md`.
+
+### Why
+
+The client app moves from captured fixtures to this API, through its Nuxt server. Laravel saw that server, not the visitor, and the public read routes had no throttle at all. The catalogue will be large, so the user asked for caching now rather than after launch.
+
+### What
+
+- **Proxy trust.** `X-Forwarded-For` is believed only from `TRUSTED_PROXIES`, never `*`. The API stays publicly reachable for webhooks and the admin app.
+- **Rate limits by device.**
+  - A LAN or a carrier-grade NAT puts many people behind one IP. Guests are therefore limited per device, using the `X-Device-Id` the Nuxt server sends, believed only from a trusted proxy and only as a UUID.
+  - Every request also counts against a 1,000/min per-IP ceiling, which stops clients that drop cookies.
+  - A new `public` limiter (120/min) covers every public read; `api` stays at 60/min.
+  - The `X-RateLimit-*` headers describe whichever budget is closer to running out: Laravel keeps the headers of the limit with the fewest attempts left.
+- **Redis** is the cache and rate-limiter store, through phpredis. Tests use Redis databases 14 and 15.
+- **The catalogue cache.**
+  - The feed (first five pages), the map, single listings and the tree are cached for 60 s; property types and amenities for an hour.
+  - Keys carry the canonical filters, the page and the fenced country. Values are JSON-ready arrays.
+  - Version keys, bumped after commit by model events and by the two bulk paths, empty a family in one increment.
+  - The listing route binding still runs on a hit, so a listing that leaves the market answers 404 at once.
+
+### Tests
+
+`TrustedProxyTest`, `VisitorRateLimitTest`, `RedisCacheStoreTest`, `CatalogueCacheTest` (query counts on Redis: a hit reads no listing, property or media table), `CatalogueInvalidationTest` (every write path). Each was proven by breaking the production line it protects.
+
+### Notes from execution
+
+- **Header source.** The `X-RateLimit-*` headers report whichever limit has the fewest attempts left, as Laravel 13's `ThrottleRequests::getHeaders()` chooses it. This was corrected during execution; the headers follow the closer budget, not a fixed one.
+- **Cache-off query counts.** `ListingTrustPayloadTest`, `MapTest` and `ListingEagerLoadTest` set `catalogue.cache.ttl` to 0, so they keep measuring the uncached build rather than a cache hit.
+- **Test proxy setting.** `phpunit.xml` sets `TRUSTED_PROXIES` empty, so tests never depend on a developer's `.env`.
+
+---
+
 ## [2026-10-10] Phase B Stage 2 prerequisites
 
 **Scope:** `fix/phase-b-capture-prereqs`. `SearchListingRequest`, `MapListingRequest`, new `Database\Seeders\Support\ReferenceUuid`, the four reference seeders, `DemoContentSeeder`. Three defects that would have made the client fixtures wrong or non-deterministic.
