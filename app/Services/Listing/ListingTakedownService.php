@@ -19,6 +19,8 @@ use Illuminate\Support\Facades\DB;
  */
 class ListingTakedownService
 {
+    public function __construct(private CatalogueCache $catalogue) {}
+
     /**
      * Move every live listing back to draft, returning the uuids affected.
      *
@@ -51,6 +53,13 @@ class ListingTakedownService
             ],
         );
 
-        return array_map(static fn (object $row): string => $row->uuid, $rows);
+        $uuids = array_map(static fn (object $row): string => $row->uuid, $rows);
+
+        // A raw UPDATE fires no model events: empty the catalogue cache by hand (Phase C1).
+        if ($uuids !== []) {
+            $this->catalogue->bump(CatalogueCache::LISTINGS);
+        }
+
+        return $uuids;
     }
 }

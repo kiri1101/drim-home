@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Services\Listing\CatalogueCache;
 use Database\Seeders\DemoContentSeeder;
 use Illuminate\Console\Command;
 
@@ -27,7 +28,7 @@ class SeedDemoContent extends Command
      * The count is validated rather than cast: `(int) 'abc'` and `(int) '-5'`
      * would quietly seed the agents and no listings, and report success.
      */
-    public function handle(DemoContentSeeder $seeder): int
+    public function handle(DemoContentSeeder $seeder, CatalogueCache $catalogue): int
     {
         if (app()->environment('production')) {
             $this->error('demo:seed must never run in production.');
@@ -45,7 +46,8 @@ class SeedDemoContent extends Command
 
         $seeder->setCount($count);
         $seeder->setCommand($this);
-        $seeder->run();
+        // One cache bump for the whole catalogue, not one per row (Phase C1).
+        $catalogue->batch(fn () => $seeder->run());
 
         $this->info("Seeded {$count} listings.");
 
