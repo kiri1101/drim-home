@@ -113,9 +113,12 @@ class AppServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
-        RateLimiter::for('api', fn (Request $request) => Limit::perMinute(60)->by((string) ($request->user()?->id ?? $request->ip())));
+        RateLimiter::for('api', fn (Request $request): array => $this->visitorLimits($request, (int) config('throttle.api_per_minute')));
 
-        RateLimiter::for('sensitive', fn (Request $request) => Limit::perMinute(5)->by((string) ($request->user()?->id ?? $request->ip())));
+        // Every unauthenticated read: reference data, plans, listings, agents (Phase C1).
+        RateLimiter::for('public', fn (Request $request): array => $this->visitorLimits($request, (int) config('throttle.public_per_minute')));
+
+        RateLimiter::for('sensitive', fn (Request $request) => Limit::perMinute((int) config('throttle.sensitive_per_minute'))->by((string) ($request->user()?->id ?? $request->ip())));
 
         RateLimiter::for('webhook', fn (Request $request) => Limit::perMinute(60)->by((string) $request->ip()));
 
@@ -150,6 +153,53 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(3)->by(Str::lower((string) $request->input('email')).'|password-reset'),
             Limit::perMinute(10)->by((string) $request->ip()),
         ]);
+    }
+
+    /**
+     * One visitor's budget, under the per-IP ceiling (Phase C1, spec §1).
+     *
+     * A whole LAN, or thousands of phones behind a carrier-grade NAT, can share
+     * one public IP, so a guest is limited per device rather than per address.
+     * The ceiling still stops a client that drops cookies, which would
+     * otherwise get a fresh device id, and a fresh budget, on every request.
+     *
+     * ThrottleRequests stamps the X-RateLimit-* headers of whichever limit has
+     * the fewest attempts remaining, so they describe the visitor's own budget
+     * until the ceiling is the closer one.
+     *
+     * @return list<Limit>
+     */
+    private function visitorLimits(Request $request, int $perMinute): array
+    {
+        return [
+            Limit::perMinute((int) config('throttle.per_ip_per_minute'))->by('ceiling:'.$request->ip()),
+            Limit::perMinute($perMinute)->by($this->visitorKey($request)),
+        ];
+    }
+
+    /**
+     * Who the visitor is, for rate limiting: the signed-in user, else the
+     * device the Nuxt server vouches for, else the address.
+     *
+     * X-Device-Id is believed only from a trusted proxy (TRUSTED_PROXIES), and
+     * only as a UUID. Anything else falls back to the address, so a caller can
+     * mint budgets neither by inventing ids nor by sending garbage.
+     */
+    private function visitorKey(Request $request): string
+    {
+        $user = $request->user();
+
+        if ($user !== null) {
+            return 'user:'.$user->getAuthIdentifier();
+        }
+
+        $device = $request->header('X-Device-Id');
+
+        if ($request->isFromTrustedProxy() && is_string($device) && Str::isUuid($device)) {
+            return 'device:'.Str::lower($device);
+        }
+
+        return 'guest:'.$request->ip();
     }
 
     /**
