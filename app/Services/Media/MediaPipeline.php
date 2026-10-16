@@ -93,10 +93,23 @@ class MediaPipeline
 
     /**
      * The public URL of one variant. Convention, not lookup.
+     *
+     * A pooled demo row points at the shared pool's files (`demo:photos`); every
+     * other row at its own.
      */
     public static function variantPath(Media $media, int $width, string $format): string
     {
-        return "m/{$media->uuid}/{$width}.{$format}";
+        return $media->isPooled()
+            ? self::poolVariantPath((string) $media->pool_key, $width, $format)
+            : "m/{$media->uuid}/{$width}.{$format}";
+    }
+
+    /**
+     * Where one variant of a demo pool photo lives (Phase C1).
+     */
+    public static function poolVariantPath(string $poolKey, int $width, string $format): string
+    {
+        return "demo/{$poolKey}/{$width}.{$format}";
     }
 
     /**
