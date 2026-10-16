@@ -12,7 +12,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ### Pre-deployment checklist
 
-1. Install Redis 7 and `php8.4-redis` on the server. Without the extension the app cannot boot with `CACHE_STORE=redis`.
+1. Install Redis 8 and `php8.4-redis` on the server. Without the extension the app cannot boot with `CACHE_STORE=redis`.
 2. Set:
    - `CACHE_STORE=redis` and the `REDIS_*` connection variables.
    - `TRUSTED_PROXIES`: the Nuxt server's address and any reverse proxy in front of Laravel, comma-separated. **Never `*`.**
