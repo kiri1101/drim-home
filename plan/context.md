@@ -3313,13 +3313,26 @@ Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-d
 
 ### Issues filed during the phase
 
-- Backend: #201 (Redis eviction vs the rate limiter: **settle before deploying**), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests share Redis database 15 and its version keys; reproduced under `--parallel`, CI is sequential), #205 (fixed in #203).
+- Backend: #201 (Redis eviction vs the rate limiter: settled in #217, below), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests share Redis database 15 and its version keys; reproduced under `--parallel`, CI is sequential), #205 (fixed in #203).
 - Backend, from the final review: #208 (demo photo `view-03` was a Nazi-murder memorial: replaced in #206 by the user's pick, a Douala window view, and a credits test now rejects such titles), #209 (version-key seeding not atomic), #210 (stale docs), #211 (pin the catalogue TTLs in `phpunit.xml`), #212 (test gaps), #213 (`SearchIndexTest` order-dependent), #214 (check 8's message), #215 (cache stampede at scale), #216 (the per-task review minors, grouped).
 - Client: fo#50 to fo#53 (fixed in fo#55), fo#54 (the menu layout gate sometimes measures the drawer mid-slide; predates C1), fo#56 to fo#62 (final review), fo#63 (the per-task review minors, grouped).
 
 ### Final review
 
 A fresh reviewer per repository read the whole branch (2026-10-17); both said "with fixes" and found nothing critical. Fixed, each with a test that failed first: in #203, the fail-soft bump; in #206, Industrial galleries that alternated two photos; in fo#55, the reference-cache key, the forwarded IP, the filter sheet's count while counting, a test that photos actually load (and the `img-src` gate anchored again), and the CI deploy key dropped after checkout. Everything else is in the issues above.
+
+### #201 settled before the auth screens (2026-10-18, PR #217)
+
+**Decision (the user's): the rate limiter gets its own Redis instance, one that never evicts.** The auth screens add more throttled routes, so this was settled before them rather than left to the deployment phase.
+
+- **The problem.** Eviction applies per Redis *instance*, never per database. Production must cap the cache's instance with an eviction policy, or catalogue entries fill it. Counters kept beside the cache would then be evicted under pressure, and anyone flooding the cache with distinct searches could reset their own limits.
+- **What was built.** `cache.limiter` (`CACHE_LIMITER_STORE`, default `limiter`) is the store Laravel's `RateLimiter` uses. It has its own Redis connection, `REDIS_LIMITER_*`, which defaults to the main server in database 2, so local development and CI need nothing new. Production runs a second Redis per VPS (port 6380, `maxmemory-policy noeviction`, a password), and the cache's instance gets `maxmemory` with `allkeys-lru`. The recipe is in the prodLog entry of 2026-10-18.
+- **Enforced at deploy.** `app:verify-production-safety` check 9 fails if the limiter uses the default store, shares the cache's instance (host and port, or URL), or its instance evicts. It warns if it cannot read the policy (`CONFIG GET` can be disabled on managed Redis) and if the cache's instance has no memory cap. On a one-instance dev machine it fails by design: it guards production.
+- **Rejected:**
+  - *counters in PostgreSQL:* a write on every throttled request, on the main database;
+  - *one instance set never to evict:* a full cache would then refuse writes, and the site would go down with it;
+  - *evicting only keys that expire:* the limiter's counters expire too, so they would still go.
+- **For tests:** `phpunit.xml` keeps the counters in the array store (`CACHE_LIMITER_STORE=array`), flushed between tests as before; `REDIS_LIMITER_DB=13` keeps any Redis use off a developer's data.
 
 ### Rulings made while executing the plan
 
