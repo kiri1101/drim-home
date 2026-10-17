@@ -3258,3 +3258,64 @@ Each stage was planned as a numbered task list, and each task was built by one i
 **Before any deploy,** read #178 (unprocessed originals with GPS data on a web-facing disk) and #182 (moving derivatives to R2 silently stops processing).
 
 **Still open on the user's side:** the launch map tile source (`drim-home-fo#3`), the storage backend, the VAPID public key, and PayUnit's callback leg.
+
+---
+
+## 2026-10-16 → 2026-10-17 — Phase C1: the client on live data
+
+**State:** three PRs open, CI green on each, merge is the user's call. **Merge order: #203, then #206, then `drim-home-fo#55`.** Backend `main` is still `cc577a4`. This entry supersedes the resume point above.
+
+### What Phase C1 is
+
+The client app leaves its captured fixtures and talks to this API through its Nuxt server. That needed three things here: knowing who the visitor is behind the Nuxt server, rate limits that work when many people share one IP, and real demo photos.
+
+Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md`. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-16-client-app-phase-c1-live-data.md`. The execution ledger, with every ruling made on the way (R1 to R35), is `drim-home-fo/.superpowers/sdd/2026-10-16-client-app-phase-c1-live-data/progress.md` (git-ignored, local).
+
+### What is in the PRs
+
+| PR | Repo | What |
+|---|---|---|
+| #203 | drim-home | **Visitor and cache.** `X-Forwarded-For` believed only from `TRUSTED_PROXIES`; guests limited per device (`X-Device-Id`) under a 1,000/min per-IP ceiling; a `public` limiter (120/min) on every public read; Redis as cache and limiter store; the catalogue cached under version keys bumped after commit. Includes the #205 fix. |
+| #206 | drim-home | **Demo photos.** 82 openly licensed photos (Openverse, each credited in `database/seeders/demo-photos/CREDITS.md`), shared by every demo media row through `media.pool_key`; `demo:photos` builds their variants with the production pipeline; no demo avatars. Stacked on #203. |
+| drim-home-fo#55 | drim-home-fo | **The client.** Six server routes through `laravel()`, visitor forwarding, gateway statuses, the bounded empty state, fixtures retired, browser tests on a live snapshot, CI against a seeded Laravel. Closes fo#28 and fo#50 to #53. |
+
+### Decisions worth not relitigating
+
+**`laravel()` is the only way the client reaches this API** (`drim-home-fo/server/utils/laravel.ts`). Every call forwards the visitor: IP, a `__Host-drym_did` device id, User-Agent and Accept-Language.
+
+**The visitor crosses in-process calls by header, with a per-process key.** Nitro gives an internal fetch none of the request's context, so the Nuxt middleware writes the visitor into the request's own headers. This API believes `X-Device-Id` only from a trusted proxy, and only as a UUID.
+
+**Catalogue payloads must stay viewer-independent.** They are cached for everyone under one key per canonical search. Anything per viewer (a favourite heart, "already requested a visit") must come from a separate request, never from the cached listing payload.
+
+**Rate-limit headers report the closest budget.** Laravel 13 keeps the `X-RateLimit-*` headers of whichever limit has the fewest attempts left; the order of the limits is irrelevant.
+
+**Demo photos are a shared pool, guarded both ways.** Concealing a pooled row flips its flag and never moves the shared files; `app:verify-production-safety` fails on any pooled row. A test pins that deleting a pooled row never deletes the pool: the fix for #202 must keep it. The pick for a slot depends on type, caption, listing seed and position only, so the seed stays deterministic.
+
+**No demo avatars.** A stock portrait would present a real person's face as a fictional agent. Agent cards show initials.
+
+### Traps this phase hit
+
+- **The test suite inherited a developer's `.env`** (#205). The client's browser tests need the dev rate limits raised to 100,000, and `phpunit.xml` did not pin them, so `RateLimitTest` saw 100,000 instead of 60. `phpunit.xml` now pins all four. Any env-driven value a developer may override needs a pin there too.
+- **Composer boots the app.** Its post-autoload-dump hook runs `package:discover`, before any `.env` exists in CI; the app then boots as production and the pepper guard refuses it. This repo's CI sets `APP_ENV=testing`; the client CI writes the backend's `.env` before installing.
+- **Laragon on Nginx kills its PHP workers.** Windows `php-cgi` exits after `PHP_FCGI_MAX_REQUESTS` (default 500) and Laragon starts no new one, so the client's test runs drained all eight workers into 502s. The fix is the user environment variable `PHP_FCGI_MAX_REQUESTS=0` and a **full** Laragon restart (tray → Exit): a services restart keeps the old environment.
+- **Openverse's thumbnail proxy fails on every Wikimedia image** (424). The first contact sheet showed those tiles blank; the second used locally made thumbnails.
+- **Out-of-order answers** (`drim-home-fo#53`). Against the live API, the filter sheet once labelled its button with an earlier selection's count. The fixtures' instant answers had hidden it.
+
+### Local environment (as of 2026-10-17)
+
+- Redis 8.10.2 runs in WSL2 (Ubuntu) on `127.0.0.1:6379`; Laragon's own Redis 5 is switched off. A hidden logon task, "WSL Redis keep-alive", keeps the distro running. CI and production are aligned on Redis 8.
+- PHP 8.4 with phpredis 6.3.0; Laragon serves through Nginx 1.30.6 with 8 PHP workers.
+- PostgreSQL 15.17 locally, 16 in CI.
+- A stale Windows service, `postgresql-x64-16`, points at a deleted directory and fails at every boot. It is harmless; `sc delete postgresql-x64-16` from an elevated prompt removes it.
+
+### Issues filed during the phase
+
+- Backend: #201 (Redis eviction vs the rate limiter: **settle before deploying**), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests could flush each other's Redis database; theoretical), #205 (fixed in #203).
+- Client: fo#50 to fo#53 (fixed in fo#55), fo#54 (the menu layout gate sometimes measures the drawer mid-slide; predates C1, open).
+
+### ▶️ Resume point
+
+1. **The user merges #203, then #206, then `drim-home-fo#55`.** After each merge, check that the closing keywords closed what they name (one keyword per issue).
+2. **Delete the backend branch `feat/c1-live-data`** once #206 is merged. It only exists so the client CI could test against #206's code; with it gone, the client CI falls back to this repo's `main`.
+3. **Before any deploy,** settle #201, and read #178 and #182 (still open from Phase B).
+4. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
