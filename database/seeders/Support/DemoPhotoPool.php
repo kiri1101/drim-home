@@ -75,6 +75,11 @@ final class DemoPhotoPool
     /**
      * The pool photo for one photo slot of one listing.
      *
+     * Consecutive positions step by 1 through the category, so a gallery shows
+     * every photo of a category before it repeats one. A step sharing a factor
+     * with a category's size cycles through only part of it: a step of 3 over
+     * the six industrial photos showed two, alternating.
+     *
      * @return array{key: string, width: int, height: int}
      */
     public static function pick(string $propertyType, string $caption, int $listing, int $position): array
@@ -88,7 +93,7 @@ final class DemoPhotoPool
             throw new RuntimeException("The demo photo pool has no {$category} photo.");
         }
 
-        $key = $keys[($listing * 7 + $position * 3) % count($keys)];
+        $key = $keys[($listing * 7 + $position) % count($keys)];
 
         return ['key' => $key, 'width' => self::photos()[$key]['width'], 'height' => self::photos()[$key]['height']];
     }

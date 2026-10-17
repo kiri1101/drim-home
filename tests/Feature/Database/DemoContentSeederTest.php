@@ -476,3 +476,24 @@ it('pools every demo photo and creates no avatar', function (): void {
         ->and(Media::query()->where('mediable_type', Profile::class)->count())->toBe(0)
         ->and(DB::table('profiles')->whereNotNull('avatar_media_id')->count())->toBe(0);
 });
+
+it('never repeats a photo in a gallery while its category still has an unused one', function (): void {
+    seedDemoReferenceData();
+    seedDemoCatalogue(28);
+
+    $pool = DemoPhotoPool::photos();
+    $sizes = array_count_values(array_column($pool, 'category'));
+    $industrialGalleries = 0;
+
+    $photos = Media::query()->where('mediable_type', Property::class)->whereNotNull('pool_key')->get(['mediable_id', 'pool_key']);
+    foreach ($photos->groupBy('mediable_id') as $property => $gallery) {
+        foreach ($gallery->groupBy(fn (Media $photo): string => $pool[$photo->pool_key]['category']) as $category => $slots) {
+            expect($slots->pluck('pool_key')->unique()->count())
+                ->toBe(min($slots->count(), $sizes[$category]), "property {$property}: {$category}");
+            $industrialGalleries += $category === 'industrial' && $slots->count() > 2 ? 1 : 0;
+        }
+    }
+
+    // Every slot of an Industrial listing draws from one 6-photo category: the case a bad step breaks.
+    expect($industrialGalleries)->toBeGreaterThan(0);
+});

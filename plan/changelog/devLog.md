@@ -31,6 +31,7 @@ The client app leaves its fixtures for this API, and the fixtures' placeholder i
 - **Choosing the photos.** The user picked from two contact sheets. Openverse's thumbnail service fails on every Wikimedia Commons image, so the first sheet showed those tiles blank; the second used locally made thumbnails. Its house candidates came from district and city searches, after country-name searches matched news captions rather than buildings.
 - **Size cap.** Six detailed photos stayed above 170 KB at 1,600 px even at the lowest JPEG quality, so the build shrinks such a photo (from the original) until it fits; they are 922 to 1,440 px wide.
 - **An untested branch, now pinned.** No test covered a source narrower than every rung of the ladder, the branch `writeDerivatives()` was rewritten around. `MediaPipelineTest` now does: a 300 px upload still gets the smallest rung, at 300 px.
+- **Varied galleries (final review).** `DemoPhotoPool::pick()` stepped 3 through a category per position, which shares a factor with the six industrial photos: every Industrial gallery alternated two photos. It now steps 1, which shares none with any category size (3 to 8). `never repeats a photo in a gallery while its category still has an unused one` failed on the old step (2 distinct where 6 were available).
 
 ---
 
