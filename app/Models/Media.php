@@ -84,6 +84,16 @@ class Media extends Model
     }
 
     /**
+     * Whether this row shares the demo photo pool's files instead of owning
+     * its own derivatives (Phase C1). Shared files must never be moved or
+     * deleted through one row.
+     */
+    public function isPooled(): bool
+    {
+        return $this->pool_key !== null;
+    }
+
+    /**
      * Ladder rungs that actually exist for this image.
      *
      * Derived rather than stored: the pipeline skips any rung wider than the

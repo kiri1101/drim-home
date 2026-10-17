@@ -155,6 +155,20 @@ it('never upscales an original smaller than a ladder rung', function () {
     Storage::disk('public')->assertMissing("m/{$media->uuid}/1600.webp");
 });
 
+it('still serves a source narrower than every rung, at its own size', function () {
+    // Below the smallest rung the ladder would write nothing at all, so the
+    // smallest rung is written anyway, without upscaling.
+    $media = app(MediaService::class)
+        ->uploadForProperty(agentProperty(), [jpegWithExif(300, 200)])[0];
+
+    process($media);
+
+    Storage::disk('public')->assertExists("m/{$media->uuid}/400.webp");
+    Storage::disk('public')->assertMissing("m/{$media->uuid}/800.webp");
+
+    expect(getimagesizefromstring(Storage::disk('public')->get("m/{$media->uuid}/400.jpg"))[0])->toBe(300);
+});
+
 // ---- The privacy fix, #114 -------------------------------------------------
 
 it('lifts GPS out of EXIF before destroying it', function () {

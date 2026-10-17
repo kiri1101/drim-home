@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Enums\MediaType;
 use App\Models\MarketActivity;
 use App\Models\Media;
+use App\Models\Profile;
 use App\Models\Property;
 use App\Models\User;
 use App\Services\Listing\ListingQuotaService;
@@ -12,6 +13,7 @@ use Database\Seeders\AmenityCategorySeeder;
 use Database\Seeders\AmenitySeeder;
 use Database\Seeders\DemoContentSeeder;
 use Database\Seeders\LocationSeeder;
+use Database\Seeders\Support\DemoPhotoPool;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -75,7 +77,7 @@ function demoMediaProjection(): array
 {
     return DB::table('media')
         ->orderBy('uuid')
-        ->get(['uuid', 'mediable_type', 'type', 'url', 'mime_type', 'size', 'alt_text', 'is_primary', 'order', 'width', 'height', 'processed_at'])
+        ->get(['uuid', 'mediable_type', 'type', 'url', 'mime_type', 'size', 'alt_text', 'is_primary', 'order', 'width', 'height', 'processed_at', 'pool_key'])
         ->map(fn (object $row): array => (array) $row)
         ->all();
 }
@@ -457,4 +459,41 @@ it('writes its copy in French, with typographic apostrophes', function (): void 
         expect(preg_match($latin, $text))->toBe(0, "Latin placeholder in: {$text}")
             ->and(preg_match("/\p{L}'\p{L}/u", $text))->toBe(0, "ASCII apostrophe in: {$text}");
     }
+});
+
+it('pools every demo photo and creates no avatar', function (): void {
+    seedDemoReferenceData();
+    seedDemoCatalogue(20);
+
+    $photos = Media::query()->where('mediable_type', Property::class)->where('type', MediaType::IMAGE)->get();
+    $videos = Media::query()->where('mediable_type', Property::class)->where('type', MediaType::VIDEO)->get();
+
+    expect($photos)->not->toBeEmpty()
+        ->and($photos->every(fn (Media $photo): bool => $photo->pool_key !== null
+            && $photo->width === DemoPhotoPool::photos()[$photo->pool_key]['width']
+            && $photo->height === DemoPhotoPool::photos()[$photo->pool_key]['height']))->toBeTrue()
+        ->and($videos->every(fn (Media $video): bool => $video->pool_key === null))->toBeTrue()
+        ->and(Media::query()->where('mediable_type', Profile::class)->count())->toBe(0)
+        ->and(DB::table('profiles')->whereNotNull('avatar_media_id')->count())->toBe(0);
+});
+
+it('never repeats a photo in a gallery while its category still has an unused one', function (): void {
+    seedDemoReferenceData();
+    seedDemoCatalogue(28);
+
+    $pool = DemoPhotoPool::photos();
+    $sizes = array_count_values(array_column($pool, 'category'));
+    $industrialGalleries = 0;
+
+    $photos = Media::query()->where('mediable_type', Property::class)->whereNotNull('pool_key')->get(['mediable_id', 'pool_key']);
+    foreach ($photos->groupBy('mediable_id') as $property => $gallery) {
+        foreach ($gallery->groupBy(fn (Media $photo): string => $pool[$photo->pool_key]['category']) as $category => $slots) {
+            expect($slots->pluck('pool_key')->unique()->count())
+                ->toBe(min($slots->count(), $sizes[$category]), "property {$property}: {$category}");
+            $industrialGalleries += $category === 'industrial' && $slots->count() > 2 ? 1 : 0;
+        }
+    }
+
+    // Every slot of an Industrial listing draws from one 6-photo category: the case a bad step breaks.
+    expect($industrialGalleries)->toBeGreaterThan(0);
 });

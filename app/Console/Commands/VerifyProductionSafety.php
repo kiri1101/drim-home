@@ -94,6 +94,18 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] No invalid indexes.');
         }
 
+        // Check 8: no demo media, whose rows share stock-photo files (Phase C1)
+        $pooledMedia = $this->pooledMediaCount();
+
+        if ($pooledMedia === null) {
+            $this->warn('[WARN] Could not check for demo media — the database was not reachable.');
+        } elseif ($pooledMedia > 0) {
+            $this->error("[FAIL] Demo media present: {$pooledMedia} media rows share the demo photo pool (pool_key). Demo data has reached this database; remove it before deploying.");
+            $failed = true;
+        } else {
+            $this->info('[PASS] No demo media rows.');
+        }
+
         if ($failed) {
             $this->newLine();
             $this->error('Production safety checks FAILED. Fix the issues above before deploying.');
@@ -225,5 +237,18 @@ class VerifyProductionSafety extends Command
         }
 
         return array_map(static fn (object $row): string => $row->relname, $rows);
+    }
+
+    /**
+     * Media rows pointing at the demo photo pool, or null when the database is
+     * not reachable.
+     */
+    private function pooledMediaCount(): ?int
+    {
+        try {
+            return DB::table('media')->whereNotNull('pool_key')->count();
+        } catch (Throwable) {
+            return null;
+        }
     }
 }

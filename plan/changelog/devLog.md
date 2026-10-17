@@ -4,6 +4,38 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-17] Phase C1, demo photos
+
+**Scope:** `feat/c1-demo-photos`. Migration `add_pool_key_to_media_table`; `Media::isPooled()`; `MediaPipeline` (`poolVariantPath`, `buildPoolVariants`, `writeDerivatives` takes a path resolver); `MediaVisibilityService::conceal()`; `VerifyProductionSafety` check 8; new `DemoPhotoPool`, `demo:photos`; `DemoContentSeeder`. Suite **1128 → 1140**, all green. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md` §4.
+
+### Why
+
+The client app leaves its fixtures for this API, and the fixtures' placeholder images go with them. The demo catalogue needed real photos without a file per media row: about 37,500 rows would mean about 225,000 files.
+
+### What
+
+- **The pool.** 82 openly licensed photos found through Openverse (CC0, public domain, CC BY, CC BY-SA; each credited with creator, source and licence in `CREDITS.md`), committed under `database/seeders/demo-photos/`: longest side at most 1,600 px, at most 170 KB each, 12 MB in all.
+  - `media.pool_key` points a demo row at one of them.
+  - `variantPath()` resolves a pooled row to `demo/{key}/{w}.{fmt}`.
+  - `demo:photos` builds the variants with the production ladder and encoder, keeping existing files. `demo:seed` runs it. The full pool is 312 files, about 17 MB, built in about a minute.
+- **Guards.** Concealing a pooled row flips its flag and never moves the shared files. `app:verify-production-safety` fails on any pooled row. A test pins that deleting a pooled row never deletes the pool, which the fix for #202 must keep.
+- **No demo avatars.** A stock portrait would present a real person as a fictional agent; the card shows initials.
+- **Deterministic.** The photo for a slot depends on the type, caption, listing seed and position alone; repeated runs stay byte-identical, `pool_key` included.
+
+### Tests
+
+`DemoPhotoPoolTest`, `DemoMediaSafetyTest`, `DemoPhotoCreditsTest`, and new cases in `DemoContentSeederTest` and `MediaPipelineTest`. Each was proven by breaking the line it protects.
+
+### Notes from execution
+
+- **Choosing the photos.** The user picked from two contact sheets. Openverse's thumbnail service fails on every Wikimedia Commons image, so the first sheet showed those tiles blank; the second used locally made thumbnails. Its house candidates came from district and city searches, after country-name searches matched news captions rather than buildings.
+- **Size cap.** Six detailed photos stayed above 170 KB at 1,600 px even at the lowest JPEG quality, so the build shrinks such a photo (from the original) until it fits; they are 922 to 1,440 px wide.
+- **An untested branch, now pinned.** No test covered a source narrower than every rung of the ladder, the branch `writeDerivatives()` was rewritten around. `MediaPipelineTest` now does: a 300 px upload still gets the smallest rung, at 300 px.
+- **Varied galleries (final review).** `DemoPhotoPool::pick()` stepped 3 through a category per position, which shares a factor with the six industrial photos: every Industrial gallery alternated two photos. It now steps 1, which shares none with any category size (3 to 8). `never repeats a photo in a gallery while its category still has an unused one` failed on the old step (2 distinct where 6 were available).
+- **`view-03` replaced (#208).** The round-1 pick credited as "Poland_4094 - Nazi Murder", a memorial wall, was the "Vue depuis la fenêtre" photo. Round 2's title screen had never been applied to round-1 picks. The user chose "Quarter Bali à Douala Cameroun" (CC BY-SA 4.0, Olivier Charly1) from a sheet of the 13 round-1 candidates that had shown blank and 20 new, screened city views. `DemoPhotoCreditsTest` now fails on any credited title naming a memorial, a killing or a war; it failed on the old `view-03` alone. Its old variants had to be deleted before `demo:photos`, which keeps existing files.
+
+---
+
 ## [2026-10-16] Phase C1, visitor and cache
 
 **Scope:** `feat/c1-visitor-cache`. New `config/trustedproxy.php`, `config/throttle.php`, `config/catalogue.php`; `AppServiceProvider` limiters; `routes/api.php`; new `CatalogueCache` and `BumpsCatalogueCache`; the four public listing controllers; `UserModerationService`, `ListingTakedownService`, `SeedDemoContent`. Suite **1066 → 1128**, all green. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md`. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-16-client-app-phase-c1-live-data.md`.

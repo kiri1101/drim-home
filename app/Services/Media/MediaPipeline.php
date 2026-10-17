@@ -7,6 +7,7 @@ namespace App\Services\Media;
 use App\Enums\MediaType;
 use App\Exceptions\Media\UnprocessableImageException;
 use App\Models\Media;
+use Closure;
 use Illuminate\Support\Facades\Storage;
 
 /**
@@ -83,7 +84,11 @@ class MediaPipeline
             $attributes['exif_captured_at'] = $gps['captured_at'];
         }
 
-        $this->writeDerivatives($media, $source, $dimensions['width']);
+        $this->writeDerivatives(
+            fn (int $width, string $format): string => self::variantPath($media, $width, $format),
+            $source,
+            $dimensions['width'],
+        );
         $attributes['original_path'] = $this->archiveOriginal($media, $source);
 
         $media->forceFill($attributes)->save();
@@ -93,10 +98,23 @@ class MediaPipeline
 
     /**
      * The public URL of one variant. Convention, not lookup.
+     *
+     * A pooled demo row points at the shared pool's files (`demo:photos`); every
+     * other row at its own.
      */
     public static function variantPath(Media $media, int $width, string $format): string
     {
-        return "m/{$media->uuid}/{$width}.{$format}";
+        return $media->isPooled()
+            ? self::poolVariantPath((string) $media->pool_key, $width, $format)
+            : "m/{$media->uuid}/{$width}.{$format}";
+    }
+
+    /**
+     * Where one variant of a demo pool photo lives (Phase C1).
+     */
+    public static function poolVariantPath(string $poolKey, int $width, string $format): string
+    {
+        return "demo/{$poolKey}/{$width}.{$format}";
     }
 
     /**
@@ -114,40 +132,63 @@ class MediaPipeline
         }
     }
 
-    private function writeDerivatives(Media $media, string $source, int $sourceWidth): void
+    /**
+     * Encode the ladder: every configured width the source reaches, in every
+     * format, and the smallest rung at the source's own width when the source
+     * is narrower than all of them.
+     *
+     * @param  Closure(int, string): string  $pathFor  where a width and format are stored
+     * @param  bool  $skipExisting  keep variants already on the disk (the demo pool)
+     * @return int how many files were written
+     */
+    private function writeDerivatives(Closure $pathFor, string $source, int $sourceWidth, bool $skipExisting = false): int
     {
         $disk = Storage::disk(config('media.disks.derivatives'));
         $quality = (array) config('media.quality');
+        $smallest = min((array) config('media.widths'));
+        $written = 0;
 
         foreach ((array) config('media.widths') as $width) {
             // Skip rungs above the source rather than upscaling into them: a
             // 500px photo has no 1600px version worth serving, and writing one
-            // costs storage to deliver a worse image.
-            if ($sourceWidth < $width) {
+            // costs storage to deliver a worse image. A source narrower than
+            // every rung would otherwise produce nothing at all, so the
+            // smallest rung is written at the source's own size.
+            if ($sourceWidth < $width && $width !== $smallest) {
                 continue;
             }
 
             foreach ((array) config('media.formats') as $format) {
-                $disk->put(
-                    self::variantPath($media, $width, $format),
-                    $this->processor->encode($source, $width, $format, (int) ($quality[$format] ?? 82)),
-                );
+                $path = $pathFor((int) $width, (string) $format);
+
+                if ($skipExisting && $disk->exists($path)) {
+                    continue;
+                }
+
+                $disk->put($path, $this->processor->encode($source, min($width, $sourceWidth), $format, (int) ($quality[$format] ?? 82)));
+                $written++;
             }
         }
 
-        // A source narrower than every rung would otherwise produce nothing at
-        // all. It still needs something to serve, so the smallest rung is
-        // written at the source's own size.
-        $smallest = min((array) config('media.widths'));
+        return $written;
+    }
 
-        if ($sourceWidth < $smallest) {
-            foreach ((array) config('media.formats') as $format) {
-                $disk->put(
-                    self::variantPath($media, $smallest, $format),
-                    $this->processor->encode($source, $sourceWidth, $format, (int) ($quality[$format] ?? 82)),
-                );
-            }
-        }
+    /**
+     * Build one demo pool photo's variants (`demo:photos`, dev only), with the
+     * same ladder and encoder an upload gets, so demo pages look like
+     * production. Variants already on the disk are kept, so a restored CI
+     * cache costs nothing.
+     *
+     * @return int how many files were written
+     */
+    public function buildPoolVariants(string $poolKey, string $source): int
+    {
+        return $this->writeDerivatives(
+            fn (int $width, string $format): string => self::poolVariantPath($poolKey, $width, $format),
+            $source,
+            $this->processor->dimensions($source)['width'],
+            skipExisting: true,
+        );
     }
 
     /**

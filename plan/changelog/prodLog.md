@@ -4,6 +4,23 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-17] Phase C1, demo photos
+
+### TL;DR
+
+**One additive migration (nullable column, metadata-only on PostgreSQL), no env var.**
+
+### Pre-deployment checklist
+
+1. `php artisan migrate`: adds `media.pool_key` (nullable, no index, no rewrite).
+2. `php artisan app:verify-production-safety` now also fails if any media row carries a `pool_key`. That means demo data has reached the database.
+
+### Notes
+
+- `demo:photos` and `demo:seed` are dev-only and refuse to run in production. The 12 MB of demo photos ship in the repository but are never served in production.
+
+---
+
 ## [2026-10-16] Phase C1, visitor and cache
 
 ### TL;DR

@@ -49,6 +49,9 @@ class SeedDemoContent extends Command
         // One cache bump for the whole catalogue, not one per row (Phase C1).
         $catalogue->batch(fn () => $seeder->run());
 
+        // The pooled photos need their variants; existing ones are kept.
+        $this->call('demo:photos');
+
         $this->info("Seeded {$count} listings.");
 
         return self::SUCCESS;

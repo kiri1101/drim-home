@@ -118,19 +118,25 @@ class MediaVisibilityService
      * move rather than re-encoding their entire catalogue — which is the same
      * reasoning that makes {@see AgentPublishingService::restore()}
      * cheap enough to actually use.
+     *
+     * A pooled demo row shares its files with thousands of others, so hiding it
+     * is the flag alone (Phase C1). `reveal()` needs no such guard: it only
+     * restores files that a conceal parked, and a pooled conceal parks none.
      */
     private function conceal(Media $media): void
     {
-        $public = Storage::disk(config('media.disks.derivatives'));
-        $private = Storage::disk(config('media.disks.originals'));
+        if (! $media->isPooled()) {
+            $public = Storage::disk(config('media.disks.derivatives'));
+            $private = Storage::disk(config('media.disks.originals'));
 
-        foreach ($this->variantPaths($media) as $path) {
-            if (! $public->exists($path)) {
-                continue;
+            foreach ($this->variantPaths($media) as $path) {
+                if (! $public->exists($path)) {
+                    continue;
+                }
+
+                $private->put(self::CONCEALED_PREFIX.$path, $public->get($path));
+                $public->delete($path);
             }
-
-            $private->put(self::CONCEALED_PREFIX.$path, $public->get($path));
-            $public->delete($path);
         }
 
         $media->forceFill(['concealed_at' => now()])->save();
