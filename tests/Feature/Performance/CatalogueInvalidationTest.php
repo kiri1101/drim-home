@@ -2,8 +2,10 @@
 
 declare(strict_types=1);
 
+use App\Enums\AuditAction;
 use App\Models\Amenity;
 use App\Models\AmenityCategory;
+use App\Models\AuditLog;
 use App\Models\Location;
 use App\Models\MarketActivity;
 use App\Models\Media;
@@ -16,8 +18,11 @@ use App\Services\Listing\ListingService;
 use App\Services\Listing\ListingTakedownService;
 use App\Services\Listing\PropertyService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
@@ -166,6 +171,31 @@ it('empties the listings cache when an agent is suspended, although the archive 
     $admin = User::factory()->withRole('admin')->create();
 
     expectToEmpty(CatalogueCache::LISTINGS, fn () => app(UserModerationService::class)->suspend($agent, $admin, 'Phase C1 test'));
+});
+
+it('still takes a suspended agent\'s photos down and audits it when the cache fails mid-bump', function (): void {
+    // The cache exists for speed: a Redis error while emptying it must never skip
+    // the #113 photo takedown or the audit row that follow the bump.
+    Exceptions::fake();
+    $agent = catalogueAgent();
+    $listing = liveListingOf($agent);
+    $photo = Media::factory()->create(['mediable_type' => Property::class, 'mediable_id' => $listing->property_id, 'processed_at' => now()]);
+    $admin = User::factory()->withRole('admin')->create();
+    // A working store whose increment fails, as Redis does when it drops mid-operation.
+    Cache::extend('flaky', fn () => Cache::repository(new class extends ArrayStore
+    {
+        public function increment($key, $value = 1): never
+        {
+            throw new RuntimeException('Redis went away');
+        }
+    }));
+    config(['cache.stores.flaky' => ['driver' => 'flaky'], 'cache.default' => 'flaky']);
+
+    app(UserModerationService::class)->suspend($agent, $admin, 'Phase C1 test');
+
+    expect($photo->fresh()->concealed_at)->not->toBeNull()
+        ->and(AuditLog::query()->where('action', AuditAction::UserSuspended->value)->exists())->toBeTrue();
+    Exceptions::assertReported(fn (RuntimeException $e): bool => $e->getMessage() === 'Redis went away');
 });
 
 it('empties the listings cache when live listings go back to draft through one raw UPDATE', function (): void {

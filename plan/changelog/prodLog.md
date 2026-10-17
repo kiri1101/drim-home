@@ -15,7 +15,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 1. Install Redis 8 and `php8.4-redis` on the server. Without the extension the app cannot boot with `CACHE_STORE=redis`.
 2. Set:
    - `CACHE_STORE=redis` and the `REDIS_*` connection variables.
-   - `TRUSTED_PROXIES`: the Nuxt server's address and any reverse proxy in front of Laravel, comma-separated. **Never `*`.**
+   - `TRUSTED_PROXIES`: the Nuxt server's address and any reverse proxy in front of Laravel, comma-separated. **Never `*`.** A reverse proxy listed here must append to `X-Forwarded-For` (nginx: `$proxy_add_x_forwarded_for`) and must not pass a visitor's own `X-Device-Id` through: only the Nuxt server may set it.
    - `API_RATE_LIMIT_PER_MINUTE=60`, `PUBLIC_RATE_LIMIT_PER_MINUTE=120`, `API_RATE_LIMIT_PER_IP_PER_MINUTE=1000` and `SENSITIVE_RATE_LIMIT_PER_MINUTE=5`. These are the defaults; tune the ceiling from real traffic.
    - `CATALOGUE_CACHE_TTL=60` and `CATALOGUE_REFERENCE_CACHE_TTL=3600` (the defaults).
 3. Before going live, resolve drim-home#201: the rate limiter must not share an evicting Redis instance with the cache.
@@ -25,6 +25,10 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 - Every public `GET` (reference data, plans, listings, map, agents, reviews, trust scores) carries `X-RateLimit-*` headers and can answer 429.
 - Public catalogue responses may be up to 60 s old, for agent name, avatar and trust score only. Every listing write shows on the next request.
+
+### Notes
+
+- A Redis error while emptying the catalogue cache is **reported, not fatal**: the write it follows (a suspension's photo takedown and audit row included) still completes, and the affected entries go stale for at most 60 s. Watch the error tracker for these reports; repeated ones mean Redis is unhealthy.
 
 ---
 
