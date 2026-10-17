@@ -67,6 +67,7 @@ The client app moves from captured fixtures to this API, through its Nuxt server
 - **Cache-off query counts.** `ListingTrustPayloadTest`, `MapTest` and `ListingEagerLoadTest` set `catalogue.cache.ttl` to 0, so they keep measuring the uncached build rather than a cache hit.
 - **Test proxy setting.** `phpunit.xml` sets `TRUSTED_PROXIES` empty, so tests never depend on a developer's `.env`.
 - **Test rate limits (#205).** `phpunit.xml` also pins the four `*_RATE_LIMIT_*` variables to their production defaults. A developer `.env` raises them for the client's browser tests, and `RateLimitTest` went red against it (`X-RateLimit-Limit` 100000, not 60).
+- **A cache bump fails soft (final review).** `CatalogueCache::bump()` used to throw if Redis failed after commit. `UserModerationService::suspend()` bumps before `syncForAgent()`, so a Redis blip left a banned agent's photos public for good (#113), skipped the audit row, and dropped any after-commit callback queued behind it (queued jobs, notifications); the quota sweep had the same path. The bump now reports the error and lets the write finish; a missed bump only leaves entries stale until their 60 s lifetime ends. Test: `still takes a suspended agent's photos down and audits it when the cache fails mid-bump` (a store whose `increment` throws), proven against both the old code and a catch that swallows instead of reporting.
 
 ---
 

@@ -7,6 +7,7 @@ namespace App\Services\Listing;
 use Closure;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 /**
  * The public catalogue's cache (Phase C1, spec §2).
@@ -70,6 +71,12 @@ class CatalogueCache
     /**
      * Empty a family once the current transaction commits, or at once outside one.
      *
+     * Fails soft. The cache only exists for speed, and a bump runs in the middle
+     * of writes that must finish: a suspension still has to take the agent's
+     * photos down (#113) and write its audit row, and a later after-commit
+     * callback (a queued job, a notification) must not be dropped. A missed bump
+     * leaves entries stale for at most their lifetime; the error is reported.
+     *
      * @param  self::LISTINGS|self::REFERENCE  $family
      */
     public function bump(string $family): void
@@ -81,8 +88,12 @@ class CatalogueCache
         }
 
         DB::afterCommit(function () use ($family): void {
-            $this->version($family);
-            Cache::increment($this->versionKey($family));
+            try {
+                $this->version($family);
+                Cache::increment($this->versionKey($family));
+            } catch (Throwable $failure) {
+                report($failure);
+            }
         });
     }
 
