@@ -36,6 +36,7 @@ The client app moves from captured fixtures to this API, through its Nuxt server
 - **Header source.** The `X-RateLimit-*` headers report whichever limit has the fewest attempts left, as Laravel 13's `ThrottleRequests::getHeaders()` chooses it. This was corrected during execution; the headers follow the closer budget, not a fixed one.
 - **Cache-off query counts.** `ListingTrustPayloadTest`, `MapTest` and `ListingEagerLoadTest` set `catalogue.cache.ttl` to 0, so they keep measuring the uncached build rather than a cache hit.
 - **Test proxy setting.** `phpunit.xml` sets `TRUSTED_PROXIES` empty, so tests never depend on a developer's `.env`.
+- **Test rate limits (#205).** `phpunit.xml` also pins the four `*_RATE_LIMIT_*` variables to their production defaults. A developer `.env` raises them for the client's browser tests, and `RateLimitTest` went red against it (`X-RateLimit-Limit` 100000, not 60).
 
 ---
 
