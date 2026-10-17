@@ -3314,7 +3314,7 @@ Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-d
 ### Issues filed during the phase
 
 - Backend: #201 (Redis eviction vs the rate limiter: **settle before deploying**), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests share Redis database 15 and its version keys; reproduced under `--parallel`, CI is sequential), #205 (fixed in #203).
-- Backend, from the final review: **#208 (a decision: demo photo `view-03` is a Nazi-murder memorial)**, #209 (version-key seeding not atomic), #210 (stale docs), #211 (pin the catalogue TTLs in `phpunit.xml`), #212 (test gaps), #213 (`SearchIndexTest` order-dependent), #214 (check 8's message), #215 (cache stampede at scale), #216 (the per-task review minors, grouped).
+- Backend, from the final review: #208 (demo photo `view-03` was a Nazi-murder memorial: replaced in #206 by the user's pick, a Douala window view, and a credits test now rejects such titles), #209 (version-key seeding not atomic), #210 (stale docs), #211 (pin the catalogue TTLs in `phpunit.xml`), #212 (test gaps), #213 (`SearchIndexTest` order-dependent), #214 (check 8's message), #215 (cache stampede at scale), #216 (the per-task review minors, grouped).
 - Client: fo#50 to fo#53 (fixed in fo#55), fo#54 (the menu layout gate sometimes measures the drawer mid-slide; predates C1), fo#56 to fo#62 (final review), fo#63 (the per-task review minors, grouped).
 
 ### Final review
@@ -3364,7 +3364,7 @@ Each departs from the plan's letter or settles what it left open. The cost if wr
 
 ### ▶️ Resume point
 
-1. **The user decides #208** (replace demo photo `view-03` or keep it knowingly), then merges #203, then #206, then `drim-home-fo#55`. After each merge, check that the closing keywords closed what they name (one keyword per issue).
+1. **The user merges #203, then #206, then `drim-home-fo#55`.** After each merge, check that the closing keywords closed what they name (one keyword per issue).
 2. **Delete the backend branch `feat/c1-live-data`** once #206 is merged. It only exists so the client CI could test against #206's code; with it gone, the client CI falls back to this repo's `main`.
 3. **Before any deploy,** settle #201, and read #178 and #182 (still open from Phase B).
 4. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
