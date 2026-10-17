@@ -3263,13 +3263,13 @@ Each stage was planned as a numbered task list, and each task was built by one i
 
 ## 2026-10-16 → 2026-10-17 — Phase C1: the client on live data
 
-**State:** three PRs open, CI green on each, merge is the user's call. **Merge order: #203, then #206, then `drim-home-fo#55`.** Backend `main` is still `cc577a4`. This entry supersedes the resume point above.
+**State:** three PRs open, each through a fresh whole-branch review and its fix pass, CI green on each; merge is the user's call. **Merge order: #203, then #206, then `drim-home-fo#55`.** Backend `main` is still `cc577a4`. This entry supersedes the resume point above.
 
 ### What Phase C1 is
 
 The client app leaves its captured fixtures and talks to this API through its Nuxt server. That needed three things here: knowing who the visitor is behind the Nuxt server, rate limits that work when many people share one IP, and real demo photos.
 
-Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md`. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-16-client-app-phase-c1-live-data.md`. The execution ledger, with every ruling made on the way (R1 to R35), is `drim-home-fo/.superpowers/sdd/2026-10-16-client-app-phase-c1-live-data/progress.md` (git-ignored, local).
+Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md`. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-16-client-app-phase-c1-live-data.md`. The rulings made while executing it are listed at the end of this entry; the local execution ledger they came from was deleted after the final review.
 
 ### What is in the PRs
 
@@ -3300,6 +3300,9 @@ Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-d
 - **Laragon on Nginx kills its PHP workers.** Windows `php-cgi` exits after `PHP_FCGI_MAX_REQUESTS` (default 500) and Laragon starts no new one, so the client's test runs drained all eight workers into 502s. The fix is the user environment variable `PHP_FCGI_MAX_REQUESTS=0` and a **full** Laragon restart (tray → Exit): a services restart keeps the old environment.
 - **Openverse's thumbnail proxy fails on every Wikimedia image** (424). The first contact sheet showed those tiles blank; the second used locally made thumbnails.
 - **Out-of-order answers** (`drim-home-fo#53`). Against the live API, the filter sheet once labelled its button with an earlier selection's count. The fixtures' instant answers had hidden it.
+- **A cache that exists for speed must never break a write.** The final review found that a Redis error during a catalogue bump skipped a suspension's photo takedown (#113) and its audit row. `CatalogueCache::bump()` now reports and carries on.
+- **Library defaults that bit:** Nitro's cached handlers key on the whole URL and, with `swr`, never expire, so a query-string variant is a new permanent entry; h3's `getRequestIP` takes the leftmost `X-Forwarded-For`, which the visitor writes. Both are fixed in fo#55.
+- **"not fixed: #56" closes #56.** GitHub reads a closing keyword followed by a colon whatever precedes it. Check `closingIssuesReferences` after every PR-body edit.
 
 ### Local environment (as of 2026-10-17)
 
@@ -3310,12 +3313,58 @@ Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-d
 
 ### Issues filed during the phase
 
-- Backend: #201 (Redis eviction vs the rate limiter: **settle before deploying**), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests could flush each other's Redis database; theoretical), #205 (fixed in #203).
-- Client: fo#50 to fo#53 (fixed in fo#55), fo#54 (the menu layout gate sometimes measures the drawer mid-slide; predates C1, open).
+- Backend: #201 (Redis eviction vs the rate limiter: **settle before deploying**), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests share Redis database 15 and its version keys; reproduced under `--parallel`, CI is sequential), #205 (fixed in #203).
+- Backend, from the final review: **#208 (a decision: demo photo `view-03` is a Nazi-murder memorial)**, #209 (version-key seeding not atomic), #210 (stale docs), #211 (pin the catalogue TTLs in `phpunit.xml`), #212 (test gaps), #213 (`SearchIndexTest` order-dependent), #214 (check 8's message), #215 (cache stampede at scale), #216 (the per-task review minors, grouped).
+- Client: fo#50 to fo#53 (fixed in fo#55), fo#54 (the menu layout gate sometimes measures the drawer mid-slide; predates C1), fo#56 to fo#62 (final review), fo#63 (the per-task review minors, grouped).
+
+### Final review
+
+A fresh reviewer per repository read the whole branch (2026-10-17); both said "with fixes" and found nothing critical. Fixed, each with a test that failed first: in #203, the fail-soft bump; in #206, Industrial galleries that alternated two photos; in fo#55, the reference-cache key, the forwarded IP, the filter sheet's count while counting, a test that photos actually load (and the `img-src` gate anchored again), and the CI deploy key dropped after checkout. Everything else is in the issues above.
+
+### Rulings made while executing the plan
+
+Each departs from the plan's letter or settles what it left open. The cost if wrong is noted where it is not nil.
+
+- **R1** Feature branches in place, no git worktrees: Laragon serves the main checkout and a worktree needs its own `vendor/` and host.
+- **R2** B1 and B2 ran before B0's phpredis install, which waited for the user's consent.
+- **R3** C2 declares the whole client `runtimeConfig` (`apiBase`, `apiTimeoutMs`, `trustProxy`), or its typecheck fails.
+- **R4** B4's fence test uses `Sanctum::actingAs()`: public routes read the sanctum guard (#134).
+- **R5** Regression guards that pass before their task stay, each with the mutation that turns it red.
+- **R6** Pushes and PRs by the executor only; merges never.
+- **R7** #206 stacks on #203 and targets `main` (cost: its diff shows #203's commits until #203 merges).
+- **R8** The client branch starts from `docs/phase-c1-spec`, so the spec and plan land with the client PR.
+- **R9** Client work and its CI ran against the open backend branches.
+- **R10** Task briefs were cut by heading (the tooling parses numeric headings only).
+- **R11** B8 uses Openverse: Pexels paused new API keys (the user's decision).
+- **R12** Commit trailers name the model that wrote each commit.
+- **R13** The `X-RateLimit-*` headers follow the limit with the fewest attempts left (Laravel 13), whatever the order.
+- **R14** Three query-count tests keep the catalogue cache off: they measure the uncached build.
+- **R15** C1 and C2 ran while B8 waited on the user's contact-sheet reply.
+- **R16** Two C4 review minors were raised to a fix round: a non-discriminating test and a French plural.
+- **R17** Openverse's thumbnails fail on every Wikimedia image, so round 2 used local thumbnails.
+- **R18** Round 2 searched districts and cities for houses, screened by eye and by metadata (cost: fewer candidates shown).
+- **R19** The pool was built from the user's keep list, in pick order; a failed download aborts rather than substitutes.
+- **R20** A photo still over 170 KB at the lowest quality is shrunk, from the original (cost: six photos are 922 to 1,440 px).
+- **R21** The determinism test compares `pool_key` too.
+- **R22** No test covered a source narrower than every rung, so one was added; the plan's mutation claim was wrong.
+- **R23** `demo:photos` ran on the real disk before the dev reseed; 312 files is the exact ladder (the plan said about 410).
+- **R24** Changelog entries carry the date the work landed.
+- **R25** The stale-build guard (fo#51) lives in C6's Playwright global setup.
+- **R26** The e2e timeout fix (fo#50) was verified by measurement: a cold backend cannot be reproduced on demand (cost: CI flakes, and the value rises again).
+- **R27** C5's third mutation is masked by `toRouteQuery()`; each layer was proven on its own, and both together through the browser.
+- **R28** Playwright 1.64 runs global setup before it loads the specs, so the snapshot can be read at import.
+- **R29** All five `'Bonanjo · 6'` literals were replaced (the plan counted three).
+- **R30** Stale fixture docblocks rewritten; the `toApiQuery` docblock states only what is true.
+- **R31** The backend branch `feat/c1-live-data`, at #206's head, exists only so the client CI pairs with it (cost: delete it after #206 merges).
+- **R32** The client PR was opened as a draft so CI would run: the workflow triggers on PRs only.
+- **R33** `backend/` is gitignored in the client, so Tailwind's source scan skips the CI checkout.
+- **R34** The client docs carry what execution taught (`PHP_FCGI_MAX_REQUESTS`, the stale-answer pattern, the stale-build guard, `\\s` in template literals).
+- **R35** The client CI writes the backend's `.env` before Composer installs it (the plan had the order reversed).
+- **R36** The prodLog states the reverse-proxy contract: append to `X-Forwarded-For`, never pass a visitor's `X-Device-Id`.
 
 ### ▶️ Resume point
 
-1. **The user merges #203, then #206, then `drim-home-fo#55`.** After each merge, check that the closing keywords closed what they name (one keyword per issue).
+1. **The user decides #208** (replace demo photo `view-03` or keep it knowingly), then merges #203, then #206, then `drim-home-fo#55`. After each merge, check that the closing keywords closed what they name (one keyword per issue).
 2. **Delete the backend branch `feat/c1-live-data`** once #206 is merged. It only exists so the client CI could test against #206's code; with it gone, the client CI falls back to this repo's `main`.
 3. **Before any deploy,** settle #201, and read #178 and #182 (still open from Phase B).
 4. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
