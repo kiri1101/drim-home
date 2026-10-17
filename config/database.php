@@ -179,6 +179,25 @@ return [
             'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
         ],
 
+        /*
+         * The rate limiter's counters (#201). Locally and in CI this is the
+         * same server as the cache, in its own database. Production points it
+         * at a second Redis instance that never evicts (maxmemory-policy
+         * noeviction): eviction applies per instance, never per database.
+         */
+        'limiter' => [
+            'url' => env('REDIS_LIMITER_URL'),
+            'host' => env('REDIS_LIMITER_HOST', env('REDIS_HOST', '127.0.0.1')),
+            'username' => env('REDIS_LIMITER_USERNAME', env('REDIS_USERNAME')),
+            'password' => env('REDIS_LIMITER_PASSWORD', env('REDIS_PASSWORD')),
+            'port' => env('REDIS_LIMITER_PORT', env('REDIS_PORT', '6379')),
+            'database' => env('REDIS_LIMITER_DB', '2'),
+            'max_retries' => env('REDIS_MAX_RETRIES', 3),
+            'backoff_algorithm' => env('REDIS_BACKOFF_ALGORITHM', 'decorrelated_jitter'),
+            'backoff_base' => env('REDIS_BACKOFF_BASE', 100),
+            'backoff_cap' => env('REDIS_BACKOFF_CAP', 1000),
+        ],
+
     ],
 
 ];

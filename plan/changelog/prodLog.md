@@ -4,6 +4,34 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-18] The rate limiter gets its own Redis instance (#201)
+
+### TL;DR
+
+**No migration. A second Redis instance per server, new env vars, and a deploy check that refuses to pass without them.** Settles the Phase C1 prerequisite "resolve #201 before going live".
+
+### Why
+
+The cache's Redis instance must have a memory cap with eviction, or catalogue entries fill it. Eviction applies per **instance**, not per database. Counters kept beside the cache would be evicted under pressure, and anyone flooding the cache with distinct searches could reset their own limits.
+
+### Pre-deployment checklist (test VPS and production VPS)
+
+1. **Run a second Redis for the limiter**, on port 6380. On Ubuntu:
+   - `sudo cp /etc/redis/redis.conf /etc/redis/redis-limiter.conf`, then set in the copy: `port 6380`, `bind 127.0.0.1 -::1`, `requirepass <a long random secret>`, `maxmemory 64mb`, `maxmemory-policy noeviction`, and its own `pidfile /run/redis/redis-limiter.pid`, `logfile /var/log/redis/redis-limiter.log` and `dbfilename limiter.rdb`.
+   - Create a systemd unit `redis-limiter.service` from `redis-server.service`, pointing at the new config. `sudo systemctl enable --now redis-limiter`.
+   - The counters expire within a minute or two and are tiny; 64 MB is ample, and `noeviction` means a full instance refuses writes rather than silently dropping limits.
+2. **Cap the cache's instance** (port 6379): `maxmemory <size, e.g. 256mb>` and `maxmemory-policy allkeys-lru`. Restart it.
+3. **Set** `REDIS_LIMITER_HOST=127.0.0.1`, `REDIS_LIMITER_PORT=6380`, `REDIS_LIMITER_PASSWORD=<the secret>`, `REDIS_LIMITER_DB=0`. Leave `CACHE_LIMITER_STORE` unset (it defaults to `limiter`).
+4. `php artisan config:cache`, restart PHP-FPM and the queue workers.
+5. `php artisan app:verify-production-safety`: check 9 must print `[PASS] The rate limiter has its own Redis instance, which never evicts.` It fails if the limiter shares the cache's store or instance, or if its instance evicts. It warns if it cannot read the policy (`CONFIG GET` disabled) and if the cache's instance has no `maxmemory`.
+
+### Notes
+
+- Behaviour is unchanged for visitors: same limits, same headers.
+- If the limiter's instance goes down, throttled routes fail, as they would if the single Redis went down today.
+
+---
+
 ## [2026-10-17] Phase C1, demo photos
 
 ### TL;DR
@@ -35,7 +63,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
    - `TRUSTED_PROXIES`: the Nuxt server's address and any reverse proxy in front of Laravel, comma-separated. **Never `*`.** A reverse proxy listed here must append to `X-Forwarded-For` (nginx: `$proxy_add_x_forwarded_for`) and must not pass a visitor's own `X-Device-Id` through: only the Nuxt server may set it.
    - `API_RATE_LIMIT_PER_MINUTE=60`, `PUBLIC_RATE_LIMIT_PER_MINUTE=120`, `API_RATE_LIMIT_PER_IP_PER_MINUTE=1000` and `SENSITIVE_RATE_LIMIT_PER_MINUTE=5`. These are the defaults; tune the ceiling from real traffic.
    - `CATALOGUE_CACHE_TTL=60` and `CATALOGUE_REFERENCE_CACHE_TTL=3600` (the defaults).
-3. Before going live, resolve drim-home#201: the rate limiter must not share an evicting Redis instance with the cache.
+3. Give the rate limiter its own non-evicting Redis instance: settled by #201, see its entry above for the steps.
 4. `php artisan config:cache`, then restart PHP-FPM and the queue workers.
 
 ### API changes
