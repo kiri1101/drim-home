@@ -47,3 +47,13 @@ it('keeps every photo within 1,600 px and 200 KB, at the size the manifest state
             ->and(filesize($path))->toBeLessThanOrEqual(200_000);
     }
 });
+
+it('pools no photo whose credited title names a memorial, a killing or a war', function () use ($directory): void {
+    // A coarse screen, not a judgement of the pictures: it stops a photo like the
+    // Nazi-murder memorial once used as a window view (#208) coming back unnoticed.
+    $manifest = json_decode((string) file_get_contents("{$directory}/manifest.json"), true, flags: JSON_THROW_ON_ERROR);
+
+    foreach ($manifest as $key => $photo) {
+        expect($photo['title'])->not->toMatch('/memorial|murder|massacre|genocide|nazi|holocaust|\bwar\b|military|army|prison|cemetery|execution/i', $key);
+    }
+});

@@ -32,6 +32,7 @@ The client app leaves its fixtures for this API, and the fixtures' placeholder i
 - **Size cap.** Six detailed photos stayed above 170 KB at 1,600 px even at the lowest JPEG quality, so the build shrinks such a photo (from the original) until it fits; they are 922 to 1,440 px wide.
 - **An untested branch, now pinned.** No test covered a source narrower than every rung of the ladder, the branch `writeDerivatives()` was rewritten around. `MediaPipelineTest` now does: a 300 px upload still gets the smallest rung, at 300 px.
 - **Varied galleries (final review).** `DemoPhotoPool::pick()` stepped 3 through a category per position, which shares a factor with the six industrial photos: every Industrial gallery alternated two photos. It now steps 1, which shares none with any category size (3 to 8). `never repeats a photo in a gallery while its category still has an unused one` failed on the old step (2 distinct where 6 were available).
+- **`view-03` replaced (#208).** The round-1 pick credited as "Poland_4094 - Nazi Murder", a memorial wall, was the "Vue depuis la fenêtre" photo. Round 2's title screen had never been applied to round-1 picks. The user chose "Quarter Bali à Douala Cameroun" (CC BY-SA 4.0, Olivier Charly1) from a sheet of the 13 round-1 candidates that had shown blank and 20 new, screened city views. `DemoPhotoCreditsTest` now fails on any credited title naming a memorial, a killing or a war; it failed on the old `view-03` alone. Its old variants had to be deleted before `demo:photos`, which keeps existing files.
 
 ---
 
