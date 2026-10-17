@@ -3258,3 +3258,114 @@ Each stage was planned as a numbered task list, and each task was built by one i
 **Before any deploy,** read #178 (unprocessed originals with GPS data on a web-facing disk) and #182 (moving derivatives to R2 silently stops processing).
 
 **Still open on the user's side:** the launch map tile source (`drim-home-fo#3`), the storage backend, the VAPID public key, and PayUnit's callback leg.
+
+---
+
+## 2026-10-16 → 2026-10-17 — Phase C1: the client on live data
+
+**State (2026-10-18): merged**, in order: #203 (`767a3cd`), #206 (`aecb4a7`), `drim-home-fo#55` (`b2a0a86`), then this entry (#207). Each went through a fresh whole-branch review and its fix pass, with CI green. fo#55's last CI run tested the client against this repo's merged `main`, through the workflow's fallback checkout (its first real use). This entry supersedes the resume point above.
+
+### What Phase C1 is
+
+The client app leaves its captured fixtures and talks to this API through its Nuxt server. That needed three things here: knowing who the visitor is behind the Nuxt server, rate limits that work when many people share one IP, and real demo photos.
+
+Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md`. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-16-client-app-phase-c1-live-data.md`. The rulings made while executing it are listed at the end of this entry; the local execution ledger they came from was deleted after the final review.
+
+### What is in the PRs
+
+| PR | Repo | What |
+|---|---|---|
+| #203 | drim-home | **Visitor and cache.** `X-Forwarded-For` believed only from `TRUSTED_PROXIES`; guests limited per device (`X-Device-Id`) under a 1,000/min per-IP ceiling; a `public` limiter (120/min) on every public read; Redis as cache and limiter store; the catalogue cached under version keys bumped after commit. Includes the #205 fix. |
+| #206 | drim-home | **Demo photos.** 82 openly licensed photos (Openverse, each credited in `database/seeders/demo-photos/CREDITS.md`), shared by every demo media row through `media.pool_key`; `demo:photos` builds their variants with the production pipeline; no demo avatars. Stacked on #203. |
+| drim-home-fo#55 | drim-home-fo | **The client.** Six server routes through `laravel()`, visitor forwarding, gateway statuses, the bounded empty state, fixtures retired, browser tests on a live snapshot, CI against a seeded Laravel. Closes fo#28 and fo#50 to #53. |
+
+### Decisions worth not relitigating
+
+**`laravel()` is the only way the client reaches this API** (`drim-home-fo/server/utils/laravel.ts`). Every call forwards the visitor: IP, a `__Host-drym_did` device id, User-Agent and Accept-Language.
+
+**The visitor crosses in-process calls by header, with a per-process key.** Nitro gives an internal fetch none of the request's context, so the Nuxt middleware writes the visitor into the request's own headers. This API believes `X-Device-Id` only from a trusted proxy, and only as a UUID.
+
+**Catalogue payloads must stay viewer-independent.** They are cached for everyone under one key per canonical search. Anything per viewer (a favourite heart, "already requested a visit") must come from a separate request, never from the cached listing payload.
+
+**Rate-limit headers report the closest budget.** Laravel 13 keeps the `X-RateLimit-*` headers of whichever limit has the fewest attempts left; the order of the limits is irrelevant.
+
+**Demo photos are a shared pool, guarded both ways.** Concealing a pooled row flips its flag and never moves the shared files; `app:verify-production-safety` fails on any pooled row. A test pins that deleting a pooled row never deletes the pool: the fix for #202 must keep it. The pick for a slot depends on type, caption, listing seed and position only, so the seed stays deterministic.
+
+**No demo avatars.** A stock portrait would present a real person's face as a fictional agent. Agent cards show initials.
+
+### Traps this phase hit
+
+- **The test suite inherited a developer's `.env`** (#205). The client's browser tests need the dev rate limits raised to 100,000, and `phpunit.xml` did not pin them, so `RateLimitTest` saw 100,000 instead of 60. `phpunit.xml` now pins all four. Any env-driven value a developer may override needs a pin there too.
+- **Composer boots the app.** Its post-autoload-dump hook runs `package:discover`, before any `.env` exists in CI; the app then boots as production and the pepper guard refuses it. This repo's CI sets `APP_ENV=testing`; the client CI writes the backend's `.env` before installing.
+- **Laragon on Nginx kills its PHP workers.** Windows `php-cgi` exits after `PHP_FCGI_MAX_REQUESTS` (default 500) and Laragon starts no new one, so the client's test runs drained all eight workers into 502s. The fix is the user environment variable `PHP_FCGI_MAX_REQUESTS=0` and a **full** Laragon restart (tray → Exit): a services restart keeps the old environment.
+- **Openverse's thumbnail proxy fails on every Wikimedia image** (424). The first contact sheet showed those tiles blank; the second used locally made thumbnails.
+- **Out-of-order answers** (`drim-home-fo#53`). Against the live API, the filter sheet once labelled its button with an earlier selection's count. The fixtures' instant answers had hidden it.
+- **A cache that exists for speed must never break a write.** The final review found that a Redis error during a catalogue bump skipped a suspension's photo takedown (#113) and its audit row. `CatalogueCache::bump()` now reports and carries on.
+- **Library defaults that bit:** Nitro's cached handlers key on the whole URL and, with `swr`, never expire, so a query-string variant is a new permanent entry; h3's `getRequestIP` takes the leftmost `X-Forwarded-For`, which the visitor writes. Both are fixed in fo#55.
+- **"not fixed: #56" closes #56.** GitHub reads a closing keyword followed by a colon whatever precedes it. Check `closingIssuesReferences` after every PR-body edit.
+
+### Local environment (as of 2026-10-17)
+
+- Redis 8.10.2 runs in WSL2 (Ubuntu) on `127.0.0.1:6379`; Laragon's own Redis 5 is switched off. A hidden logon task, "WSL Redis keep-alive", keeps the distro running. CI and production are aligned on Redis 8.
+- PHP 8.4 with phpredis 6.3.0; Laragon serves through Nginx 1.30.6 with 8 PHP workers.
+- PostgreSQL 15.17 locally, 16 in CI.
+- A stale Windows service, `postgresql-x64-16`, points at a deleted directory and fails at every boot. It is harmless; `sc delete postgresql-x64-16` from an elevated prompt removes it.
+
+### Issues filed during the phase
+
+- Backend: #201 (Redis eviction vs the rate limiter: **settle before deploying**), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests share Redis database 15 and its version keys; reproduced under `--parallel`, CI is sequential), #205 (fixed in #203).
+- Backend, from the final review: #208 (demo photo `view-03` was a Nazi-murder memorial: replaced in #206 by the user's pick, a Douala window view, and a credits test now rejects such titles), #209 (version-key seeding not atomic), #210 (stale docs), #211 (pin the catalogue TTLs in `phpunit.xml`), #212 (test gaps), #213 (`SearchIndexTest` order-dependent), #214 (check 8's message), #215 (cache stampede at scale), #216 (the per-task review minors, grouped).
+- Client: fo#50 to fo#53 (fixed in fo#55), fo#54 (the menu layout gate sometimes measures the drawer mid-slide; predates C1), fo#56 to fo#62 (final review), fo#63 (the per-task review minors, grouped).
+
+### Final review
+
+A fresh reviewer per repository read the whole branch (2026-10-17); both said "with fixes" and found nothing critical. Fixed, each with a test that failed first: in #203, the fail-soft bump; in #206, Industrial galleries that alternated two photos; in fo#55, the reference-cache key, the forwarded IP, the filter sheet's count while counting, a test that photos actually load (and the `img-src` gate anchored again), and the CI deploy key dropped after checkout. Everything else is in the issues above.
+
+### Rulings made while executing the plan
+
+Each departs from the plan's letter or settles what it left open. The cost if wrong is noted where it is not nil.
+
+- **R1** Feature branches in place, no git worktrees: Laragon serves the main checkout and a worktree needs its own `vendor/` and host.
+- **R2** B1 and B2 ran before B0's phpredis install, which waited for the user's consent.
+- **R3** C2 declares the whole client `runtimeConfig` (`apiBase`, `apiTimeoutMs`, `trustProxy`), or its typecheck fails.
+- **R4** B4's fence test uses `Sanctum::actingAs()`: public routes read the sanctum guard (#134).
+- **R5** Regression guards that pass before their task stay, each with the mutation that turns it red.
+- **R6** Pushes and PRs by the executor only; merges never.
+- **R7** #206 stacks on #203 and targets `main` (cost: its diff shows #203's commits until #203 merges).
+- **R8** The client branch starts from `docs/phase-c1-spec`, so the spec and plan land with the client PR.
+- **R9** Client work and its CI ran against the open backend branches.
+- **R10** Task briefs were cut by heading (the tooling parses numeric headings only).
+- **R11** B8 uses Openverse: Pexels paused new API keys (the user's decision).
+- **R12** Commit trailers name the model that wrote each commit.
+- **R13** The `X-RateLimit-*` headers follow the limit with the fewest attempts left (Laravel 13), whatever the order.
+- **R14** Three query-count tests keep the catalogue cache off: they measure the uncached build.
+- **R15** C1 and C2 ran while B8 waited on the user's contact-sheet reply.
+- **R16** Two C4 review minors were raised to a fix round: a non-discriminating test and a French plural.
+- **R17** Openverse's thumbnails fail on every Wikimedia image, so round 2 used local thumbnails.
+- **R18** Round 2 searched districts and cities for houses, screened by eye and by metadata (cost: fewer candidates shown).
+- **R19** The pool was built from the user's keep list, in pick order; a failed download aborts rather than substitutes.
+- **R20** A photo still over 170 KB at the lowest quality is shrunk, from the original (cost: six photos are 922 to 1,440 px).
+- **R21** The determinism test compares `pool_key` too.
+- **R22** No test covered a source narrower than every rung, so one was added; the plan's mutation claim was wrong.
+- **R23** `demo:photos` ran on the real disk before the dev reseed; 312 files is the exact ladder (the plan said about 410).
+- **R24** Changelog entries carry the date the work landed.
+- **R25** The stale-build guard (fo#51) lives in C6's Playwright global setup.
+- **R26** The e2e timeout fix (fo#50) was verified by measurement: a cold backend cannot be reproduced on demand (cost: CI flakes, and the value rises again).
+- **R27** C5's third mutation is masked by `toRouteQuery()`; each layer was proven on its own, and both together through the browser.
+- **R28** Playwright 1.64 runs global setup before it loads the specs, so the snapshot can be read at import.
+- **R29** All five `'Bonanjo · 6'` literals were replaced (the plan counted three).
+- **R30** Stale fixture docblocks rewritten; the `toApiQuery` docblock states only what is true.
+- **R31** The backend branch `feat/c1-live-data`, at #206's head, exists only so the client CI pairs with it (cost: delete it after #206 merges).
+- **R32** The client PR was opened as a draft so CI would run: the workflow triggers on PRs only.
+- **R33** `backend/` is gitignored in the client, so Tailwind's source scan skips the CI checkout.
+- **R34** The client docs carry what execution taught (`PHP_FCGI_MAX_REQUESTS`, the stale-answer pattern, the stale-build guard, `\\s` in template literals).
+- **R35** The client CI writes the backend's `.env` before Composer installs it (the plan had the order reversed).
+- **R36** The prodLog states the reverse-proxy contract: append to `X-Forwarded-For`, never pass a visitor's `X-Device-Id`.
+
+### ▶️ Resume point
+
+Phase C1 is merged. The closing keywords did their job: #205, #208, fo#28 and fo#50–#53 are closed. The backend branch `feat/c1-live-data` is deleted, so the client CI now pairs with this repo's `main` unless a same-named branch exists.
+
+1. **Before any deploy,** settle #201, and read #178 and #182 (still open from Phase B).
+2. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
+3. **Open follow-ups from this phase:** backend #202, #204, #209 to #216; client fo#54, fo#56 to fo#63.
