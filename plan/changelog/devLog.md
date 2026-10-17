@@ -4,6 +4,26 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-18] The rate limiter gets its own Redis instance (#201)
+
+**Scope:** `fix/201-limiter-own-redis`. `config/cache.php` (new `limiter` setting and store), `config/database.php` (new `limiter` Redis connection), `VerifyProductionSafety` check 9, `phpunit.xml`, `.env.example`. New `tests/Feature/Security/LimiterIsolationTest.php`.
+
+### Why
+
+Eviction applies per Redis instance. Production must cap the cache's instance with an eviction policy, so counters kept beside the cache could be evicted, and anyone flooding the cache with distinct searches could reset their own limits. #201 had left this to the deployment phase; it is settled before the auth screens, which add more throttled routes.
+
+### What
+
+- **Its own store.** `cache.limiter` (`CACHE_LIMITER_STORE`, default `limiter`) is the store the framework's `RateLimiter` is built on. The `limiter` store uses a `limiter` Redis connection (`REDIS_LIMITER_*`), defaulting to the main Redis server, database 2: nothing changes locally or in CI. Production points it at a second instance that never evicts (prodLog).
+- **Deploy check 9.** Fails when the limiter uses the default store, shares the cache's Redis instance (host and port, or URL; "localhost" counts as 127.0.0.1), or its instance evicts (`CONFIG GET maxmemory-policy`). Warns when the policy cannot be read and when the cache's instance has no `maxmemory`.
+- **Tests keep their counters in the array store** (`CACHE_LIMITER_STORE=array` in `phpunit.xml`), flushed between tests as before; `REDIS_LIMITER_DB=13` keeps any Redis use away from a developer's data.
+
+### Tests
+
+`LimiterIsolationTest`: the shipped default (read from the config file with the phpunit override removed), and every branch of check 9, with fake Redis connections answering `CONFIG GET`. The real phpredis reply shape (`['maxmemory-policy' => 'noeviction']`) was checked against a live Redis 8. Five mutations each turned a test red: the default pointing back at the cache store, the shared-instance comparison removed, any eviction policy accepted, the cap warning dropped, and the warning shown always.
+
+---
+
 ## [2026-10-17] Phase C1, demo photos
 
 **Scope:** `feat/c1-demo-photos`. Migration `add_pool_key_to_media_table`; `Media::isPooled()`; `MediaPipeline` (`poolVariantPath`, `buildPoolVariants`, `writeDerivatives` takes a path resolver); `MediaVisibilityService::conceal()`; `VerifyProductionSafety` check 8; new `DemoPhotoPool`, `demo:photos`; `DemoContentSeeder`. Suite **1128 → 1140**, all green. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-data-design.md` §4.

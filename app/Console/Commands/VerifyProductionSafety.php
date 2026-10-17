@@ -7,6 +7,7 @@ namespace App\Console\Commands;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Redis;
 use Throwable;
 
 /**
@@ -104,6 +105,33 @@ class VerifyProductionSafety extends Command
             $failed = true;
         } else {
             $this->info('[PASS] No demo media rows.');
+        }
+
+        // Check 9: the rate limiter never shares the evicting cache (#201)
+        $limiterProblem = $this->limiterProblem();
+
+        if ($limiterProblem !== null) {
+            $this->error("[FAIL] {$limiterProblem}");
+            $failed = true;
+        } elseif ($this->storeDriver($this->limiterStore()) !== 'redis') {
+            $this->info("[PASS] The rate limiter has its own store ('{$this->limiterStore()}'), which nothing evicts.");
+        } else {
+            $policy = $this->redisSetting($this->storeConnection($this->limiterStore()), 'maxmemory-policy');
+
+            if ($policy === null) {
+                $this->warn('[WARN] Could not read the rate limiter\'s Redis eviction policy (CONFIG GET may be disabled). Confirm by hand that its instance uses maxmemory-policy noeviction.');
+            } elseif ($policy !== 'noeviction') {
+                $this->error("[FAIL] The rate limiter's Redis instance evicts keys (maxmemory-policy {$policy}). Under memory pressure its counters would go, and every limit with them: set maxmemory-policy noeviction on that instance.");
+                $failed = true;
+            } else {
+                $this->info('[PASS] The rate limiter has its own Redis instance, which never evicts.');
+            }
+        }
+
+        // The cache's instance, by contrast, needs a cap, or distinct searches grow it without bound.
+        if ($this->storeDriver((string) config('cache.default')) === 'redis'
+            && $this->redisSetting($this->storeConnection((string) config('cache.default')), 'maxmemory') === '0') {
+            $this->warn('[WARN] The cache\'s Redis instance has no maxmemory cap: every distinct search adds entries. Set maxmemory with maxmemory-policy allkeys-lru.');
         }
 
         if ($failed) {
@@ -250,5 +278,84 @@ class VerifyProductionSafety extends Command
         } catch (Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Why the rate limiter is checked at all (#201).
+     *
+     * Production caps the cache's Redis instance with an eviction policy, or
+     * catalogue entries fill it. Eviction applies to the whole instance, not
+     * per database, so counters kept beside the cache would be evicted too,
+     * and anyone flooding the cache with distinct searches could reset their
+     * own limits. Returns why the limiter is unsafe, or null.
+     */
+    private function limiterProblem(): ?string
+    {
+        $default = (string) config('cache.default');
+        $limiter = $this->limiterStore();
+
+        if ($limiter === $default) {
+            return "The rate limiter uses the default cache store ('{$limiter}'). Give it its own store (CACHE_LIMITER_STORE=limiter) on a Redis instance that never evicts.";
+        }
+
+        if ($this->storeDriver($limiter) !== 'redis' || $this->storeDriver($default) !== 'redis') {
+            return null;
+        }
+
+        $own = $this->redisEndpoint($this->storeConnection($limiter));
+
+        return $own === $this->redisEndpoint($this->storeConnection($default))
+            ? "The rate limiter shares the cache's Redis instance ({$own}). Eviction applies per instance, not per database: point REDIS_LIMITER_HOST and REDIS_LIMITER_PORT at a second instance."
+            : null;
+    }
+
+    /** The store the framework's RateLimiter is built on: `cache.limiter`, else the default store. */
+    private function limiterStore(): string
+    {
+        return (string) (config('cache.limiter') ?: config('cache.default'));
+    }
+
+    private function storeDriver(string $store): ?string
+    {
+        return config("cache.stores.{$store}.driver");
+    }
+
+    private function storeConnection(string $store): string
+    {
+        return (string) config("cache.stores.{$store}.connection", 'default');
+    }
+
+    /** host:port of a Redis connection, from its URL when it has one; "localhost" is the loopback address. */
+    private function redisEndpoint(string $connection): string
+    {
+        $config = (array) config("database.redis.{$connection}");
+        $url = (string) ($config['url'] ?? '');
+        $host = $url !== '' ? (string) parse_url($url, PHP_URL_HOST) : (string) ($config['host'] ?? '127.0.0.1');
+        $port = $url !== '' ? (parse_url($url, PHP_URL_PORT) ?? 6379) : ($config['port'] ?? 6379);
+
+        return (strtolower($host) === 'localhost' ? '127.0.0.1' : strtolower($host)).':'.$port;
+    }
+
+    /**
+     * One setting from a Redis instance (CONFIG GET), or null when the instance
+     * cannot be reached or refuses the command (some managed services do).
+     */
+    private function redisSetting(string $connection, string $setting): ?string
+    {
+        try {
+            $reply = Redis::connection($connection)->command('config', ['get', $setting]);
+        } catch (Throwable) {
+            return null;
+        }
+
+        if (! is_array($reply)) {
+            return null;
+        }
+
+        if (array_key_exists($setting, $reply)) {
+            return (string) $reply[$setting];
+        }
+
+        return ($reply[0] ?? null) === $setting && isset($reply[1]) ? (string) $reply[1] : null;
     }
 }

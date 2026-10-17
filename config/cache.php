@@ -19,6 +19,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Rate Limiter Store
+    |--------------------------------------------------------------------------
+    |
+    | Where the rate limiter keeps its counters (#201). Never the cache's
+    | store: production caps the cache's Redis instance with an eviction
+    | policy, and eviction applies per instance, so anyone flooding the
+    | cache with distinct searches could push their own counters out and
+    | reset their limits. The `limiter` store has its own Redis connection,
+    | which production points at a second instance that never evicts;
+    | `app:verify-production-safety` refuses anything else.
+    |
+    */
+
+    'limiter' => env('CACHE_LIMITER_STORE', 'limiter'),
+
+    /*
+    |--------------------------------------------------------------------------
     | Cache Stores
     |--------------------------------------------------------------------------
     |
@@ -76,6 +93,13 @@ return [
             'driver' => 'redis',
             'connection' => env('REDIS_CACHE_CONNECTION', 'cache'),
             'lock_connection' => env('REDIS_CACHE_LOCK_CONNECTION', 'default'),
+        ],
+
+        // The rate limiter's counters only (see `limiter` above).
+        'limiter' => [
+            'driver' => 'redis',
+            'connection' => 'limiter',
+            'lock_connection' => 'limiter',
         ],
 
         'dynamodb' => [

@@ -3366,6 +3366,6 @@ Each departs from the plan's letter or settles what it left open. The cost if wr
 
 Phase C1 is merged. The closing keywords did their job: #205, #208, fo#28 and fo#50–#53 are closed. The backend branch `feat/c1-live-data` is deleted, so the client CI now pairs with this repo's `main` unless a same-named branch exists.
 
-1. **Before any deploy,** settle #201, and read #178 and #182 (still open from Phase B).
+1. **Before any deploy,** provision the rate limiter's own Redis instance (#201, settled 2026-10-18: steps in the prodLog entry, enforced by `app:verify-production-safety` check 9), and read #178 and #182 (still open from Phase B).
 2. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
 3. **Open follow-ups from this phase:** backend #202, #204, #209 to #216; client fo#54, fo#56 to fo#63.
