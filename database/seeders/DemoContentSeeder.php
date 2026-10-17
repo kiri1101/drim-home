@@ -22,6 +22,7 @@ use App\Models\TrustScore;
 use App\Models\User;
 use App\Models\UserGrant;
 use App\Services\Media\MediaPipeline;
+use Database\Seeders\Support\DemoPhotoPool;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -445,9 +446,13 @@ class DemoContentSeeder extends Seeder
     }
 
     /**
-     * Agency, bio and avatar on overlapping subsets (every fourth agent is
-     * independent, every third has no bio, every other has no avatar), so the
-     * fixtures hold each combination the agent card has to lay out.
+     * Agency and bio on overlapping subsets (every fourth agent is
+     * independent, every third has no bio), so the agent card meets each
+     * combination it has to lay out.
+     *
+     * No avatar photos (Phase C1). A stock portrait would present a real
+     * person's face as a fictional agent, and the old avatar rows had no
+     * files. The card shows initials.
      */
     private function describeProfile(Profile $profile, int $n): void
     {
@@ -455,25 +460,6 @@ class DemoContentSeeder extends Seeder
             'agency_name' => $n % 4 === 0 ? null : self::AGENCY_NAMES[$n % count(self::AGENCY_NAMES)],
             'bio' => $n % 3 === 0 ? null : self::BIOS[$n % count(self::BIOS)],
         ]);
-
-        if ($n % 2 === 0) {
-            return;
-        }
-
-        $avatar = Media::factory()->create([
-            'mediable_type' => Profile::class,
-            'mediable_id' => $profile->id,
-            'url' => "avatars/{$profile->uuid}/avatar.jpg",
-            'alt_text' => 'Photo de profil',
-            'is_primary' => false,
-            'order' => 0,
-            'processed_at' => Carbon::now(),
-            'width' => 800,
-            'height' => 800,
-        ]);
-
-        // Not mass-assignable: in the app only the upload endpoint sets it (#135).
-        $profile->forceFill(['avatar_media_id' => $avatar->id])->save();
     }
 
     /**
@@ -504,7 +490,9 @@ class DemoContentSeeder extends Seeder
 
         for ($position = 0; $position < $mediaCount; $position++) {
             $isVideo = $hasVideo && $position === 0;
-            $portrait = ($i + $position) % 4 === 1;
+            $caption = $isVideo ? 'Visite en vidéo' : $this->captionFor($propertyType, $position);
+            // Real stock photos, shared through the pool (Phase C1); their own dimensions decide portrait or landscape.
+            $photo = $isVideo ? null : DemoPhotoPool::pick($propertyType->name, $caption, $i, $position);
 
             $factory = $isVideo ? Media::factory()->video() : Media::factory();
 
@@ -512,12 +500,13 @@ class DemoContentSeeder extends Seeder
                 'mediable_type' => Property::class,
                 'mediable_id' => $property->id,
                 'url' => "properties/{$property->uuid}/{$position}.".($isVideo ? 'mp4' : 'jpg'),
-                'alt_text' => $isVideo ? 'Visite en vidéo' : $this->captionFor($propertyType, $position),
+                'alt_text' => $caption,
                 'is_primary' => $position === $cover,
                 'order' => $position,
+                'pool_key' => $photo['key'] ?? null,
                 'processed_at' => $isVideo ? null : Carbon::now(),
-                'width' => $isVideo ? null : ($portrait ? 1200 : 1600),
-                'height' => $isVideo ? null : ($portrait ? 1600 : 1200),
+                'width' => $photo['width'] ?? null,
+                'height' => $photo['height'] ?? null,
             ]);
         }
     }

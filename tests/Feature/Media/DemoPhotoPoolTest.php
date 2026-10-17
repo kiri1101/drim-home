@@ -7,6 +7,7 @@ use App\Models\Property;
 use App\Services\Listing\MediaService;
 use App\Services\Media\MediaPipeline;
 use App\Services\Media\MediaVisibilityService;
+use Database\Seeders\Support\DemoPhotoPool;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
 
@@ -87,4 +88,40 @@ it('never deletes the pool through one deleted row', function (): void {
 
     expect(Media::query()->whereKey($media->id)->exists())->toBeFalse()
         ->and(kitchenPoolFiles())->toHaveCount(6);
+});
+
+it('builds every pool photo\'s variants on the public disk, once', function (): void {
+    fakeImageProcessor();
+
+    $this->artisan('demo:photos')->assertSuccessful();
+
+    foreach (DemoPhotoPool::photos() as $key => $photo) {
+        foreach (config('media.widths') as $width) {
+            $expected = $width <= $photo['width'] || $width === min(config('media.widths'));
+
+            expect(Storage::disk('public')->exists("demo/{$key}/{$width}.webp"))->toBe($expected, "{$key} at {$width}");
+        }
+    }
+
+    $this->artisan('demo:photos')->expectsOutputToContain('0 files written')->assertSuccessful();
+});
+
+it('refuses to build the pool in production', function (): void {
+    app()->detectEnvironment(fn (): string => 'production');
+
+    $this->artisan('demo:photos')->expectsOutputToContain('must never run in production')->assertFailed();
+
+    expect(Storage::disk('public')->allFiles('demo'))->toBe([]);
+});
+
+it('picks the same photo for the same slot, from the category the caption names', function (): void {
+    $kitchen = DemoPhotoPool::pick('Apartment', 'Cuisine', 12, 2);
+    $facade = DemoPhotoPool::pick('House', 'Façade', 12, 0);
+    $plot = DemoPhotoPool::pick('Land', 'Vue 1', 12, 0);
+
+    expect($kitchen)->toBe(DemoPhotoPool::pick('Apartment', 'Cuisine', 12, 2))
+        ->and(DemoPhotoPool::photos()[$kitchen['key']]['category'])->toBe('kitchen')
+        ->and(DemoPhotoPool::photos()[$facade['key']]['category'])->toBe('exterior-house')
+        ->and(DemoPhotoPool::photos()[$plot['key']]['category'])->toBe('land')
+        ->and($kitchen['width'])->toBe(DemoPhotoPool::photos()[$kitchen['key']]['width']);
 });

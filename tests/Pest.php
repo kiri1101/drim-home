@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use App\Services\Media\ImageProcessor;
 use Database\Seeders\CountryCurrencyGatewaySeeder;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\CurrencySeeder;
@@ -33,6 +34,33 @@ function indexDefinitionsFor(string $table): array
         fn (object $row): string => $row->indexdef,
         DB::select('SELECT indexdef FROM pg_indexes WHERE tablename = ?', [$table]),
     );
+}
+
+/**
+ * Binds an image processor that reads real dimensions but encodes nothing,
+ * for tests about which variants are written rather than how (Phase C1).
+ */
+function fakeImageProcessor(): void
+{
+    app()->instance(ImageProcessor::class, new class implements ImageProcessor
+    {
+        public function dimensions(string $path): array
+        {
+            [$width, $height] = getimagesize($path) ?: [0, 0];
+
+            return ['width' => $width, 'height' => $height];
+        }
+
+        public function encode(string $path, int $width, string $format, int $quality): string
+        {
+            return "{$format}@{$width}";
+        }
+
+        public function stripMetadata(string $path, int $quality): string
+        {
+            return 'original';
+        }
+    });
 }
 
 /*

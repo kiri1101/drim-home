@@ -9,6 +9,7 @@ use Database\Seeders\AmenitySeeder;
 use Database\Seeders\LocationSeeder;
 use Illuminate\Console\Command;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
@@ -19,6 +20,9 @@ uses(RefreshDatabase::class);
  */
 beforeEach(function (): void {
     $this->seed([LocationSeeder::class, AmenityCategorySeeder::class, AmenitySeeder::class]);
+    // demo:seed builds the photo pool; keep it off the real disk and skip real encoding.
+    Storage::fake('public');
+    fakeImageProcessor();
 });
 
 it('refuses to run in production and writes nothing', function (): void {
@@ -49,6 +53,7 @@ it('rejects a count that is not a positive whole number', function (string $coun
 it('seeds the requested number of listings', function (): void {
     $this->artisan('demo:seed', ['--count' => 3])
         ->expectsOutputToContain('Seeded 3 listings.')
+        ->expectsOutputToContain('Demo photo pool ready')
         ->assertExitCode(Command::SUCCESS);
 
     expect(MarketActivity::query()->count())->toBe(3);
