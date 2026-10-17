@@ -243,6 +243,9 @@ it('does not expose the internal cover id on the pin', function () {
 });
 
 it('runs the same number of queries for 5 listings as for 10', function () {
+    // Measures the uncached build: a cached feed would hide a missing eager load.
+    config(['catalogue.cache.ttl' => 0]);
+
     $addListings = function (int $count): void {
         foreach (range(1, $count) as $_) {
             [$property] = mapListing();

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Models\Concerns\BumpsCatalogueCache;
 use App\Models\Concerns\HasUuid;
+use App\Services\Listing\CatalogueCache;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -24,7 +26,7 @@ use Illuminate\Support\Carbon;
 #[Fillable(['name', 'is_active'])]
 class AmenityCategory extends Model
 {
-    use HasFactory, HasUuid, SoftDeletes;
+    use BumpsCatalogueCache, HasFactory, HasUuid, SoftDeletes;
 
     /**
      * @return array<string, string>
@@ -39,5 +41,15 @@ class AmenityCategory extends Model
     public function amenities(): HasMany
     {
         return $this->hasMany(Amenity::class);
+    }
+
+    /**
+     * Categories appear only in the amenity list.
+     *
+     * @return list<string>
+     */
+    public function catalogueCacheFamilies(): array
+    {
+        return [CatalogueCache::REFERENCE];
     }
 }

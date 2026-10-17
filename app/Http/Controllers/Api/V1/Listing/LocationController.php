@@ -9,6 +9,7 @@ use App\Enums\MarketActivityStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\LocationResource;
 use App\Models\Location;
+use App\Services\Listing\CatalogueCache;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -58,26 +59,28 @@ class LocationController extends Controller
     }
 
     /**
-     * Full location hierarchy with active listing counts per node.
+     * Full location hierarchy with active listing counts per node (public).
+     * Cached with the listings, because every listing that goes on or off the
+     * market moves a count.
      */
-    public function tree(): JsonResponse
+    public function tree(CatalogueCache $catalogue): JsonResponse
     {
-        $listingCounts = DB::table('market_activities')
-            ->join('properties', 'market_activities.property_id', '=', 'properties.id')
-            ->where('market_activities.status', MarketActivityStatus::ACTIVE->value)
-            ->whereNull('market_activities.deleted_at')
-            ->whereNull('properties.deleted_at')
-            ->select('properties.location_id', DB::raw('COUNT(*) as count'))
-            ->groupBy('properties.location_id')
-            ->pluck('count', 'location_id');
+        return response()->json($catalogue->remember(CatalogueCache::LISTINGS, 'tree', [], function (): array {
+            $listingCounts = DB::table('market_activities')
+                ->join('properties', 'market_activities.property_id', '=', 'properties.id')
+                ->where('market_activities.status', MarketActivityStatus::ACTIVE->value)
+                ->whereNull('market_activities.deleted_at')
+                ->whereNull('properties.deleted_at')
+                ->select('properties.location_id', DB::raw('COUNT(*) as count'))
+                ->groupBy('properties.location_id')
+                ->pluck('count', 'location_id');
 
-        $locations = Location::query()
-            ->orderBy('name')
-            ->get();
+            $locations = Location::query()
+                ->orderBy('name')
+                ->get();
 
-        $tree = $this->buildTree($locations, null, $listingCounts);
-
-        return response()->json(['data' => $tree]);
+            return ['data' => $this->buildTree($locations, null, $listingCounts)];
+        }));
     }
 
     /**

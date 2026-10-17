@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\MediaType;
+use App\Models\Concerns\BumpsCatalogueCache;
 use App\Models\Concerns\HasUuid;
 use App\Services\Media\MediaPipeline;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -54,7 +55,7 @@ use Illuminate\Support\Facades\Storage;
 ]
 class Media extends Model
 {
-    use HasFactory, HasUuid;
+    use BumpsCatalogueCache, HasFactory, HasUuid;
 
     /**
      * @return array<string, string>

@@ -100,26 +100,33 @@ Route::prefix('v1')->group(function () {
         ->middleware('throttle:webhook')
         ->name('api.v1.payments.webhook');
 
-    // Public reference data
-    Route::get('/property-types', [PropertyTypeController::class, 'index']);
-    Route::get('/amenities', [AmenityController::class, 'index']);
-    Route::get('/locations/tree', [LocationController::class, 'tree']);
-    Route::get('/locations', [LocationController::class, 'index']);
-    Route::get('/locations/{location}', [LocationController::class, 'show']);
+    /*
+     * Public reads. Unthrottled until Phase C1, although each one is an
+     * anonymous query a scraper can repeat. `public` limits per device under a
+     * per-IP ceiling (AppServiceProvider::visitorLimits()).
+     */
+    Route::middleware('throttle:public')->group(function () {
+        // Public reference data
+        Route::get('/property-types', [PropertyTypeController::class, 'index']);
+        Route::get('/amenities', [AmenityController::class, 'index']);
+        Route::get('/locations/tree', [LocationController::class, 'tree']);
+        Route::get('/locations', [LocationController::class, 'index']);
+        Route::get('/locations/{location}', [LocationController::class, 'show']);
 
-    // Public pricing: plans on sale and their enforced entitlements (#132)
-    Route::get('/plans', [PlanController::class, 'index']);
+        // Public pricing: plans on sale and their enforced entitlements (#132)
+        Route::get('/plans', [PlanController::class, 'index']);
 
-    // Public listings (browse, search & map)
-    Route::get('/listings/map', [ListingController::class, 'map']);
-    Route::get('/listings', [ListingController::class, 'index']);
-    Route::get('/listings/{listing}', [ListingController::class, 'show']);
+        // Public listings (browse, search & map)
+        Route::get('/listings/map', [ListingController::class, 'map']);
+        Route::get('/listings', [ListingController::class, 'index']);
+        Route::get('/listings/{listing}', [ListingController::class, 'show']);
 
-    // Public: Agent profile, their live listings, reviews & trust scores
-    Route::get('/agents/{user}', [PublicAgentController::class, 'show']);
-    Route::get('/agents/{user}/listings', [PublicAgentController::class, 'listings']);
-    Route::get('/agents/{user}/reviews', [ReviewController::class, 'agentReviews']);
-    Route::get('/trust-scores/{user}', [TrustScoreController::class, 'show']);
+        // Public: Agent profile, their live listings, reviews & trust scores
+        Route::get('/agents/{user}', [PublicAgentController::class, 'show']);
+        Route::get('/agents/{user}/listings', [PublicAgentController::class, 'listings']);
+        Route::get('/agents/{user}/reviews', [ReviewController::class, 'agentReviews']);
+        Route::get('/trust-scores/{user}', [TrustScoreController::class, 'show']);
+    });
 
     /*
      * Authenticated but reachable with an unconfirmed email address. Everything

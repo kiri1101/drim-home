@@ -81,6 +81,9 @@ function feedQueryCount(): array
 }
 
 it('does not lazy-load a trust score per listing', function (): void {
+    // Measures the uncached build: a cached feed would hide a missing eager load.
+    config(['catalogue.cache.ttl' => 0]);
+
     seedAgentsWithTrustedListings(5);
     [$queriesForFive, $responseForFive] = feedQueryCount();
 

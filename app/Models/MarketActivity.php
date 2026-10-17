@@ -6,6 +6,7 @@ namespace App\Models;
 
 use App\Enums\MarketActivityStatus;
 use App\Enums\MarketActivityType;
+use App\Models\Concerns\BumpsCatalogueCache;
 use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -46,7 +47,7 @@ use Illuminate\Support\Carbon;
 ]
 class MarketActivity extends Model
 {
-    use HasFactory, HasUuid, SoftDeletes;
+    use BumpsCatalogueCache, HasFactory, HasUuid, SoftDeletes;
 
     /**
      * @return array<string, string>

@@ -12,6 +12,7 @@ use App\Exceptions\Admin\AdminGuardException;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Audit\AuditService;
+use App\Services\Listing\CatalogueCache;
 use App\Services\Media\MediaVisibilityService;
 use Illuminate\Support\Facades\DB;
 
@@ -25,6 +26,7 @@ class UserModerationService
     public function __construct(
         private AuditService $audit,
         private MediaVisibilityService $mediaVisibility,
+        private CatalogueCache $catalogue,
     ) {}
 
     /**
@@ -120,12 +122,15 @@ class UserModerationService
             ]);
 
         /*
-         * The photos have to come down with the listings (#113), or the platform
-         * is still serving the images of an account it has just banned. A bulk
-         * UPDATE fires no model events, which is exactly why this is an explicit
-         * call rather than an observer.
+         * A bulk UPDATE fires no model events, which is why both follow-ups are
+         * explicit calls rather than observers. The photos have to come down
+         * with the listings (#113), or the platform is still serving the images
+         * of an account it has just banned. And the catalogue cache must be
+         * emptied, or the listings stay in search results until it expires
+         * (Phase C1).
          */
         if ($archived > 0) {
+            $this->catalogue->bump(CatalogueCache::LISTINGS);
             $this->mediaVisibility->syncForAgent($target->id);
         }
 
