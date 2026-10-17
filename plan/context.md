@@ -3263,7 +3263,7 @@ Each stage was planned as a numbered task list, and each task was built by one i
 
 ## 2026-10-16 → 2026-10-17 — Phase C1: the client on live data
 
-**State:** three PRs open, each through a fresh whole-branch review and its fix pass, CI green on each; merge is the user's call. **Merge order: #203, then #206, then `drim-home-fo#55`.** Backend `main` is still `cc577a4`. This entry supersedes the resume point above.
+**State (2026-10-18): merged**, in order: #203 (`767a3cd`), #206 (`aecb4a7`), `drim-home-fo#55` (`b2a0a86`), then this entry (#207). Each went through a fresh whole-branch review and its fix pass, with CI green. fo#55's last CI run tested the client against this repo's merged `main`, through the workflow's fallback checkout (its first real use). This entry supersedes the resume point above.
 
 ### What Phase C1 is
 
@@ -3364,7 +3364,8 @@ Each departs from the plan's letter or settles what it left open. The cost if wr
 
 ### ▶️ Resume point
 
-1. **The user merges #203, then #206, then `drim-home-fo#55`.** After each merge, check that the closing keywords closed what they name (one keyword per issue).
-2. **Delete the backend branch `feat/c1-live-data`** once #206 is merged. It only exists so the client CI could test against #206's code; with it gone, the client CI falls back to this repo's `main`.
-3. **Before any deploy,** settle #201, and read #178 and #182 (still open from Phase B).
-4. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
+Phase C1 is merged. The closing keywords did their job: #205, #208, fo#28 and fo#50–#53 are closed. The backend branch `feat/c1-live-data` is deleted, so the client CI now pairs with this repo's `main` unless a same-named branch exists.
+
+1. **Before any deploy,** settle #201, and read #178 and #182 (still open from Phase B).
+2. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
+3. **Open follow-ups from this phase:** backend #202, #204, #209 to #216; client fo#54, fo#56 to fo#63.
