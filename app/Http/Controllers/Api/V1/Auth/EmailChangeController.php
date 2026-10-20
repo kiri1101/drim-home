@@ -65,10 +65,11 @@ class EmailChangeController extends Controller
         return $this->backToFrontend($action($user));
     }
 
+    /** The client's French page for the change's outcome (#223). */
     private function backToFrontend(string $status): RedirectResponse
     {
         $base = rtrim((string) config('app.frontend_url', ''), '/');
 
-        return redirect()->away("{$base}/auth/email-changed?status={$status}");
+        return redirect()->away("{$base}/email-modifie?status={$status}");
     }
 }
