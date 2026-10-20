@@ -3440,3 +3440,98 @@ This entry supersedes the resume point above.
 1. **Next:** carry out the C2 plan, starting with Task M1 (the mockups). The execution approach is Native, my recommendation, which the user didn't contradict.
 2. **The user's gates:** approve the mockups (M3), and review the neighbourhood list (N1).
 3. **Before any deploy:** unchanged (#201's Redis instance, #178, #182).
+
+## 2026-10-20 — Pre-launch hardening: slow queries and race conditions
+
+The user raised both mid-C2: "we need to track slow queries in our backend" and "we need to handle race conditions", and set the stance: **hardening before launch, built with optimisation and scalability in mind from day 1.** The order they approved:
+1. the sign-up race, fixed inside C2's backend PR;
+2. slow-query tracking;
+3. a full race inventory.
+
+### What merged (main `afa1baf`, CI 1204 tests)
+
+| PR | What | Closed |
+|---|---|---|
+| #228 | C2 account hardening, with the sign-up race | #223, #224, #225 |
+| #232 | Slow-query tracking; lazy loading forbidden outside production | #229, #230 |
+| #240 | The race inventory, and its four medium fixes | #233–#236 |
+| #241 | Five low races; the scheduler's locks off the evicting cache | #237, #231 |
+| #244 | Role double-click; stale trust score | #238 |
+| #245 | A photo change during a publish | #243 |
+
+I merged them on the user's "handle the merging". Each one after the first was merged with `main` first, then its touched areas were tested locally, and it merged only after CI passed on the combined commit. Epic **#239** is closed out except **#242**, which ships with the pricing page.
+
+### Slow-query tracking: decisions worth not relitigating
+
+- **A spike measured it first.** Lazy-loading protection, switched on across the whole suite, found two violations: one real N+1 (#230) and one test-only. So the protection was a switch, not a refactor.
+- **Lazy loading throws everywhere except production, and is logged there**, once per model and relation per request or job. *Automatic eager loading was rejected:* it would fix N+1s silently and never log them, and production would behave differently from the tests.
+- **The `slow-queries` log:**
+  - one query over 250 ms;
+  - one request, command or job whose queries add up past 1 s, logged once with the query count, because many quick queries point at an N+1 and a few long ones at an index;
+  - every entry names its origin: job, route template, or command;
+  - **query values are never written**, and PostgreSQL's own log gets `log_parameter_max_length = 0` for the same reason.
+- **`QueryMonitor` is bound scoped.** The queue worker and Octane flush scoped instances per job or request, which is what gives each job its own budget.
+- **Not used:**
+  - `DB::whenQueryingForLongerThan`: it watches only the default connection and gives no count.
+  - Pulse: a new dependency needs its own approval.
+- **phpunit pins both thresholds high**, so the suite's migrations don't fill the log.
+
+### The race inventory: how to read it
+
+`plan/audit/race-condition-findings.md` covers every state-changing path: 71 write routes, 5 schedules, the media job and the queued notifications. It lists the gaps, and every protected path with what protects it, so nobody re-audits from scratch. Nothing reached High: money and identity are where a race would have been High, and payments were already correctly locked.
+
+**Correction worth carrying:** `firstOrCreate` / `updateOrCreate` are race-safe here. In Laravel 13 they fall back to `createOrFirst`, which catches the unique violation in a savepoint. They're safe wherever a unique index matches the lookup attributes, which all eight call sites have.
+
+**The user's decisions on #238's five minor items:**
+1. Role double-click: fixed.
+2. Stale trust score: fixed.
+3. Double subscribe: **#242, to be fixed when the pricing page is built**, because it needs the client to send an `Idempotency-Key`. Recorded on fo#64.
+4. Avatar orphan: won't fix; storage only.
+5. Photo change during a publish: #243, fixed after #240 and #241.
+
+### Invariants the fixes rely on
+
+- **A guard in a locked transaction reads the locked row,** never the passed-in model. That one gap was behind #234 and #235.
+- **Lock order is users, then properties.** Report and visit locks come before the trust-score lock. No path takes them the other way.
+- **The rate limiter's store increments atomically** (Redis, #201). The login lockout counts with `RateLimiter::increment()` before the password check.
+- **The scheduler's overlap locks live on the limiter's non-evicting instance** (`Schedule::useCache(config('cache.limiter'))`).
+- **The worker's `--timeout` stays below `retry_after`** (60 s against 90 s), and the database queue dispatches after commit. `ProcessMediaUpload`'s idempotence assumes both.
+- **A partial unique index hardcodes an enum value.** `identity_verifications_one_pending_per_user_unique` says `'pending'`, so renaming that case needs a migration.
+
+### How race tests are written here
+
+- **A stale model:** load it, change its row behind it, call the service.
+- **A competing write from a `DB::listen` hook**, landing after the read the race exploits. **It must land outside the code's savepoint.** A `creating` hook lands inside it and is rolled back with the loser, which makes a correct fix look broken.
+- **Lock order, pinned by the SQL sequence** (the `for update` comes first), with a mutation that removes the lock.
+- **An atomic fix has no gap,** so its test runs the competitor in the gap when there is one, and after otherwise (the OAuth `Cache::add` and role `insertOrIgnore` tests).
+
+### A standing rule from the user
+
+**The official Laravel docs are the source of truth for implementation.** Check `search-docs` for every framework API, and prefer the documented one. This changed two choices in #232: `Queue::before`/`after` over raw event listeners, and `Route::current()` over the undocumented `RouteMatched`. Two departures are recorded in devLog:
+- a failing job is caught with `Event::listen`, because the `Queue` facade documents no hook;
+- the log channel uses `days`, which the installed `LogManager` reads, where the docs say `max_files`.
+
+### Traps this work hit
+
+- **`queue:work` inside the suite stops after one job with exit 12.** It shares the suite's process, which is past the worker's 128 MB default by then. The fix is `--memory=4096`.
+- **The array cache store has no atomic `add`;** a test of one needs Redis. CI runs Redis 8.
+- **Console events reach the event bus in tests only with `WithConsoleEvents`.**
+- **PostgreSQL quotes `"aggregate"` in count queries.** A SQL pattern without the quotes made a lock-order test fail for the wrong reason, so it had to be proven separately.
+- **Python's `write_text` writes CRLF on Windows.** Mutation scripts must restore files from bytes.
+- **A slip:** a diagnostic `tinker` line created a user in the dev database. It was removed with its profile and role rows, and reported. Never put model-creating code in a diagnostic command.
+
+### Before any deploy (on top of the above)
+
+prodLog's 2026-10-20 entries carry the steps:
+- PostgreSQL's slow-statement settings and `pg_stat_statements`;
+- the duplicate probe before #241's index migration;
+- **deploy #241 outside 02:00–09:00 UTC**, because the scheduler's locks change store;
+- the probe before #228's email migration.
+
+### ▶️ Resume point
+
+This entry supersedes the resume point above.
+
+1. **Next:** C2 continues. The user's gates: **approve the mockups (fo#66, M3)** and **review the neighbourhood list (N1)**. Then the client tasks C0–C10.
+2. **The pricing page, whenever it's planned, includes #242** (fo#64).
+3. **Before any deploy:** #201's Redis instance, #178, #182, and the steps above.
