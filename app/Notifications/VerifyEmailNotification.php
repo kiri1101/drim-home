@@ -40,12 +40,12 @@ class VerifyEmailNotification extends QueuedNotification
         $minutes = $this->expiryMinutes();
 
         return (new MailMessage)
-            ->subject('Confirm your DrymHome email address')
-            ->greeting("Hello {$notifiable->first_name},")
-            ->line('Confirm this address to finish setting up your DrymHome account.')
-            ->action('Confirm email address', $this->verificationUrl($notifiable))
-            ->line("This link expires in {$minutes} minutes.")
-            ->line('If you did not create a DrymHome account, no action is needed — the account cannot be used until this address is confirmed.');
+            ->subject(__('notifications.verify_email.subject'))
+            ->greeting(__('notifications.greeting', ['name' => $notifiable->first_name]))
+            ->line(__('notifications.verify_email.intro'))
+            ->action(__('notifications.verify_email.action'), $this->verificationUrl($notifiable))
+            ->line(__('notifications.verify_email.expiry', ['minutes' => $minutes]))
+            ->line(__('notifications.verify_email.outro'));
     }
 
     /**

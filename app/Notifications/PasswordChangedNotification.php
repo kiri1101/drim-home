@@ -27,10 +27,10 @@ class PasswordChangedNotification extends QueuedNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('Your DrymHome password was changed')
-            ->greeting("Hello {$notifiable->first_name},")
-            ->line('The password on your DrymHome account was just changed, and you have been signed out everywhere.')
-            ->line('If this was you, there is nothing to do — sign in again with your new password.')
-            ->line('**If this was not you**, reset your password immediately and contact us, because someone else may have had access to this mailbox.');
+            ->subject(__('notifications.password_changed.subject'))
+            ->greeting(__('notifications.greeting', ['name' => $notifiable->first_name]))
+            ->line(__('notifications.password_changed.intro'))
+            ->line(__('notifications.password_changed.if_you'))
+            ->line(__('notifications.password_changed.if_not'));
     }
 }
