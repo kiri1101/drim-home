@@ -46,7 +46,7 @@ class PasswordController extends Controller
         Password::sendResetLink($request->only('email'));
 
         return response()->json([
-            'message' => 'If that address has an account, a reset link is on its way.',
+            'message' => __('passwords.sent'),
         ]);
     }
 

@@ -33,12 +33,12 @@ class ConfirmEmailChangeNotification extends QueuedNotification
         $minutes = $this->expiryMinutes();
 
         return (new MailMessage)
-            ->subject('Confirm your new DrymHome email address')
-            ->greeting("Hello {$this->user->first_name},")
-            ->line('You asked to use this address for your DrymHome account. Confirm it to complete the change.')
-            ->action('Confirm this address', $this->confirmUrl())
-            ->line("This link expires in {$minutes} minutes.")
-            ->line('Until you confirm, your account keeps its current address and nothing changes.');
+            ->subject(__('notifications.confirm_email_change.subject'))
+            ->greeting(__('notifications.greeting', ['name' => $this->user->first_name]))
+            ->line(__('notifications.confirm_email_change.intro'))
+            ->action(__('notifications.confirm_email_change.action'), $this->confirmUrl())
+            ->line(__('notifications.confirm_email_change.expiry', ['minutes' => $minutes]))
+            ->line(__('notifications.confirm_email_change.outro'));
     }
 
     /**
