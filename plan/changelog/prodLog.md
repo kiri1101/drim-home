@@ -4,6 +4,17 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-20] Role double-click and stale trust score (#238)
+
+### TL;DR
+
+**No migration, no env var, no API contract change.**
+
+- An admin double-clicking "assign role" no longer gets a 500. The role is assigned once, as before.
+- A trust score recomputed while a no-show, dispute or report is being counted now includes it. Before, it could miss it until the next recompute.
+
+---
+
 ## [2026-10-20] Five low races closed (#237), and the scheduler's locks move off the evicting cache (#231)
 
 ### TL;DR

@@ -4,6 +4,33 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-20] Two minor races from the inventory: role double-click, stale trust score (#238)
+
+**Scope:** `fix/238-role-and-trust-score`. `UserModerationService::assignRole`, `TrustScoreService::recompute`. New `tests/Feature/Concurrency/RoleAndTrustScoreRaceTest.php`. Suite **1150 → 1153**, all green.
+
+### Why
+
+#238 held the race inventory's five info items (epic #239). The user's decisions, 2026-10-20:
+- items 1 and 2: fixed here;
+- item 3 (subscribe idempotency): #242, to be fixed **with the pricing page** (fo#64);
+- item 4 (avatar orphan): won't fix, storage-only;
+- item 5 (photo change during a publish): #243, after #240 and #241 merge.
+
+### What
+
+- **Role assignment** is one `insertOrIgnore` (`INSERT … ON CONFLICT DO NOTHING`, from the query builder docs). It replaces `syncWithoutDetaching()`, which read the roles and then inserted, so a double click died on `role_user_user_id_role_id_unique`. `stripRole()` detaches, so no soft-deleted pivot row is skipped over.
+- **`recompute()`** reads the counters from the `trust_scores` row it has locked. Before, they came from the row read at the start, so a no-show counted in between was missing from the saved score until the next recompute. The callers that hold other locks (report, visit) take this one last, so no lock cycle is possible.
+
+### Tests
+
+`RoleAndTrustScoreRaceTest` (3). The trust-score test asserts that its competing increment ran. The role test runs its competitor in the gap if there is one, and after otherwise.
+
+A catch-and-savepoint fix for the role couldn't be tested in-process: the competing row, inserted inside the savepoint, is rolled back along with the loser. `insertOrIgnore` has no gap to test.
+
+Two mutations turned their tests red: `syncWithoutDetaching` restored, and the trust row lock removed. The stale-score test failed against the old code (50 instead of 46).
+
+---
+
 ## [2026-10-20] The race inventory's low findings (#237) and the scheduler's locks (#231)
 
 **Scope:** `fix/race-conditions-low`. `VerificationService::submit`, `ReviewService::submit`, `MediaService::uploadForProperty`, `SocialAuthService::resolveUser` (lookups split into `findExisting`), `OAuthStateService::consume`, `routes/console.php`. Migration `2026_10_20_032010_add_one_pending_verification_per_user_index`. New `tests/Feature/Concurrency/RaceInventoryLowTest.php`. Suite **1150 → 1156**, all green.

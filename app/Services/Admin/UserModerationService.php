@@ -156,7 +156,20 @@ class UserModerationService
     {
         $this->assertNotSuperAdminRole($role);
 
-        $target->roles()->syncWithoutDetaching([$role->id]);
+        /*
+         * One statement, ON CONFLICT DO NOTHING (#238). syncWithoutDetaching()
+         * read the user's roles and then inserted the missing one, so a double
+         * click inserted it twice and the second request died on the
+         * (user_id, role_id) index. Held already is held: the re-assign this
+         * method always allowed. stripRole() detaches, so no soft-deleted row
+         * is left behind for this to skip over.
+         */
+        DB::table($target->roles()->getTable())->insertOrIgnore([
+            'user_id' => $target->id,
+            'role_id' => $role->id,
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
 
         $this->audit->record($admin, AuditAction::RoleAssigned->value, $target, ['role' => $role->name]);
 
