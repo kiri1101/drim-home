@@ -4,6 +4,26 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-20] Four race conditions closed (#233–#236)
+
+### TL;DR
+
+**No migration, no env var, no API contract change.** Four races found by the pre-launch inventory (`plan/audit/race-condition-findings.md`, epic #239) are closed.
+
+### What changes for users
+
+- **Login:** the 10-failure lockout now holds under a parallel burst. One visible difference: every attempt counts until a success clears the count, as failures always did.
+- **Visits:** a cancel or dispute that loses a race to another change now gets `422 VISIT_NOT_CANCELLABLE` / `VISIT_NOT_DISPUTABLE`, where before it silently overwrote that change.
+- **Identity review:** when two admins decide one item at once, the second gets `422 VERIFICATION_NOT_PENDING`, and only the first decision's email or grant goes out.
+- **Publishing:** one agent's publishes run one at a time, so the quota holds and the nightly sweep never finds an agent the race put over the limit.
+
+### Notes
+
+- **Relies on the rate limiter's store incrementing atomically.** It does on Redis, which production has used since #201.
+- Merges cleanly beside #228, which changes `AuthService::register` only.
+
+---
+
 ## [2026-10-20] Slow-query tracking (#229)
 
 ### TL;DR

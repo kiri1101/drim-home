@@ -21,6 +21,7 @@ use App\Services\Media\ListingMediaGate;
 use App\Services\Media\MediaVisibilityService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class ListingService
 {
@@ -72,20 +73,33 @@ class ListingService
      */
     public function publish(MarketActivity $listing): MarketActivity
     {
-        /*
-         * The only refused source is "already live" (#53). Publishing from
-         * ARCHIVED is not a defect to close: unpublish → edit → republish is the
-         * only way to change a live listing (#102), and re-listing a home that
-         * was let or sold is the normal end of the cycle.
-         */
-        if ($listing->status === MarketActivityStatus::ACTIVE) {
-            throw new BusinessRuleException('This listing is already live.', 'LISTING_ALREADY_ACTIVE');
-        }
+        DB::transaction(function () use ($listing): void {
+            /*
+             * One publish per agent at a time (#236). Two drafts published
+             * together would otherwise both pass a quota that only one of them
+             * fits, and the nightly sweep then takes every listing down. With
+             * the agent's row locked, the count and the status change are one
+             * step, and the listing is re-read so a publish that waited sees
+             * the one before it.
+             */
+            User::query()->whereKey($listing->user_id)->lockForUpdate()->first();
+            $listing->refresh();
 
-        $this->quota->assertCanPublish($listing->user);
-        $this->mediaGate->assertPublishable($listing->load(['media', 'property.media']));
+            /*
+             * The only refused source is "already live" (#53). Publishing from
+             * ARCHIVED is not a defect to close: unpublish → edit → republish is the
+             * only way to change a live listing (#102), and re-listing a home that
+             * was let or sold is the normal end of the cycle.
+             */
+            if ($listing->status === MarketActivityStatus::ACTIVE) {
+                throw new BusinessRuleException('This listing is already live.', 'LISTING_ALREADY_ACTIVE');
+            }
 
-        $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
+            $this->quota->assertCanPublish($listing->user);
+            $this->mediaGate->assertPublishable($listing->load(['media', 'property.media']));
+
+            $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
+        });
 
         // Photos come back with the listing (#113).
         $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));

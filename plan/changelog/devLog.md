@@ -4,6 +4,32 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-20] Race-condition inventory, and its four medium fixes (#239: #233–#236)
+
+**Scope:** `fix/race-conditions-medium`. `AuthService::login`, `VisitService::cancel`/`dispute`, `VerificationService::approve`/`reject`, `ListingService::publish`. New `plan/audit/race-condition-findings.md` and `tests/Feature/Concurrency/RaceInventoryTest.php`. Suite **1150 → 1157**, all green.
+
+### Why
+
+The user's pre-launch hardening track, after the sign-up race (#228) and slow-query tracking (#232). Every state-changing path was classified: 71 write routes, 5 schedules, the media job and the queued notifications. The inventory lists the gaps and every protected path with what protects it. Nothing reached High; these four are the Mediums. The lows are #237 and #231, and #238 is info.
+
+### What
+
+- **#233, login:** the attempt is counted **before** the password check, with `RateLimiter::increment()`'s return value as the check. That is the docs' pattern for an endpoint receiving simultaneous requests, and it's atomic on Redis. Before, a parallel burst all passed `tooManyAttempts` during bcrypt. The boundary is unchanged: the 10th attempt is allowed, the 11th refused. A success still clears the count.
+- **#234, visits:** `cancel()` and `dispute()` check the status on the locked row only, as `accept()` does. The pre-lock check on the passed-in model is gone, not duplicated.
+- **#235, identity review:** `approve()` and `reject()` run in a transaction around a new `lockPending()`, which re-reads under `lockForUpdate` and re-checks PENDING. `IdentityVerified` and the rejection email go out after commit, so only the decision that stood has side effects.
+- **#236, publish:** a transaction that locks the agent's `users` row, then re-reads the listing. The "already live" check, the quota count and the status change happen under that lock, so one agent's publishes run one at a time. `syncForListing` stays after commit, as before.
+
+### Tests
+
+`RaceInventoryTest` (7). Each race is reproduced at the moment it would land:
+- **The login burst:** the hasher starts a second login while the first is being checked.
+- **Visits and identity:** a row changed behind a model that is already loaded.
+- **Publish:** lock ordering, pinned because one connection can't contend with itself.
+
+All but the lock-order test failed against the old code for the reason they name. The lock-order test failed first on a pattern bug (PostgreSQL quotes `"aggregate"`), so it was proven separately. Six mutations each turned their test red: the agent lock removed, the listing re-read removed, the identity re-check removed, the cancel and dispute re-checks removed, and the old login order restored.
+
+---
+
 ## [2026-10-20] Slow-query tracking (#229, #230)
 
 **Scope:** `feat/slow-query-tracking`. New `QueryMonitoringServiceProvider`, `App\Services\Monitoring\QueryMonitor`, `config/monitoring.php` and a `slow-queries` log channel; `CheckExpiringSubscriptions` eager-loads `user`; `phpunit.xml`, `.env.example`. New `tests/Feature/Performance/QueryMonitoringTest.php`. Suite **1150 → 1160**, all green.

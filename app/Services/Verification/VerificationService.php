@@ -14,6 +14,7 @@ use App\Models\VerificationAuditLog;
 use App\Notifications\IdentityRejectedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
 class VerificationService
@@ -93,32 +94,36 @@ class VerificationService
      */
     public function approve(IdentityVerification $verification, User $admin, ?string $ipAddress = null): IdentityVerification
     {
-        if ($verification->status !== VerificationStatus::PENDING) {
-            throw new BusinessRuleException('Only pending verifications can be approved.', 'VERIFICATION_NOT_PENDING');
-        }
+        $approved = DB::transaction(function () use ($verification, $admin, $ipAddress): IdentityVerification {
+            $locked = $this->lockPending($verification, 'Only pending verifications can be approved.');
 
-        // Re-assert the one-identity-one-account invariant at approval time. The
-        // submit-time check can be bypassed when two accounts submit the same
-        // document number before either is approved (neither is APPROVED yet),
-        // so this is the authoritative gate. The partial unique index on
-        // (document_number_hash WHERE status = approved) is the race backstop.
-        $this->assertDocumentNotAlreadyApproved($verification);
+            // Re-assert the one-identity-one-account invariant at approval time. The
+            // submit-time check can be bypassed when two accounts submit the same
+            // document number before either is approved (neither is APPROVED yet),
+            // so this is the authoritative gate. The partial unique index on
+            // (document_number_hash WHERE status = approved) is the race backstop.
+            $this->assertDocumentNotAlreadyApproved($locked);
 
-        try {
-            $verification->update([
-                'status' => VerificationStatus::APPROVED,
-                'reviewed_by' => $admin->id,
-                'reviewed_at' => now(),
-            ]);
-        } catch (UniqueConstraintViolationException) {
-            throw new BusinessRuleException('This document number is already associated with another verified account.', 'DOCUMENT_ALREADY_USED');
-        }
+            try {
+                $locked->update([
+                    'status' => VerificationStatus::APPROVED,
+                    'reviewed_by' => $admin->id,
+                    'reviewed_at' => now(),
+                ]);
+            } catch (UniqueConstraintViolationException) {
+                throw new BusinessRuleException('This document number is already associated with another verified account.', 'DOCUMENT_ALREADY_USED');
+            }
 
-        $this->logAudit($verification, VerificationAction::APPROVED, $admin, ipAddress: $ipAddress);
+            $this->logAudit($locked, VerificationAction::APPROVED, $admin, ipAddress: $ipAddress);
 
-        IdentityVerified::dispatch($verification->user);
+            return $locked;
+        });
 
-        return $verification->refresh();
+        // After commit: the grant, booking and publishing clearance follow a
+        // decision that stands.
+        IdentityVerified::dispatch($approved->user);
+
+        return $approved->refresh();
     }
 
     /**
@@ -126,30 +131,49 @@ class VerificationService
      */
     public function reject(IdentityVerification $verification, User $admin, string $reason, ?string $ipAddress = null): IdentityVerification
     {
-        if ($verification->status !== VerificationStatus::PENDING) {
-            throw new BusinessRuleException('Only pending verifications can be rejected.', 'VERIFICATION_NOT_PENDING');
-        }
+        $rejected = DB::transaction(function () use ($verification, $admin, $reason, $ipAddress): IdentityVerification {
+            $locked = $this->lockPending($verification, 'Only pending verifications can be rejected.');
 
-        $maxAttempts = platform_setting('verification.max_attempts');
-        $cooldownUntil = $verification->attempt_number < $maxAttempts
-            ? now()->addHours(platform_setting('verification.cooldown_hours'))
-            : null;
+            $maxAttempts = platform_setting('verification.max_attempts');
 
-        $verification->update([
-            'status' => VerificationStatus::REJECTED,
-            'rejection_reason' => $reason,
-            'reviewed_by' => $admin->id,
-            'reviewed_at' => now(),
-            'cooldown_until' => $cooldownUntil,
-        ]);
+            $locked->update([
+                'status' => VerificationStatus::REJECTED,
+                'rejection_reason' => $reason,
+                'reviewed_by' => $admin->id,
+                'reviewed_at' => now(),
+                'cooldown_until' => $locked->attempt_number < $maxAttempts
+                    ? now()->addHours(platform_setting('verification.cooldown_hours'))
+                    : null,
+            ]);
 
-        $this->logAudit($verification, VerificationAction::REJECTED, $admin, $reason, $ipAddress);
+            $this->logAudit($locked, VerificationAction::REJECTED, $admin, $reason, $ipAddress);
+
+            return $locked;
+        });
 
         // A null cooldown means the attempt budget is spent, so the message has to
         // stop inviting a resubmission the service would refuse.
-        $verification->user->notify(new IdentityRejectedNotification($reason, canResubmit: $cooldownUntil !== null));
+        $rejected->user->notify(new IdentityRejectedNotification($reason, canResubmit: $rejected->cooldown_until !== null));
 
-        return $verification->refresh();
+        return $rejected->refresh();
+    }
+
+    /**
+     * The verification, re-read under a row lock, if it is still pending (#235).
+     *
+     * Two admins working one queue can open the same item together. Read again
+     * under the lock, the second decision sees the first instead of overwriting
+     * it, and only the first one's email or event goes out.
+     */
+    private function lockPending(IdentityVerification $verification, string $refusal): IdentityVerification
+    {
+        $locked = IdentityVerification::query()->whereKey($verification->id)->lockForUpdate()->firstOrFail();
+
+        if ($locked->status !== VerificationStatus::PENDING) {
+            throw new BusinessRuleException($refusal, 'VERIFICATION_NOT_PENDING');
+        }
+
+        return $locked;
     }
 
     /**
