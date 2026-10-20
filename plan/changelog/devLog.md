@@ -34,6 +34,116 @@ The rest of the race-condition inventory (epic #239). The Mediums are in #240. E
 
 ---
 
+## [2026-10-20] Race-condition inventory, and its four medium fixes (#239: #233–#236)
+
+**Scope:** `fix/race-conditions-medium`. `AuthService::login`, `VisitService::cancel`/`dispute`, `VerificationService::approve`/`reject`, `ListingService::publish`. New `plan/audit/race-condition-findings.md` and `tests/Feature/Concurrency/RaceInventoryTest.php`. Suite **1150 → 1157**, all green.
+
+### Why
+
+The user's pre-launch hardening track, after the sign-up race (#228) and slow-query tracking (#232). Every state-changing path was classified: 71 write routes, 5 schedules, the media job and the queued notifications. The inventory lists the gaps and every protected path with what protects it. Nothing reached High; these four are the Mediums. The lows are #237 and #231, and #238 is info.
+
+### What
+
+- **#233, login:** the attempt is counted **before** the password check, with `RateLimiter::increment()`'s return value as the check. That is the docs' pattern for an endpoint receiving simultaneous requests, and it's atomic on Redis. Before, a parallel burst all passed `tooManyAttempts` during bcrypt. The boundary is unchanged: the 10th attempt is allowed, the 11th refused. A success still clears the count.
+- **#234, visits:** `cancel()` and `dispute()` check the status on the locked row only, as `accept()` does. The pre-lock check on the passed-in model is gone, not duplicated.
+- **#235, identity review:** `approve()` and `reject()` run in a transaction around a new `lockPending()`, which re-reads under `lockForUpdate` and re-checks PENDING. `IdentityVerified` and the rejection email go out after commit, so only the decision that stood has side effects.
+- **#236, publish:** a transaction that locks the agent's `users` row, then re-reads the listing. The "already live" check, the quota count and the status change happen under that lock, so one agent's publishes run one at a time. `syncForListing` stays after commit, as before.
+
+### Tests
+
+`RaceInventoryTest` (7). Each race is reproduced at the moment it would land:
+- **The login burst:** the hasher starts a second login while the first is being checked.
+- **Visits and identity:** a row changed behind a model that is already loaded.
+- **Publish:** lock ordering, pinned because one connection can't contend with itself.
+
+All but the lock-order test failed against the old code for the reason they name. The lock-order test failed first on a pattern bug (PostgreSQL quotes `"aggregate"`), so it was proven separately. Six mutations each turned their test red: the agent lock removed, the listing re-read removed, the identity re-check removed, the cancel and dispute re-checks removed, and the old login order restored.
+
+---
+
+## [2026-10-20] Slow-query tracking (#229, #230)
+
+**Scope:** `feat/slow-query-tracking`. New `QueryMonitoringServiceProvider`, `App\Services\Monitoring\QueryMonitor`, `config/monitoring.php` and a `slow-queries` log channel; `CheckExpiringSubscriptions` eager-loads `user`; `phpunit.xml`, `.env.example`. New `tests/Feature/Performance/QueryMonitoringTest.php`. Suite **1150 → 1160**, all green.
+
+### Why
+
+Nothing recorded a slow query, a request that spent too long in the database, or an N+1 (#229). A slow page would reach production and stay slow until someone complained, and even then nothing would say which query did it. Turning on lazy-loading protection across the suite on `main` first found only two violations. So the protection is a switch, not a refactor.
+
+### What
+
+- **Lazy loading is forbidden** (`Model::preventLazyLoading()`). Outside production a lazy load throws, so the suite fails on a new N+1. In production `handleLazyLoadingViolationUsing` logs it instead, once per model and relation per unit of work, and the page still works. The handler is passed as `null` outside production on every boot. It is static, so a production handler set by one test would otherwise outlive it.
+- **One slow query** over `monitoring.slow_query_ms` (250) is logged as `Slow query` with `ms`, `sql`, `connection` and `origin`. **Bindings are never written**: they carry emails, phone numbers and document hashes.
+- **A unit of work's total.** When a request, command or job's queries add up past `monitoring.query_budget_ms` (1000), it is logged once as `Query budget exceeded`, on the query that crosses the budget, with the count so far. Many quick queries point at an N+1; a few long ones point at a missing index.
+- **Origin.** The innermost job (`Queue::before`/`after`) comes first. It is a stack, so a job dispatched synchronously hands the origin back when it ends. Then the route template (`Route::current()`, e.g. `GET api/v1/listings/{listing}`), then the command (`CommandStarting`), then `unknown`.
+- **`QueryMonitor` is bound scoped.** The queue worker and Octane flush scoped instances before each job or request, so each job gets its own budget with no reset code of ours.
+- **#230:** `subscriptions:check-expiring` eager-loads `user`; it was one query per expiring subscription. `PlanSchemaTest` lazy-loaded `currency` in the test itself and now eager-loads it.
+- **Its own provider**, not more of `AppServiceProvider`, which already holds the limiters, the API docs and the boot-time assertions.
+- **`phpunit.xml` pins both thresholds high**, so the suite's own migrations and fixtures don't fill the log. `QueryMonitoringTest` sets its own thresholds.
+
+### Docs check
+
+Every framework API was checked against the v13 docs: `preventLazyLoading`, `handleLazyLoadingViolationUsing`, `DB::listen`, `Queue::before`/`after`, the Artisan events, `scoped`, `Route::current()` and `WithConsoleEvents`. There are two departures:
+- A job that throws is caught with `Event::listen(JobExceptionOccurred::class)`, because the `Queue` facade documents no hook for it.
+- The channel's retention key is `days`, which the installed `LogManager` reads, where the logging docs name `max_files`.
+
+`DB::whenQueryingForLongerThan` was considered and not used: it watches only the default connection and gives no query count.
+
+### Tests
+
+`QueryMonitoringTest` has 10 tests. The slow queries are real (`pg_sleep`), not invented `QueryExecuted` events. The per-job budget runs a real `queue:work --stop-when-empty` over the database queue: two jobs under the budget, then one over, and only the third is reported. Twelve mutations each turned their test red:
+- protection removed;
+- the handler set only in production;
+- the threshold ignored;
+- bindings written;
+- the path logged instead of the template;
+- the job stack never popped;
+- the job's internal name logged instead of its display name;
+- singleton instead of scoped;
+- the budget reported on every query;
+- lazy loads not deduplicated;
+- the route ranked above the job;
+- the command never recorded.
+
+`ScheduledScanTest`'s expiring scan now guards #230: it throws without the eager load.
+
+The worker test passes `--memory=4096`. It shares the suite's process, which is past the worker's 128 MB default by the time it runs, so the worker stopped after one job with exit 12 (`EXIT_MEMORY_LIMIT`). The test passed alone and failed in the full suite; forcing `--memory=1` reproduced the failure in isolation.
+
+---
+
+## [2026-10-20] Phase C2, account hardening (#225, #224, #223)
+
+**Scope:** `feat/c2-account-hardening`. New `NormalizesEmail` request trait, `User` email mutators, migration `lowercase_user_emails`; `AppServiceProvider` account limiters and `config/throttle.php`; `lang/fr/{auth,passwords,validation,pagination,notifications}.php` and `lang/fr.json`; the five account notifications; `EmailVerificationController` and `EmailChangeController` redirect paths; `AuthService::register()` duplicate handling; `.env.example`, `phpunit.xml`. Suite **1150 → 1173**, all green. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-19-client-app-phase-c2-accounts-design.md` §4. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-19-client-app-phase-c2-accounts.md`, Part 2.
+
+### Why
+
+Client Phase C2 opens sign-up and sign-in to the public, mostly on phones, in French. Four things would have hurt from the first day:
+- **Addresses were case-sensitive.** PostgreSQL compares text exactly, and a phone capitalises the first letter of a field, so a user could be locked out, and one inbox could hold two accounts (#225).
+- **Account limits were per IP.** On mobile data thousands of phones share one address, so strangers used up each other's sign-up and sign-in budget (#224).
+- **Everything users read was English:** form errors, the sign-in failure, and the account emails (#223).
+- **Two simultaneous sign-ups for one address** (a double click, a retry) both passed validation, and the second got a server error.
+
+### What
+
+- **Email case.** `User` stores `email` and `pending_email` trimmed and lowercased whoever writes them. `NormalizesEmail` does the same to the input of login, both sign-ups, forgot and reset password, and the email-change request, before validation. The migration lowercases stored rows, and aborts, naming them, if two differ only by case.
+- **Account limits.** `login`, `register` and `password-reset` count per visitor (`visitorKey()`, as in C1), under a shared per-IP ceiling, `throttle.account_per_ip_per_minute`. The per-email budgets keep their sizes and key on the stored form of the address.
+- **French.**
+  - `lang/fr` translates every key of the framework's English files, with neutral wording ("Le champ :attribute …") because French agrees in gender, and the field names people know.
+  - The account emails take their copy from `lang/fr/notifications.php`, and the mail template's strings come from `lang/fr.json`.
+  - `APP_LOCALE=fr`, pinned in `phpunit.xml`.
+  - The links point at `/email-confirme`, `/email-modifie` and `/nouveau-mot-de-passe`. `APP_NAME` in `.env.example` is DrymHome, because the emails sign off with it.
+- **The sign-up race.** `AuthService::register()` catches the unique violation on `users_email_unique`, and only that constraint, and answers 422, "Cette adresse e-mail est déjà utilisée." Any other violation stays an error.
+- **Split out:** the later client paths and notification texts (#227).
+
+### Tests
+
+`EmailCaseTest`, `AccountRateLimitTest`, `FrenchMessagesTest`, `AccountEmailsTest` and `SignUpRaceTest` are new; the verification and email-change redirect assertions now pin the French paths. Every new test was proven by breaking the code it protects:
+- the trait removed from `LoginRequest`, and the migration's probe removed;
+- sign-up keyed by IP again, the ceiling dropped, and the per-email reset budget dropped;
+- the locale switched back to English;
+- the old paths put back, and the fallback-link translation dropped;
+- the constraint-name check removed, which the race guard caught only after the test was fixed: its first version failed on a null uuid, not on the collision it meant to recreate.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 **Scope:** `fix/201-limiter-own-redis`. `config/cache.php` (new `limiter` setting and store), `config/database.php` (new `limiter` Redis connection), `VerifyProductionSafety` check 9, `phpunit.xml`, `.env.example`. New `tests/Feature/Security/LimiterIsolationTest.php`.

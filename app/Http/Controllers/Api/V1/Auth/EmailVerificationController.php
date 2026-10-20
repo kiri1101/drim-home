@@ -78,6 +78,6 @@ class EmailVerificationController extends Controller
     {
         $base = rtrim((string) config('app.frontend_url', ''), '/');
 
-        return redirect()->away("{$base}/auth/email-verified?status={$status}");
+        return redirect()->away("{$base}/email-confirme?status={$status}");
     }
 }

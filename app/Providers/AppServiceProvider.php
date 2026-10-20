@@ -127,36 +127,67 @@ class AppServiceProvider extends ServiceProvider
         RateLimiter::for('webhook', fn (Request $request) => Limit::perMinute(60)->by((string) $request->ip()));
 
         /*
-         * Two limits, both must pass:
-         *  - per (email + IP): the tight one. No human makes 5 attempts a minute
-         *    on one account from one device.
-         *  - per IP: caps spraying many accounts from a single source, which the
-         *    first limit would otherwise miss (each email gets its own bucket).
+         * The account limiters count per visitor (the device the Nuxt server
+         * vouches for, else the address), under a per-IP ceiling (#224), as the
+         * api and public limiters do: on mobile data thousands of phones share one
+         * address, and strangers on it must not use up each other's budget.
          *
-         * Neither sees a distributed attack on ONE account — every request lands
-         * in a different bucket. That case is covered by the per-account failed
-         * -login counter in AuthService::login.
+         * Sign-in, all of which must pass:
+         *  - per (email + visitor): the tight one. No human makes 5 attempts a
+         *    minute on one account from one device.
+         *  - per visitor: caps one device spraying many accounts, which the first
+         *    limit would otherwise miss (each email gets its own bucket).
+         *  - the per-IP ceiling: stops a client that drops cookies, which gets a
+         *    fresh device, and a fresh budget, on every request.
+         *
+         * None of them sees a distributed attack on ONE account, since every request
+         * lands in a different bucket. The per-account failed-login counter in
+         * AuthService::login covers that case.
          */
-        RateLimiter::for('login', fn (Request $request) => [
-            Limit::perMinute(5)->by(Str::lower((string) $request->input('email')).'|'.$request->ip()),
-            Limit::perMinute(20)->by((string) $request->ip()),
+        RateLimiter::for('login', fn (Request $request): array => [
+            Limit::perMinute(5)->by($this->accountEmail($request).'|'.$this->visitorKey($request)),
+            Limit::perMinute(20)->by($this->visitorKey($request)),
+            $this->accountCeiling($request),
         ]);
 
-        // Registration is a once-per-user action; 5/min per IP leaves room for a
-        // shared NAT or a retried form without permitting bulk account creation.
-        RateLimiter::for('register', fn (Request $request) => Limit::perMinute(5)->by((string) $request->ip()));
+        // Registration is a once-per-user action: 5 a minute per device leaves room
+        // for a retried form without permitting bulk account creation.
+        RateLimiter::for('register', fn (Request $request): array => [
+            Limit::perMinute(5)->by($this->visitorKey($request)),
+            $this->accountCeiling($request),
+        ]);
 
         /*
-         * Password recovery. Two limits like `login`, and for the same reason: the
-         * per-IP budget alone cannot see an attacker spreading requests across many
-         * addresses, and the per-email budget alone cannot see one address being
-         * hammered from many IPs. The tighter per-email limit also caps how often
-         * a stranger can send mail to somebody else's inbox through this endpoint.
+         * Password recovery, like sign-in. The per-email budget stays independent
+         * of the device: it caps how often a stranger can send mail to somebody
+         * else's inbox through this endpoint, from however many devices.
          */
-        RateLimiter::for('password-reset', fn (Request $request) => [
-            Limit::perMinute(3)->by(Str::lower((string) $request->input('email')).'|password-reset'),
-            Limit::perMinute(10)->by((string) $request->ip()),
+        RateLimiter::for('password-reset', fn (Request $request): array => [
+            Limit::perMinute(3)->by($this->accountEmail($request).'|password-reset'),
+            Limit::perMinute(10)->by($this->visitorKey($request)),
+            $this->accountCeiling($request),
         ]);
+    }
+
+    /**
+     * The per-IP ceiling shared by sign-in, sign-up and password recovery (#224).
+     *
+     * Each limiter counts its own ceiling, because Laravel prefixes every limit's
+     * key with its limiter's name.
+     */
+    private function accountCeiling(Request $request): Limit
+    {
+        return Limit::perMinute((int) config('throttle.account_per_ip_per_minute'))->by('account-ceiling:'.$request->ip());
+    }
+
+    /**
+     * The address a budget is keyed on, in the form User stores it (#225), so
+     * "Aicha@Mail.com" and "aicha@mail.com" share one budget. The throttle runs
+     * before the form request normalises the input.
+     */
+    private function accountEmail(Request $request): string
+    {
+        return Str::lower(trim((string) $request->input('email')));
     }
 
     /**
