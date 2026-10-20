@@ -127,6 +127,16 @@ return [
             'path' => storage_path('logs/laravel.log'),
         ],
 
+        // Written by App\Services\Monitoring\QueryMonitor; thresholds in config/monitoring.php.
+        'slow-queries' => [
+            'driver' => 'daily',
+            'path' => storage_path('logs/slow-queries.log'),
+            'level' => 'debug',
+            // `days`, not the docs' `max_files`: the installed LogManager reads `days`.
+            'days' => env('LOG_SLOW_QUERIES_DAYS', 14),
+            'replace_placeholders' => true,
+        ],
+
     ],
 
 ];

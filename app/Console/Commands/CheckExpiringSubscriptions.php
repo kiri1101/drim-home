@@ -42,8 +42,12 @@ class CheckExpiringSubscriptions extends Command
          * read is unbounded in principle. Unlike the overdue-visit scan these
          * rows stay in the result set — chunkById is still the right choice,
          * since an id cursor is stable regardless.
+         *
+         * `user` is eager-loaded per chunk: the listener notifies each
+         * subscription's user, which was otherwise one query per row (#230).
          */
         UserSubscription::query()
+            ->with('user')
             ->where('status', SubscriptionStatus::ACTIVE)
             ->whereBetween('ends_at', [$now, $windowEnd])
             ->chunkById(self::SCAN_CHUNK_SIZE, function ($subscriptions) use ($now, &$dispatched): void {

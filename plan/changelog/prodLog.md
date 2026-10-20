@@ -4,6 +4,46 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-20] Slow-query tracking (#229)
+
+### TL;DR
+
+**No migration, and no env var required. A new log file, and PostgreSQL settings for the database's own slow-statement log.** Lazy loading now throws in every environment except production, **the test VPS included**.
+
+### Why
+
+Until now nothing recorded a slow query or an N+1. The app now writes `storage/logs/slow-queries-YYYY-MM-DD.log`. PostgreSQL's settings below cover what Laravel can't see: migrations, a `psql` session, a report run by hand.
+
+### Pre-deployment checklist (test VPS and production VPS)
+
+1. **Env, optional.** `SLOW_QUERY_THRESHOLD_MS=250`, `QUERY_BUDGET_MS=1000` and `LOG_SLOW_QUERIES_DAYS=14` are the defaults; set them only to change them.
+2. `php artisan config:cache`, then restart PHP-FPM and the queue workers. The provider is new, and a worker keeps the old code until it restarts.
+3. **The log** rotates daily and keeps 14 files, with the same ownership as `laravel.log`. Every entry names its `origin`: the job, the route template, or the command.
+4. **PostgreSQL's slow-statement log.** Needs PostgreSQL 13+ (`SELECT version();`). As a superuser:
+   ```sql
+   ALTER SYSTEM SET log_min_duration_statement = '250ms';
+   ALTER SYSTEM SET log_parameter_max_length = 0;
+   SELECT pg_reload_conf();
+   ```
+   **Do not skip the second line.** PDO sends values separately from the SQL, and without it PostgreSQL writes each slow statement's values (emails, phone numbers) beside it, which is the personal data the app's own log leaves out.
+5. **pg_stat_statements**, totals per query across every call. It normalises queries, so it holds no values.
+   - Add `pg_stat_statements` to `shared_preload_libraries` in `postgresql.conf`, keeping any existing entries, and restart PostgreSQL.
+   - In the app's database, as a superuser: `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`
+   - It is not a migration, because creating it needs a superuser and the app's role must not be one.
+   - To read it:
+     ```sql
+     SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time, 1) AS mean_ms, query
+     FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+     ```
+
+### Notes
+
+- **Lazy loading throws outside production**, so a path the suite doesn't cover can return a 500 on the test VPS where it used to run N+1 queries. Catching that is QA's job. The exception names the model and relation, and the fix is an eager load.
+- In production a lazy load is logged once per model and relation per request or job, and the page still works.
+- The cost is one addition in memory per query. Nothing is written unless a threshold is crossed.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 ### TL;DR

@@ -4,6 +4,55 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-20] Slow-query tracking (#229, #230)
+
+**Scope:** `feat/slow-query-tracking`. New `QueryMonitoringServiceProvider`, `App\Services\Monitoring\QueryMonitor`, `config/monitoring.php` and a `slow-queries` log channel; `CheckExpiringSubscriptions` eager-loads `user`; `phpunit.xml`, `.env.example`. New `tests/Feature/Performance/QueryMonitoringTest.php`. Suite **1150 → 1160**, all green.
+
+### Why
+
+Nothing recorded a slow query, a request that spent too long in the database, or an N+1 (#229). A slow page would reach production and stay slow until someone complained, and even then nothing would say which query did it. Turning on lazy-loading protection across the suite on `main` first found only two violations. So the protection is a switch, not a refactor.
+
+### What
+
+- **Lazy loading is forbidden** (`Model::preventLazyLoading()`). Outside production a lazy load throws, so the suite fails on a new N+1. In production `handleLazyLoadingViolationUsing` logs it instead, once per model and relation per unit of work, and the page still works. The handler is passed as `null` outside production on every boot. It is static, so a production handler set by one test would otherwise outlive it.
+- **One slow query** over `monitoring.slow_query_ms` (250) is logged as `Slow query` with `ms`, `sql`, `connection` and `origin`. **Bindings are never written**: they carry emails, phone numbers and document hashes.
+- **A unit of work's total.** When a request, command or job's queries add up past `monitoring.query_budget_ms` (1000), it is logged once as `Query budget exceeded`, on the query that crosses the budget, with the count so far. Many quick queries point at an N+1; a few long ones point at a missing index.
+- **Origin.** The innermost job (`Queue::before`/`after`) comes first. It is a stack, so a job dispatched synchronously hands the origin back when it ends. Then the route template (`Route::current()`, e.g. `GET api/v1/listings/{listing}`), then the command (`CommandStarting`), then `unknown`.
+- **`QueryMonitor` is bound scoped.** The queue worker and Octane flush scoped instances before each job or request, so each job gets its own budget with no reset code of ours.
+- **#230:** `subscriptions:check-expiring` eager-loads `user`; it was one query per expiring subscription. `PlanSchemaTest` lazy-loaded `currency` in the test itself and now eager-loads it.
+- **Its own provider**, not more of `AppServiceProvider`, which already holds the limiters, the API docs and the boot-time assertions.
+- **`phpunit.xml` pins both thresholds high**, so the suite's own migrations and fixtures don't fill the log. `QueryMonitoringTest` sets its own thresholds.
+
+### Docs check
+
+Every framework API was checked against the v13 docs: `preventLazyLoading`, `handleLazyLoadingViolationUsing`, `DB::listen`, `Queue::before`/`after`, the Artisan events, `scoped`, `Route::current()` and `WithConsoleEvents`. There are two departures:
+- A job that throws is caught with `Event::listen(JobExceptionOccurred::class)`, because the `Queue` facade documents no hook for it.
+- The channel's retention key is `days`, which the installed `LogManager` reads, where the logging docs name `max_files`.
+
+`DB::whenQueryingForLongerThan` was considered and not used: it watches only the default connection and gives no query count.
+
+### Tests
+
+`QueryMonitoringTest` has 10 tests. The slow queries are real (`pg_sleep`), not invented `QueryExecuted` events. The per-job budget runs a real `queue:work --stop-when-empty` over the database queue: two jobs under the budget, then one over, and only the third is reported. Twelve mutations each turned their test red:
+- protection removed;
+- the handler set only in production;
+- the threshold ignored;
+- bindings written;
+- the path logged instead of the template;
+- the job stack never popped;
+- the job's internal name logged instead of its display name;
+- singleton instead of scoped;
+- the budget reported on every query;
+- lazy loads not deduplicated;
+- the route ranked above the job;
+- the command never recorded.
+
+`ScheduledScanTest`'s expiring scan now guards #230: it throws without the eager load.
+
+The worker test passes `--memory=4096`. It shares the suite's process, which is past the worker's 128 MB default by the time it runs, so the worker stopped after one job with exit 12 (`EXIT_MEMORY_LIMIT`). The test passed alone and failed in the full suite; forcing `--memory=1` reproduced the failure in isolation.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 **Scope:** `fix/201-limiter-own-redis`. `config/cache.php` (new `limiter` setting and store), `config/database.php` (new `limiter` Redis connection), `VerifyProductionSafety` check 9, `phpunit.xml`, `.env.example`. New `tests/Feature/Security/LimiterIsolationTest.php`.
