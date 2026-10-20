@@ -83,6 +83,11 @@ class ListingService
              * the one before it.
              */
             User::query()->whereKey($listing->user_id)->lockForUpdate()->first();
+
+            // And the property, which photo changes lock too (#243), so a photo
+            // deleted or swapped mid-publish waits instead of slipping past the
+            // gates below. Users before properties, on every path.
+            Property::query()->whereKey($listing->property_id)->lockForUpdate()->first();
             $listing->refresh();
 
             /*

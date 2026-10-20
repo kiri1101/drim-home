@@ -6,9 +6,11 @@ namespace App\Services\Listing;
 
 use App\Enums\MediaType;
 use App\Jobs\ProcessMediaUpload;
+use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Profile;
 use App\Models\Property;
+use App\Policies\MediaPolicy;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -32,7 +34,7 @@ class MediaService
          * photos as parallel requests hits that on every new property.
          */
         return DB::transaction(function () use ($property, $files, $options): array {
-            Property::query()->whereKey($property->id)->lockForUpdate()->first();
+            $this->lockUnpublishedProperty($property->id, 'property');
 
             $existingCount = $property->media()->count();
             $media = [];
@@ -128,11 +130,19 @@ class MediaService
 
     /**
      * Delete a media file and its storage.
+     *
+     * The file goes after the row: a delete refused under the lock must not
+     * leave a photo pointing at a file that is gone.
      */
     public function delete(Media $media): void
     {
+        DB::transaction(function () use ($media): void {
+            $this->lockUnpublishedProperty($this->owningPropertyId($media), 'photo');
+
+            $media->delete();
+        });
+
         Storage::disk('public')->delete($media->url);
-        $media->delete();
     }
 
     /**
@@ -144,12 +154,51 @@ class MediaService
     public function setPrimary(Media $media): void
     {
         DB::transaction(function () use ($media): void {
+            $this->lockUnpublishedProperty($this->owningPropertyId($media), 'photo');
+
             Media::where('mediable_type', $media->mediable_type)
                 ->where('mediable_id', $media->mediable_id)
                 ->update(['is_primary' => false]);
 
             $media->update(['is_primary' => true]);
         });
+    }
+
+    /**
+     * Locks the property a photo change touches, then checks the #102 freeze
+     * again under the lock (#243).
+     *
+     * The policy checks the freeze before the write. A publish committing in
+     * between used to let the change land on a live listing, past the publish
+     * gates. publish() takes the same lock, so the two take turns: a change that
+     * waited behind a publish finds the listing live, and is refused as the
+     * policy would have refused it. An avatar belongs to no property and takes
+     * no lock.
+     */
+    private function lockUnpublishedProperty(?int $propertyId, string $what): void
+    {
+        if ($propertyId === null) {
+            return;
+        }
+
+        $property = Property::query()->whereKey($propertyId)->lockForUpdate()->firstOrFail();
+
+        if ($property->isLive()) {
+            MediaPolicy::deniedBecausePublished($what)->authorize();
+        }
+    }
+
+    /**
+     * The property a photo belongs to: its own, or its listing's. Null for an
+     * avatar.
+     */
+    private function owningPropertyId(Media $media): ?int
+    {
+        return match ($media->mediable_type) {
+            Property::class => $media->mediable_id,
+            MarketActivity::class => MarketActivity::query()->whereKey($media->mediable_id)->value('property_id'),
+            default => null,
+        };
     }
 
     private function resolveMediaType(UploadedFile $file): MediaType

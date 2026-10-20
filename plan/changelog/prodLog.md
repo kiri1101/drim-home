@@ -4,6 +4,14 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-20] Photo changes during a publish (#243)
+
+### TL;DR
+
+**No migration, no env var, no API contract change.** A photo upload, delete or cover change that lands while its listing is being published now waits for the publish. If the listing went live, it's refused with the same `403 CONTENT_IS_PUBLISHED` an agent gets on a live listing. A live listing can no longer end up with fewer photos than the publish gate requires.
+
+---
+
 ## [2026-10-20] Role double-click and stale trust score (#238)
 
 ### TL;DR

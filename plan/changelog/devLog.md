@@ -4,6 +4,37 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-20] A photo change during a publish can no longer skip the publish gates (#243)
+
+**Scope:** `fix/243-photo-changes-vs-publish`. `ListingService::publish`, `MediaService` (`uploadForProperty`, `delete`, `setPrimary`, new `lockUnpublishedProperty` and `owningPropertyId`), `Property::isLive()`, `FreezesPublishedContent`. New `tests/Feature/Concurrency/PhotoChangeDuringPublishTest.php`. Suite **1199 → 1204**, all green.
+
+### Why
+
+The last item of the race-condition inventory (epic #239, from #238 item 5). It was built once #240 and #241 had merged, because it uses both of their locks. The #102 freeze is checked by the policy before the write. A publish committing in between let a photo upload, delete or new cover land on a live listing, past the publish gates (at least three photos, sharpness, near-duplicates).
+
+### What
+
+- **`publish()`** locks the listing's property after the agent and before the media gate. Users before properties, on every path, so no lock cycle is possible.
+- **Photo writes** (upload, delete, set as cover) lock that property and check the freeze **again under the lock**, refusing as the policy would: same `CONTENT_IS_PUBLISHED` code, same wording.
+  - The upload says "property", as `PropertyPolicy` does. Delete and set-as-cover say "photo".
+  - An avatar has no property and takes no lock.
+- **The rule has one source:** `Property::isLive()`, used by the policy concern and the service. `deniedBecausePublished()` is public static, so the service gives the same refusal.
+- **`delete()` removes the file after the row commits.** A delete refused under the lock must not leave a photo pointing at a file that is gone.
+- **Found while building:** the issue named delete and set-as-cover. Uploads needed the re-check too, since #241's lock alone just queued an upload behind a publish and then added photos to the live listing.
+
+### Tests
+
+`PhotoChangeDuringPublishTest` (5). Three go through the real endpoints, with a query listener publishing the listing straight after the policy's freeze check passes. Two pin the lock order: before the publish reads the photos, and before a delete or a cover change writes.
+
+Five mutations each turned their test red:
+- the publish's property lock removed;
+- the re-check removed;
+- the lock removed but the re-check kept;
+- the file deleted before the row;
+- the owner never resolved.
+
+---
+
 ## [2026-10-20] Two minor races from the inventory: role double-click, stale trust score (#238)
 
 **Scope:** `fix/238-role-and-trust-score`. `UserModerationService::assignRole`, `TrustScoreService::recompute`. New `tests/Feature/Concurrency/RoleAndTrustScoreRaceTest.php`. Suite **1150 → 1153**, all green.
