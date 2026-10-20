@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Policies\Concerns;
 
-use App\Enums\MarketActivityStatus;
 use App\Models\Property;
 use Illuminate\Auth\Access\Response;
 
@@ -39,10 +38,7 @@ trait FreezesPublishedContent
      */
     protected function propertyIsLive(?Property $property): bool
     {
-        return $property !== null
-            && $property->marketActivities()
-                ->where('status', MarketActivityStatus::ACTIVE->value)
-                ->exists();
+        return $property !== null && $property->isLive();
     }
 
     /**
@@ -52,8 +48,11 @@ trait FreezesPublishedContent
      * response to this is a specific prompt — "unpublish to edit" — and a client
      * cannot distinguish that from "this is not yours" if both arrive as a bare
      * 403.
+     *
+     * Public and static so `MediaService` gives the same refusal when the
+     * freeze is checked again under the property's lock (#243).
      */
-    protected function deniedBecausePublished(string $what): Response
+    public static function deniedBecausePublished(string $what): Response
     {
         return Response::deny(
             "This {$what} is live and cannot be changed. Unpublish the listing first, make your changes, then publish it again.",

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Models;
 
+use App\Enums\MarketActivityStatus;
 use App\Models\Concerns\BumpsCatalogueCache;
 use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -88,5 +89,17 @@ class Property extends Model
     public function media(): MorphMany
     {
         return $this->morphMany(Media::class, 'mediable');
+    }
+
+    /**
+     * Whether renters can see anything that depends on this property: the #102
+     * freeze. `exists()` rather than a count, because the question is binary.
+     * One live listing among ten freezes it exactly as much as ten do.
+     */
+    public function isLive(): bool
+    {
+        return $this->marketActivities()
+            ->where('status', MarketActivityStatus::ACTIVE->value)
+            ->exists();
     }
 }
