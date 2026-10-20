@@ -21,12 +21,6 @@ beforeEach(function (): void {
  * the first letter of a field. An address must match whatever its case.
  */
 
-function registrationFor(string $email): array
-{
-    return ['first_name' => 'Aïcha', 'last_name' => 'Mbarga', 'email' => $email,
-        'password' => 'Password123!', 'password_confirmation' => 'Password123!'];
-}
-
 function insertRawUser(string $email): void
 {
     DB::table('users')->insert(['uuid' => (string) Str::uuid(), 'first_name' => 'A', 'last_name' => 'B',
