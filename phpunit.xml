@@ -43,6 +43,7 @@
         <env name="PUBLIC_RATE_LIMIT_PER_MINUTE" value="120"/>
         <env name="API_RATE_LIMIT_PER_IP_PER_MINUTE" value="1000"/>
         <env name="SENSITIVE_RATE_LIMIT_PER_MINUTE" value="5"/>
+        <env name="ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE" value="100"/>
         <env name="SANCTUM_TOKEN_TTL_MINUTES" value="43200"/>
         <env name="OAUTH_STATE_TTL_SECONDS" value="600"/>
         <env name="OAUTH_ALLOWED_REDIRECT_URIS" value="http://localhost:3000/auth/google/callback,http://localhost:3000/auth/facebook/callback,http://localhost:3000/auth/apple/callback"/>
