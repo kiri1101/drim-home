@@ -10,8 +10,10 @@ use App\Enums\UserRole;
 use App\Events\Auth\LoginFromNewDevice;
 use App\Models\Profile;
 use App\Models\User;
+use App\Services\Country\CountryInferenceResult;
 use App\Services\Country\CountryInferenceService;
 use App\Services\Subscription\GrantService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\RateLimiter;
@@ -94,6 +96,30 @@ class AuthService
             $ip,
         );
 
+        try {
+            return $this->createAccount($data, $userAgent, $inference, $role, $profileAttributes);
+        } catch (UniqueConstraintViolationException $violation) {
+            // Two sign-ups for one address at the same moment both pass
+            // `unique:users,email`, and the one that inserts second lands here.
+            // Only that rule means "already used": any other violation is a bug
+            // and stays the error it is.
+            if (! str_contains($violation->getMessage(), 'users_email_unique')) {
+                throw $violation;
+            }
+
+            throw ValidationException::withMessages([
+                'email' => [__('validation.custom.email.unique')],
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $profileAttributes
+     * @return array{user: User, token: string, requires_country_confirmation: bool}
+     */
+    private function createAccount(array $data, ?string $userAgent, CountryInferenceResult $inference, UserRole $role, array $profileAttributes): array
+    {
         return DB::transaction(function () use ($data, $userAgent, $inference, $role, $profileAttributes): array {
             $user = User::create([
                 'first_name' => $data['first_name'],
@@ -161,7 +187,16 @@ class AuthService
     {
         $failureKey = self::failedLoginKey($email);
 
-        if (RateLimiter::tooManyAttempts($failureKey, self::MAX_FAILED_LOGINS)) {
+        /*
+         * The attempt is counted before the password is checked, and the count
+         * it returns is the check (#233). Checking first and counting only after
+         * a failed bcrypt verify let every request of a parallel burst through
+         * before any was counted. On Redis the increment is atomic, so each
+         * concurrent request gets its own number: the docs' pattern for an
+         * endpoint that may receive many simultaneous requests. A success
+         * clears the count below.
+         */
+        if (RateLimiter::increment($failureKey, self::FAILED_LOGIN_DECAY_SECONDS) > self::MAX_FAILED_LOGINS) {
             throw ValidationException::withMessages([
                 'email' => [__('auth.throttle', ['seconds' => RateLimiter::availableIn($failureKey)])],
             ])->status(429);
@@ -179,8 +214,6 @@ class AuthService
         $passwordMatches = Hash::check($password, $hash);
 
         if (! $user || ! $passwordMatches) {
-            RateLimiter::hit($failureKey, self::FAILED_LOGIN_DECAY_SECONDS);
-
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);

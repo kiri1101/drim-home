@@ -40,7 +40,7 @@ it('seeds plan features with json-encoded values', function () {
 });
 
 it('exposes monthly billing on every seeded plan', function () {
-    Plan::query()->get()->each(function (Plan $plan): void {
+    Plan::query()->with('currency')->get()->each(function (Plan $plan): void {
         expect($plan->billing_period)->toBe(BillingPeriod::MONTHLY);
         expect($plan->currency->iso_code)->toBe('XAF');
     });

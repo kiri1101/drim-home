@@ -36,19 +36,20 @@ class ResetPasswordNotification extends QueuedNotification
         $minutes = (int) config('auth.passwords.users.expire', 60);
 
         return (new MailMessage)
-            ->subject('Reset your DrymHome password')
-            ->greeting("Hello {$notifiable->first_name},")
-            ->line('We received a request to reset the password on your DrymHome account.')
-            ->action('Choose a new password', $this->resetUrl($notifiable))
-            ->line("This link expires in {$minutes} minutes and can only be used once.")
-            ->line('If you did not ask for this, you can ignore this email — your password has not changed.');
+            ->subject(__('notifications.reset_password.subject'))
+            ->greeting(__('notifications.greeting', ['name' => $notifiable->first_name]))
+            ->line(__('notifications.reset_password.intro'))
+            ->action(__('notifications.reset_password.action'), $this->resetUrl($notifiable))
+            ->line(__('notifications.reset_password.expiry', ['minutes' => $minutes]))
+            ->line(__('notifications.reset_password.outro'));
     }
 
+    /** The client's French page for choosing a new password (#223). */
     private function resetUrl(object $notifiable): string
     {
         $base = rtrim((string) config('app.frontend_url', ''), '/');
 
-        return $base.'/auth/reset-password?'.http_build_query([
+        return $base.'/nouveau-mot-de-passe?'.http_build_query([
             'token' => $this->token,
             'email' => $notifiable->getEmailForPasswordReset(),
         ]);

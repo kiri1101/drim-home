@@ -84,11 +84,12 @@ class OAuthStateService
             throw new InvalidOAuthStateException('OAuth state has expired.');
         }
 
+        // One step, not has() then put() (#237): two concurrent uses of one
+        // state both found it unused before either marked it. add() is atomic.
         $cacheKey = 'oauth.state.consumed.'.$payload['n'];
-        if (Cache::has($cacheKey)) {
+        if (! Cache::add($cacheKey, true, max(1, $payload['e'] - time()))) {
             throw new InvalidOAuthStateException('OAuth state already used.');
         }
-        Cache::put($cacheKey, true, $payload['e'] - time());
 
         return $payload['cv'];
     }

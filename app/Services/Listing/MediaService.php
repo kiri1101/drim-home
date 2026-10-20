@@ -24,40 +24,51 @@ class MediaService
      */
     public function uploadForProperty(Property $property, array $files, array $options = []): array
     {
-        $existingCount = $property->media()->count();
-        $media = [];
+        /*
+         * One upload per property at a time (#237). The count decides the cover
+         * photo and the order: two first uploads in flight together both read
+         * zero and both marked a cover, and the single-primary index turned the
+         * second into a 500 with its file left on the disk. A client uploading
+         * photos as parallel requests hits that on every new property.
+         */
+        return DB::transaction(function () use ($property, $files, $options): array {
+            Property::query()->whereKey($property->id)->lockForUpdate()->first();
 
-        foreach ($files as $index => $file) {
-            $path = $file->store("properties/{$property->uuid}", 'public');
+            $existingCount = $property->media()->count();
+            $media = [];
 
-            $record = $property->media()->create([
-                'type' => $this->resolveMediaType($file)->value,
-                'url' => $path,
-                'mime_type' => $file->getMimeType(),
-                'size' => $file->getSize(),
-                'alt_text' => $options['alt_text'] ?? null,
-                'is_primary' => $existingCount === 0 && $index === 0,
-                'order' => $existingCount + $index,
-            ]);
+            foreach ($files as $index => $file) {
+                $path = $file->store("properties/{$property->uuid}", 'public');
 
-            /*
-             * Queued rather than inline: encoding three widths in two formats
-             * takes seconds per photo, and an agent uploading ten at once would
-             * otherwise wait a minute on a spinner. The row exists immediately;
-             * the derivatives arrive behind it.
-             *
-             * Until the job runs, the raw upload is still on the public disk —
-             * which is why the EXIF window closes at processing time, not at
-             * upload time. On a working queue that window is seconds.
-             */
-            if ($record->type === MediaType::IMAGE) {
-                ProcessMediaUpload::dispatch($record);
+                $record = $property->media()->create([
+                    'type' => $this->resolveMediaType($file)->value,
+                    'url' => $path,
+                    'mime_type' => $file->getMimeType(),
+                    'size' => $file->getSize(),
+                    'alt_text' => $options['alt_text'] ?? null,
+                    'is_primary' => $existingCount === 0 && $index === 0,
+                    'order' => $existingCount + $index,
+                ]);
+
+                /*
+                 * Queued rather than inline: encoding three widths in two formats
+                 * takes seconds per photo, and an agent uploading ten at once would
+                 * otherwise wait a minute on a spinner. The row exists immediately;
+                 * the derivatives arrive behind it.
+                 *
+                 * Until the job runs, the raw upload is still on the public disk —
+                 * which is why the EXIF window closes at processing time, not at
+                 * upload time. On a working queue that window is seconds.
+                 */
+                if ($record->type === MediaType::IMAGE) {
+                    ProcessMediaUpload::dispatch($record);
+                }
+
+                $media[] = $record;
             }
 
-            $media[] = $record;
-        }
-
-        return $media;
+            return $media;
+        });
     }
 
     /**

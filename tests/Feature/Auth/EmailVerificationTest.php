@@ -99,7 +99,7 @@ it('confirms the address from a valid signed link', function () {
     $user = User::factory()->emailUnverified()->create();
 
     $this->get(verificationUrlFor($user))
-        ->assertRedirectContains('status=success');
+        ->assertRedirectContains('/email-confirme?status=success');
 
     expect($user->fresh()->hasVerifiedEmail())->toBeTrue();
     Event::assertDispatched(Verified::class);
@@ -109,7 +109,7 @@ it('rejects a tampered signature', function () {
     $user = User::factory()->emailUnverified()->create();
 
     $this->get(verificationUrlFor($user).'x')
-        ->assertRedirectContains('status=invalid');
+        ->assertRedirectContains('/email-confirme?status=invalid');
 
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
 });
@@ -120,7 +120,7 @@ it('rejects an expired link', function () {
 
     $this->travel(61)->minutes();
 
-    $this->get($url)->assertRedirectContains('status=invalid');
+    $this->get($url)->assertRedirectContains('/email-confirme?status=invalid');
 
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
 });
@@ -131,7 +131,7 @@ it('rejects a link issued for a different address', function () {
     $user = User::factory()->emailUnverified()->create();
 
     $this->get(verificationUrlFor($user, hash: sha1('someone-else@example.com')))
-        ->assertRedirectContains('status=invalid');
+        ->assertRedirectContains('/email-confirme?status=invalid');
 
     expect($user->fresh()->hasVerifiedEmail())->toBeFalse();
 });
@@ -141,7 +141,7 @@ it('is idempotent when the address is already confirmed', function () {
     $user = User::factory()->create();
 
     $this->get(verificationUrlFor($user))
-        ->assertRedirectContains('status=already-verified');
+        ->assertRedirectContains('/email-confirme?status=already-verified');
 
     Event::assertNotDispatched(Verified::class);
 });

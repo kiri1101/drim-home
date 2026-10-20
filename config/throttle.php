@@ -18,6 +18,12 @@ declare(strict_types=1);
 | unknown until real traffic says so. CI raises every value, because all of
 | its browser tests come from one machine.
 |
+| `account_per_ip_per_minute` is the ceiling over sign-in, sign-up and
+| password recovery (#224). Those count per device below it, so strangers on
+| one mobile address don't use up each other's budget; the ceiling stops a
+| client that drops cookies. Their per-email and per-device budgets are fixed
+| in AppServiceProvider.
+|
 */
 
 return [
@@ -25,4 +31,5 @@ return [
     'public_per_minute' => (int) env('PUBLIC_RATE_LIMIT_PER_MINUTE', 120),
     'per_ip_per_minute' => (int) env('API_RATE_LIMIT_PER_IP_PER_MINUTE', 1000),
     'sensitive_per_minute' => (int) env('SENSITIVE_RATE_LIMIT_PER_MINUTE', 5),
+    'account_per_ip_per_minute' => (int) env('ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE', 100),
 ];

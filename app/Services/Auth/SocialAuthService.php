@@ -12,6 +12,7 @@ use App\Exceptions\Auth\EmailAlreadyExistsException;
 use App\Models\Country;
 use App\Models\User;
 use App\Services\Subscription\GrantService;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
@@ -106,12 +107,41 @@ class SocialAuthService
      */
     private function resolveUser(SocialProvider $provider, SocialiteUser $socialUser): array
     {
+        $user = $this->findExisting($provider, $socialUser);
+
+        if ($user !== null) {
+            return [$user, false];
+        }
+
+        try {
+            // A savepoint: on PostgreSQL a failed insert would otherwise abort
+            // the callback's whole transaction, and the second lookup with it.
+            return [DB::transaction(fn (): User => $this->createUserFromSocial($provider, $socialUser)), true];
+        } catch (UniqueConstraintViolationException $violation) {
+            /*
+             * Another callback for this provider account created it after the
+             * lookup above (#237): a double tap that started two OAuth flows.
+             * Looking again signs that account in, and still refuses an email
+             * that belongs to a different account. Once only: a violation the
+             * lookup can't explain is a bug, not a race.
+             */
+            return [$this->findExisting($provider, $socialUser) ?? throw $violation, false];
+        }
+    }
+
+    /**
+     * The local account this provider account signs in to, or null for a new one.
+     *
+     * @throws EmailAlreadyExistsException
+     */
+    private function findExisting(SocialProvider $provider, SocialiteUser $socialUser): ?User
+    {
         $user = User::where('social_provider', $provider)
             ->where('social_provider_id', $socialUser->getId())
             ->first();
 
         if ($user) {
-            return [$user, false];
+            return $user;
         }
 
         $email = $socialUser->getEmail();
@@ -123,16 +153,14 @@ class SocialAuthService
                 if ($existing->social_provider === $provider
                     && $existing->social_provider_id === $socialUser->getId()
                 ) {
-                    return [$existing, false];
+                    return $existing;
                 }
 
                 throw new EmailAlreadyExistsException($email, $provider->value);
             }
         }
 
-        $user = $this->createUserFromSocial($provider, $socialUser);
-
-        return [$user, true];
+        return null;
     }
 
     private function createUserFromSocial(SocialProvider $provider, SocialiteUser $socialUser): User

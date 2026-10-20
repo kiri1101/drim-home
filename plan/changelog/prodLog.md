@@ -15,6 +15,124 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-20] Five low races closed (#237), and the scheduler's locks move off the evicting cache (#231)
+
+### TL;DR
+
+**One migration (a partial unique index, built CONCURRENTLY, with a probe that refuses to build over duplicates). No env var, no API contract change.** Depends on the limiter's Redis instance from #201, which production already requires.
+
+### Pre-deployment checklist
+
+1. **Probe** (the migration runs the same query and stops if it finds rows):
+   ```sql
+   SELECT user_id, COUNT(*) FROM identity_verifications
+    WHERE status = 'pending' AND deleted_at IS NULL
+ GROUP BY user_id HAVING COUNT(*) > 1;
+   ```
+   Any row means a user already has two verifications under review. Decide one in the admin queue first.
+2. `php artisan migrate --force`. The index builds without blocking writes.
+3. **Deploy outside the scheduled window** (02:00–09:00 UTC). The scheduler's overlap locks move from the cache's Redis to the limiter's. A command running during the deploy holds its lock on the old store, so a second copy started at that moment wouldn't see it. Every command runs daily, so avoiding the window is enough.
+4. `php artisan config:cache`, then restart PHP-FPM and the queue workers.
+
+### What changes for users
+
+- Two identity submissions at once: the second gets `422 VERIFICATION_PENDING`.
+- A double-submitted review: the second gets `422 REVIEW_ALREADY_SUBMITTED`.
+- Both of these used to return 500s.
+- Photos uploaded to one property in parallel now queue up, so only one becomes the cover.
+- A double-tapped "Continue with Google" signs the person in from both taps.
+
+---
+
+## [2026-10-20] Four race conditions closed (#233–#236)
+
+### TL;DR
+
+**No migration, no env var, no API contract change.** Four races found by the pre-launch inventory (`plan/audit/race-condition-findings.md`, epic #239) are closed.
+
+### What changes for users
+
+- **Login:** the 10-failure lockout now holds under a parallel burst. One visible difference: every attempt counts until a success clears the count, as failures always did.
+- **Visits:** a cancel or dispute that loses a race to another change now gets `422 VISIT_NOT_CANCELLABLE` / `VISIT_NOT_DISPUTABLE`, where before it silently overwrote that change.
+- **Identity review:** when two admins decide one item at once, the second gets `422 VERIFICATION_NOT_PENDING`, and only the first decision's email or grant goes out.
+- **Publishing:** one agent's publishes run one at a time, so the quota holds and the nightly sweep never finds an agent the race put over the limit.
+
+### Notes
+
+- **Relies on the rate limiter's store incrementing atomically.** It does on Redis, which production has used since #201.
+- Merges cleanly beside #228, which changes `AuthService::register` only.
+
+---
+
+## [2026-10-20] Slow-query tracking (#229)
+
+### TL;DR
+
+**No migration, and no env var required. A new log file, and PostgreSQL settings for the database's own slow-statement log.** Lazy loading now throws in every environment except production, **the test VPS included**.
+
+### Why
+
+Until now nothing recorded a slow query or an N+1. The app now writes `storage/logs/slow-queries-YYYY-MM-DD.log`. PostgreSQL's settings below cover what Laravel can't see: migrations, a `psql` session, a report run by hand.
+
+### Pre-deployment checklist (test VPS and production VPS)
+
+1. **Env, optional.** `SLOW_QUERY_THRESHOLD_MS=250`, `QUERY_BUDGET_MS=1000` and `LOG_SLOW_QUERIES_DAYS=14` are the defaults; set them only to change them.
+2. `php artisan config:cache`, then restart PHP-FPM and the queue workers. The provider is new, and a worker keeps the old code until it restarts.
+3. **The log** rotates daily and keeps 14 files, with the same ownership as `laravel.log`. Every entry names its `origin`: the job, the route template, or the command.
+4. **PostgreSQL's slow-statement log.** Needs PostgreSQL 13+ (`SELECT version();`). As a superuser:
+   ```sql
+   ALTER SYSTEM SET log_min_duration_statement = '250ms';
+   ALTER SYSTEM SET log_parameter_max_length = 0;
+   SELECT pg_reload_conf();
+   ```
+   **Do not skip the second line.** PDO sends values separately from the SQL, and without it PostgreSQL writes each slow statement's values (emails, phone numbers) beside it, which is the personal data the app's own log leaves out.
+5. **pg_stat_statements**, totals per query across every call. It normalises queries, so it holds no values.
+   - Add `pg_stat_statements` to `shared_preload_libraries` in `postgresql.conf`, keeping any existing entries, and restart PostgreSQL.
+   - In the app's database, as a superuser: `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`
+   - It is not a migration, because creating it needs a superuser and the app's role must not be one.
+   - To read it:
+     ```sql
+     SELECT calls, round(total_exec_time) AS total_ms, round(mean_exec_time, 1) AS mean_ms, query
+     FROM pg_stat_statements ORDER BY total_exec_time DESC LIMIT 20;
+     ```
+
+### Notes
+
+- **Lazy loading throws outside production**, so a path the suite doesn't cover can return a 500 on the test VPS where it used to run N+1 queries. Catching that is QA's job. The exception names the model and relation, and the fix is an eager load.
+- In production a lazy load is logged once per model and relation per request or job, and the page still works.
+- The cost is one addition in memory per query. Nothing is written unless a threshold is crossed.
+
+---
+
+## [2026-10-20] Phase C2, account hardening (#225, #224, #223)
+
+### TL;DR
+
+**One data migration that refuses to run if two stored addresses differ only by case, three env values, and email links that point at client pages shipping with the C2 client release.**
+
+### Pre-deployment checklist (test VPS and production VPS)
+
+1. **Probe for case-duplicates before migrating:** `SELECT lower(trim(email)) AS address, count(*) FROM users GROUP BY 1 HAVING count(*) > 1;`
+   - If it returns rows, decide for each pair which account stays, and merge or rename. It's a human decision: listings, visits and trust scores hang off each account.
+   - The migration aborts and names the pairs if any remain. It changes nothing in that case.
+2. `php artisan migrate`: lowercases and trims `users.email` and `users.pending_email`. No index, no lock beyond the update.
+3. **Set:**
+   - `APP_LOCALE=fr`: messages, form errors and account emails in French;
+   - `APP_NAME=DrymHome`: the emails sign off with it and are sent from it;
+   - `ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE`: the per-IP ceiling over sign-in, sign-up and password recovery, default 100. Tune it from real traffic: it caps a client that drops cookies, while devices behind one address each get their own budget.
+4. `php artisan config:cache`, then restart PHP-FPM and **the queue workers**. The account emails are queued, and a worker started before the deploy keeps the old copy.
+
+### Deploy together with the client
+
+The account emails now link to `/email-confirme`, `/email-modifie` and `/nouveau-mot-de-passe` on `FRONTEND_URL`. **Those pages ship with the Phase C2 client release.** Deploying this backend alone sends confirmation and reset links to pages that don't exist yet.
+
+### Notes
+
+- Behaviour for an existing account is unchanged, except that its address now matches whatever its case.
+- Two simultaneous sign-ups for one address now answer 422, "Cette adresse e-mail est déjà utilisée.", instead of a 500.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 ### TL;DR

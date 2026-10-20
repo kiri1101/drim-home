@@ -39,13 +39,13 @@ class EmailChangeRequestedNotification extends QueuedNotification
     public function toMail(object $notifiable): MailMessage
     {
         return (new MailMessage)
-            ->subject('A change to your DrymHome email address was requested')
-            ->greeting("Hello {$notifiable->first_name},")
-            ->line("Someone asked to move your DrymHome account to {$this->maskedEmail()}.")
-            ->line('Your account still uses this address. The change only takes effect if the new address is confirmed.')
-            ->action('This was not me — cancel it', $this->cancelUrl($notifiable))
-            ->line('If it was you, no action is needed here — just confirm from the new address.')
-            ->line('If it was not you, cancel the change and then change your password, because someone else may be signed in to your account.');
+            ->subject(__('notifications.email_change_requested.subject'))
+            ->greeting(__('notifications.greeting', ['name' => $notifiable->first_name]))
+            ->line(__('notifications.email_change_requested.intro', ['address' => $this->maskedEmail()]))
+            ->line(__('notifications.email_change_requested.still'))
+            ->action(__('notifications.email_change_requested.action'), $this->cancelUrl($notifiable))
+            ->line(__('notifications.email_change_requested.if_you'))
+            ->line(__('notifications.email_change_requested.if_not'));
     }
 
     /**
