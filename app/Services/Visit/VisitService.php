@@ -69,13 +69,16 @@ class VisitService
      */
     public function cancel(Visit $visit): Visit
     {
-        if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
-            throw new BusinessRuleException('Visit cannot be cancelled in its current state.', 'VISIT_NOT_CANCELLABLE');
-        }
-
         return DB::transaction(function () use ($visit): Visit {
             /** @var Visit $visit */
             $visit = Visit::lockForUpdate()->find($visit->id);
+
+            // Checked on the locked row, never the passed-in model (#234): a
+            // dispute, completion or expiry landing first would otherwise be
+            // overwritten with CANCELLED.
+            if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
+                throw new BusinessRuleException('Visit cannot be cancelled in its current state.', 'VISIT_NOT_CANCELLABLE');
+            }
 
             $visit->update(['status' => VisitStatus::CANCELLED]);
 
@@ -208,13 +211,14 @@ class VisitService
      */
     public function dispute(Visit $visit): Visit
     {
-        if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
-            throw new BusinessRuleException('Visit cannot be disputed in its current state.', 'VISIT_NOT_DISPUTABLE');
-        }
-
         return DB::transaction(function () use ($visit): Visit {
             /** @var Visit $visit */
             $visit = Visit::lockForUpdate()->find($visit->id);
+
+            // On the locked row, as in cancel() (#234).
+            if (! in_array($visit->status, [VisitStatus::PENDING, VisitStatus::SCHEDULED])) {
+                throw new BusinessRuleException('Visit cannot be disputed in its current state.', 'VISIT_NOT_DISPUTABLE');
+            }
 
             $visit->update(['status' => VisitStatus::DISPUTED]);
 

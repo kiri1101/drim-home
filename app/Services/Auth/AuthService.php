@@ -161,7 +161,16 @@ class AuthService
     {
         $failureKey = self::failedLoginKey($email);
 
-        if (RateLimiter::tooManyAttempts($failureKey, self::MAX_FAILED_LOGINS)) {
+        /*
+         * The attempt is counted before the password is checked, and the count
+         * it returns is the check (#233). Checking first and counting only after
+         * a failed bcrypt verify let every request of a parallel burst through
+         * before any was counted. On Redis the increment is atomic, so each
+         * concurrent request gets its own number: the docs' pattern for an
+         * endpoint that may receive many simultaneous requests. A success
+         * clears the count below.
+         */
+        if (RateLimiter::increment($failureKey, self::FAILED_LOGIN_DECAY_SECONDS) > self::MAX_FAILED_LOGINS) {
             throw ValidationException::withMessages([
                 'email' => [__('auth.throttle', ['seconds' => RateLimiter::availableIn($failureKey)])],
             ])->status(429);
@@ -179,8 +188,6 @@ class AuthService
         $passwordMatches = Hash::check($password, $hash);
 
         if (! $user || ! $passwordMatches) {
-            RateLimiter::hit($failureKey, self::FAILED_LOGIN_DECAY_SECONDS);
-
             throw ValidationException::withMessages([
                 'email' => [__('auth.failed')],
             ]);
