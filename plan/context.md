@@ -3313,13 +3313,26 @@ Spec: `drim-home-fo/docs/superpowers/specs/2026-10-16-client-app-phase-c1-live-d
 
 ### Issues filed during the phase
 
-- Backend: #201 (Redis eviction vs the rate limiter: **settle before deploying**), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests share Redis database 15 and its version keys; reproduced under `--parallel`, CI is sequential), #205 (fixed in #203).
+- Backend: #201 (Redis eviction vs the rate limiter: settled in #217, below), #202 (deleting a photo leaves its derivatives served), #204 (parallel tests share Redis database 15 and its version keys; reproduced under `--parallel`, CI is sequential), #205 (fixed in #203).
 - Backend, from the final review: #208 (demo photo `view-03` was a Nazi-murder memorial: replaced in #206 by the user's pick, a Douala window view, and a credits test now rejects such titles), #209 (version-key seeding not atomic), #210 (stale docs), #211 (pin the catalogue TTLs in `phpunit.xml`), #212 (test gaps), #213 (`SearchIndexTest` order-dependent), #214 (check 8's message), #215 (cache stampede at scale), #216 (the per-task review minors, grouped).
 - Client: fo#50 to fo#53 (fixed in fo#55), fo#54 (the menu layout gate sometimes measures the drawer mid-slide; predates C1), fo#56 to fo#62 (final review), fo#63 (the per-task review minors, grouped).
 
 ### Final review
 
 A fresh reviewer per repository read the whole branch (2026-10-17); both said "with fixes" and found nothing critical. Fixed, each with a test that failed first: in #203, the fail-soft bump; in #206, Industrial galleries that alternated two photos; in fo#55, the reference-cache key, the forwarded IP, the filter sheet's count while counting, a test that photos actually load (and the `img-src` gate anchored again), and the CI deploy key dropped after checkout. Everything else is in the issues above.
+
+### #201 settled before the auth screens (2026-10-18, PR #217)
+
+**Decision (the user's): the rate limiter gets its own Redis instance, one that never evicts.** The auth screens add more throttled routes, so this was settled before them rather than left to the deployment phase.
+
+- **The problem.** Eviction applies per Redis *instance*, never per database. Production must cap the cache's instance with an eviction policy, or catalogue entries fill it. Counters kept beside the cache would then be evicted under pressure, and anyone flooding the cache with distinct searches could reset their own limits.
+- **What was built.** `cache.limiter` (`CACHE_LIMITER_STORE`, default `limiter`) is the store Laravel's `RateLimiter` uses. It has its own Redis connection, `REDIS_LIMITER_*`, which defaults to the main server in database 2, so local development and CI need nothing new. Production runs a second Redis per VPS (port 6380, `maxmemory-policy noeviction`, a password), and the cache's instance gets `maxmemory` with `allkeys-lru`. The recipe is in the prodLog entry of 2026-10-18.
+- **Enforced at deploy.** `app:verify-production-safety` check 9 fails if the limiter uses the default store, shares the cache's instance (host and port, or URL), or its instance evicts. It warns if it cannot read the policy (`CONFIG GET` can be disabled on managed Redis) and if the cache's instance has no memory cap. On a one-instance dev machine it fails by design: it guards production.
+- **Rejected:**
+  - *counters in PostgreSQL:* a write on every throttled request, on the main database;
+  - *one instance set never to evict:* a full cache would then refuse writes, and the site would go down with it;
+  - *evicting only keys that expire:* the limiter's counters expire too, so they would still go.
+- **For tests:** `phpunit.xml` keeps the counters in the array store (`CACHE_LIMITER_STORE=array`), flushed between tests as before; `REDIS_LIMITER_DB=13` keeps any Redis use off a developer's data.
 
 ### Rulings made while executing the plan
 
@@ -3369,3 +3382,61 @@ Phase C1 is merged. The closing keywords did their job: #205, #208, fo#28 and fo
 1. **Before any deploy,** provision the rate limiter's own Redis instance (#201, settled 2026-10-18: steps in the prodLog entry, enforced by `app:verify-production-safety` check 9), and read #178 and #182 (still open from Phase B).
 2. **Next:** the screens that need authentication (`/connexion`, `/inscription`, `/tarifs`, visit requests, messages), on the same `laravel()` path.
 3. **Open follow-ups from this phase:** backend #202, #204, #209 to #216; client fo#54, fo#56 to fo#63.
+
+## 2026-10-19 — Ideas from an agent's video; Phase C2 (accounts) designed and planned
+
+### A walk-through video as the source of a listing (epic #221)
+
+**The user's idea,** inspired by isoglow.dev: agents already film walk-through videos (TikTok). From one video, DrymHome drafts **both** the listing and an isometric figure of the layout, and links the two: tap a room and the video jumps there; play the video and the room lights up. The user wants both halves, to stay ahead as AI raises the bar for every competitor.
+
+**Rules agreed in conversation:**
+- **The video stays the source of truth.** The figure is an approximate plan, never a measured one.
+- **The agent confirms every drafted point** before anything is published.
+- **Contact stays in-app:** phone numbers burned into a video are masked. Location metadata is stripped, as for photos.
+
+**A throwaway spike proved it on a real clip** (a chambre moderne in Ndogbong; the file is `plan/assets/tiktok_clip.m4v`, third-party, never committed). The layout is recoverable from one continuous take, floor tiles work as a ruler, and the caption overlay drafts most of the listing. The user caught two spatial mistakes, and the lessons for the real renderer are recorded on #221:
+- **A mirror:** screen Y grows downwards, so the depth axis must be negated, or every view is a mirror image no rotation can undo.
+- **A camera angle:** the default 3D view must start from the doorway, as the video does, with a dollhouse cutaway.
+
+**Why it waits:** it needs accounts (C2) and the agent listing flow first.
+
+**The iso-glow skill** (isoglow.dev, MIT) is installed globally at the user's request, from an archive reviewed for prompt injection. The review found none. Local overrides at the top of its `SKILL.md` restore browser verification and make its promotional footer opt-in. Never refresh it with the site's `curl | tar` one-liner.
+
+### Domain facts learned (user, 2026-10-19)
+
+- **A chambre moderne is not a studio.** It's a room in a building, with its own toilet and a kitchen space; a studio is a self-contained flat. The platform has one `Room` type, so it can't tell a chambre moderne from a chambre simple (#220, recommendation: split the type).
+- **Agents mostly work alone under an agency name they create, and sometimes in groups that form an agency.** The platform only has free-text `agency_name`, so nothing links agents in one group (#222). **Decided:** real agencies wait until after C2 and the agent listing flow.
+- **Agents describe their areas as neighbourhoods,** not arrondissements. **Decided:** they pick from the list search uses, with "Mon quartier n’est pas dans la liste" as a proposal fallback. The list has only 13 Douala neighbourhoods today; Ndogbong, Bonamoussadi and Logbessou are missing (#167, widened).
+- **Agents have email addresses,** so email-and-password sign-up works for them.
+
+### Phase C2, accounts
+
+**Spec and plan:** `drim-home-fo/docs/superpowers/specs/2026-10-19-client-app-phase-c2-accounts-design.md` (approved 2026-10-19, amended while planning) and `drim-home-fo/docs/superpowers/plans/2026-10-19-client-app-phase-c2-accounts.md`, in drim-home-fo PR #65.
+
+**The order:**
+1. Mockups, approved by the user.
+2. Backend account hardening: #225, #224, #223.
+3. Backend neighbourhoods: #167, with the list reviewed by the user.
+4. The client.
+
+**Key decisions, and why:**
+- **The token lives only in a sealed `HttpOnly` cookie on the Nuxt server** (h3's `useSession`, no new dependency). A script can't steal what it can't read.
+- **Session writes happen only in requests the browser sends.** This sidesteps C1's lesson that context set in internal calls doesn't survive.
+- **The country is asked in the sign-up form, pre-filled with Cameroun.** The backend never lets it change afterwards, because it fences which listings an account sees. A guess from the connection could never be corrected.
+- **A bad referral code costs the referral, not the sign-up.**
+- **French comes from Laravel** (`APP_LOCALE=fr`), so per-field errors need no translation table in the client.
+
+**Gaps found and filed:**
+- #223: the account emails and API messages are English.
+- #224: sign-up and sign-in limits were per IP, so strangers on a shared mobile IP block each other.
+- **#225:** addresses are case-sensitive on PostgreSQL, so a phone's automatic capital locks a user out, and one inbox can hold two accounts.
+- #226: there's no admin way to add a neighbourhood.
+- fo#64: messages and `/tarifs` have no part in Phase C.
+
+### ▶️ Resume point
+
+This entry supersedes the resume point above.
+
+1. **Next:** carry out the C2 plan, starting with Task M1 (the mockups). The execution approach is Native, my recommendation, which the user didn't contradict.
+2. **The user's gates:** approve the mockups (M3), and review the neighbourhood list (N1).
+3. **Before any deploy:** unchanged (#201's Redis instance, #178, #182).
