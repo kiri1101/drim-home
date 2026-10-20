@@ -12,6 +12,8 @@ use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
+use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
 
 class ReviewService
 {
@@ -49,16 +51,30 @@ class ReviewService
             2,
         );
 
-        $review = Review::create([
-            'visit_id' => $visit->id,
-            'reviewer_id' => $renter->id,
-            'agent_id' => $visit->agent_id,
-            'listing_accuracy' => $data['listing_accuracy'],
-            'professionalism' => $data['professionalism'],
-            'hidden_fees' => $data['hidden_fees'],
-            'overall_rating' => $overallRating,
-            'comment' => $data['comment'] ?? null,
-        ]);
+        /*
+         * The exists() check above reads before this insert writes, so a double
+         * submit passes it twice. `reviews.visit_id` is unique, and the second
+         * insert gets the answer the check would have given rather than a 500
+         * (#237). Its own transaction, so a caller's survives the violation.
+         */
+        try {
+            $review = DB::transaction(fn (): Review => Review::create([
+                'visit_id' => $visit->id,
+                'reviewer_id' => $renter->id,
+                'agent_id' => $visit->agent_id,
+                'listing_accuracy' => $data['listing_accuracy'],
+                'professionalism' => $data['professionalism'],
+                'hidden_fees' => $data['hidden_fees'],
+                'overall_rating' => $overallRating,
+                'comment' => $data['comment'] ?? null,
+            ]));
+        } catch (UniqueConstraintViolationException $violation) {
+            if (! str_contains($violation->getMessage(), 'reviews_visit_id_unique')) {
+                throw $violation;
+            }
+
+            throw new BusinessRuleException('A review has already been submitted for this visit.', 'REVIEW_ALREADY_SUBMITTED');
+        }
 
         $this->trustScoreService->recompute($visit->agent_id);
 

@@ -4,6 +4,36 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-20] The race inventory's low findings (#237) and the scheduler's locks (#231)
+
+**Scope:** `fix/race-conditions-low`. `VerificationService::submit`, `ReviewService::submit`, `MediaService::uploadForProperty`, `SocialAuthService::resolveUser` (lookups split into `findExisting`), `OAuthStateService::consume`, `routes/console.php`. Migration `2026_10_20_032010_add_one_pending_verification_per_user_index`. New `tests/Feature/Concurrency/RaceInventoryLowTest.php`. Suite **1150 → 1156**, all green.
+
+### Why
+
+The rest of the race-condition inventory (epic #239). The Mediums are in #240. Each of these is check-then-act; the losing request got a 500, or left state the platform shouldn't hold.
+
+### What
+
+- **Identity submit:** a partial unique index allows one pending verification per user (`identity_verifications_one_pending_per_user_unique`), built CONCURRENTLY with a duplicate probe first, like wave 1. The loser gets `VERIFICATION_PENDING`, and its uploaded files are deleted. One pending row at a time also bounds the attempt count.
+- **Review submit:** the violation on `reviews_visit_id_unique` maps to `REVIEW_ALREADY_SUBMITTED`, as report submit does (QUAL-8).
+- **First uploads:** the property's row is locked before the photo count that decides the cover and the order.
+- **First social sign-in:** the insert runs in a savepoint. On a violation the lookups run once more, which signs in the account the other callback created, and still refuses an email owned by a different account. Once, not recursively: a violation the lookup can't explain stays an error.
+- **OAuth replay:** `Cache::add()`, the docs' atomic "store if not present", replaces `has()` then `put()`. The TTL is clamped to 1 second, so the exact expiry second doesn't read as "already used".
+- **#231:** `Schedule::useCache(config('cache.limiter'))`. The overlap locks move to the non-evicting instance that deploy check 9 already guards. `useCache` is the documented API; the Redis store's `lock_connection` would have reached further, but the docs never mention it.
+
+### Tests
+
+`RaceInventoryLowTest` (6). The competing request is a `DB::listen` hook that lands right after the read the race exploits and before the colliding write, **outside** the code's savepoint. Inside it, the competitor's row would be rolled back with the loser, and the social sign-in's second lookup could never find it. The upload lock is pinned by order; the OAuth test runs on real Redis, because the array store has no atomic `add`. All six failed against the old code. Seven mutations each turned their test red:
+- the property lock removed;
+- the second social lookup removed;
+- the social savepoint removed;
+- the review violation left unmapped;
+- the identity files kept on a lost race;
+- `has()`/`put()` restored;
+- the scheduler on its default store.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 **Scope:** `fix/201-limiter-own-redis`. `config/cache.php` (new `limiter` setting and store), `config/database.php` (new `limiter` Redis connection), `VerifyProductionSafety` check 9, `phpunit.xml`, `.env.example`. New `tests/Feature/Security/LimiterIsolationTest.php`.

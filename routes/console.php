@@ -8,6 +8,14 @@ Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->purpose('Display an inspiring quote');
 
+/*
+ * The overlap locks live on the store that never evicts (#231). The cache's
+ * Redis instance evicts under memory pressure, so a lock held there can vanish
+ * mid-run and let a second copy of a command start. The limiter's instance
+ * never evicts (#201), and deploy check 9 refuses to pass until it doesn't.
+ */
+Schedule::useCache(config('cache.limiter'));
+
 Schedule::command('geoip:update')->tuesdays()->at('03:00')->withoutOverlapping();
 
 // Daily 09:00 UTC — fire SubscriptionExpiring events for paid subscriptions

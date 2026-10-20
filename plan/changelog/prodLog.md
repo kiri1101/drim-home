@@ -4,6 +4,35 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-20] Five low races closed (#237), and the scheduler's locks move off the evicting cache (#231)
+
+### TL;DR
+
+**One migration (a partial unique index, built CONCURRENTLY, with a probe that refuses to build over duplicates). No env var, no API contract change.** Depends on the limiter's Redis instance from #201, which production already requires.
+
+### Pre-deployment checklist
+
+1. **Probe** (the migration runs the same query and stops if it finds rows):
+   ```sql
+   SELECT user_id, COUNT(*) FROM identity_verifications
+    WHERE status = 'pending' AND deleted_at IS NULL
+ GROUP BY user_id HAVING COUNT(*) > 1;
+   ```
+   Any row means a user already has two verifications under review. Decide one in the admin queue first.
+2. `php artisan migrate --force`. The index builds without blocking writes.
+3. **Deploy outside the scheduled window** (02:00–09:00 UTC). The scheduler's overlap locks move from the cache's Redis to the limiter's. A command running during the deploy holds its lock on the old store, so a second copy started at that moment wouldn't see it. Every command runs daily, so avoiding the window is enough.
+4. `php artisan config:cache`, then restart PHP-FPM and the queue workers.
+
+### What changes for users
+
+- Two identity submissions at once: the second gets `422 VERIFICATION_PENDING`.
+- A double-submitted review: the second gets `422 REVIEW_ALREADY_SUBMITTED`.
+- Both of these used to return 500s.
+- Photos uploaded to one property in parallel now queue up, so only one becomes the cover.
+- A double-tapped "Continue with Google" signs the person in from both taps.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 ### TL;DR

@@ -14,6 +14,8 @@ use App\Models\VerificationAuditLog;
 use App\Notifications\IdentityRejectedNotification;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use RuntimeException;
 
 class VerificationService
@@ -68,15 +70,33 @@ class VerificationService
             ? $data['document_back_file']->store("{$prefix}/{$user->id}", $disk)
             : null;
 
-        $verification = $user->identityVerifications()->create([
-            'document_type' => $data['document_type'],
-            'document_number_hash' => $documentHash,
-            'document_path' => $documentPath,
-            'document_back_path' => $documentBackPath,
-            'selfie_path' => $selfiePath,
-            'status' => VerificationStatus::PENDING,
-            'attempt_number' => $attemptCount + 1,
-        ]);
+        /*
+         * The pending check above reads before this insert writes, so two
+         * submissions in flight together both pass it. The partial unique index
+         * allows one under review per user (#237), and the loser gets the answer
+         * the check would have given. Its own transaction, so a caller's survives
+         * the violation on PostgreSQL.
+         */
+        try {
+            $verification = DB::transaction(fn (): IdentityVerification => $user->identityVerifications()->create([
+                'document_type' => $data['document_type'],
+                'document_number_hash' => $documentHash,
+                'document_path' => $documentPath,
+                'document_back_path' => $documentBackPath,
+                'selfie_path' => $selfiePath,
+                'status' => VerificationStatus::PENDING,
+                'attempt_number' => $attemptCount + 1,
+            ]));
+        } catch (UniqueConstraintViolationException $violation) {
+            // No row points at these files any more.
+            Storage::disk($disk)->delete(array_filter([$documentPath, $documentBackPath, $selfiePath]));
+
+            if (! str_contains($violation->getMessage(), 'identity_verifications_one_pending_per_user_unique')) {
+                throw $violation;
+            }
+
+            throw new BusinessRuleException('You already have a verification under review.', 'VERIFICATION_PENDING');
+        }
 
         $this->logAudit(
             $verification,
