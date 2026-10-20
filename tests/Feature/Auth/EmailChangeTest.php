@@ -119,7 +119,7 @@ it('moves the address once the new mailbox proves itself', function () {
     $user->refresh();
 
     $this->get(changeLink('api.v1.auth.email.change.confirm', $user))
-        ->assertRedirectContains('status=success');
+        ->assertRedirectContains('/email-modifie?status=success');
 
     $user->refresh();
     expect($user->email)->toBe('new@example.test')
@@ -134,11 +134,11 @@ it('rejects a tampered or expired confirmation link', function () {
     $user->refresh();
 
     $this->get(changeLink('api.v1.auth.email.change.confirm', $user).'x')
-        ->assertRedirectContains('status=invalid');
+        ->assertRedirectContains('/email-modifie?status=invalid');
 
     $url = changeLink('api.v1.auth.email.change.confirm', $user);
     $this->travel(61)->minutes();
-    $this->get($url)->assertRedirectContains('status=invalid');
+    $this->get($url)->assertRedirectContains('/email-modifie?status=invalid');
 
     expect($user->fresh()->pending_email)->toBe('new@example.test');
 });
@@ -152,7 +152,7 @@ it('reports the address as unavailable if someone else claimed it first', functi
     $link = changeLink('api.v1.auth.email.change.confirm', $user);
     User::factory()->create(['email' => 'new@example.test']);
 
-    $this->get($link)->assertRedirectContains('status=unavailable');
+    $this->get($link)->assertRedirectContains('/email-modifie?status=unavailable');
 
     expect($user->fresh()->email)->not->toBe('new@example.test');
 });
@@ -167,7 +167,7 @@ it('lets the current address cancel the change', function () {
     $user->refresh();
 
     $this->get(changeLink('api.v1.auth.email.change.cancel', $user))
-        ->assertRedirectContains('status=cancelled');
+        ->assertRedirectContains('/email-modifie?status=cancelled');
 
     $user->refresh();
     expect($user->pending_email)->toBeNull()
@@ -183,9 +183,9 @@ it('kills the confirmation link once the change is cancelled', function () {
     $user->refresh();
 
     $confirmLink = changeLink('api.v1.auth.email.change.confirm', $user);
-    $this->get(changeLink('api.v1.auth.email.change.cancel', $user))->assertRedirectContains('status=cancelled');
+    $this->get(changeLink('api.v1.auth.email.change.cancel', $user))->assertRedirectContains('/email-modifie?status=cancelled');
 
-    $this->get($confirmLink)->assertRedirectContains('status=invalid');
+    $this->get($confirmLink)->assertRedirectContains('/email-modifie?status=invalid');
 
     expect($user->fresh()->email)->not->toBe('new@example.test');
 });

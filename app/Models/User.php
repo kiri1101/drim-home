@@ -10,6 +10,7 @@ use App\Enums\PublishingStatus;
 use App\Enums\SocialProvider;
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
+use App\Http\Requests\Concerns\NormalizesEmail;
 use App\Models\Concerns\HasUuid;
 use App\Notifications\ResetPasswordNotification;
 use App\Notifications\VerifyEmailNotification;
@@ -19,6 +20,7 @@ use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -27,6 +29,7 @@ use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
 
 /**
@@ -117,6 +120,31 @@ class User extends Authenticatable implements MustVerifyEmail
             'password' => 'hashed',
             'social_provider' => SocialProvider::class,
         ];
+    }
+
+    /**
+     * The address is stored trimmed and lowercased, whoever writes it (#225):
+     * sign-up, social sign-in, a confirmed email change, an admin edit.
+     * PostgreSQL compares text case-sensitively, so a second spelling of one
+     * inbox would otherwise be a second account. Lookups normalise their input
+     * the same way ({@see NormalizesEmail}).
+     */
+    protected function email(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value): ?string => self::normalisedEmail($value));
+    }
+
+    /**
+     * The same form as {@see email()}, because a confirmed change copies it there.
+     */
+    protected function pendingEmail(): Attribute
+    {
+        return Attribute::make(set: fn (?string $value): ?string => self::normalisedEmail($value));
+    }
+
+    private static function normalisedEmail(?string $value): ?string
+    {
+        return $value === null ? null : Str::lower(trim($value));
     }
 
     /**

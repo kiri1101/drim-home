@@ -44,6 +44,35 @@ Until now nothing recorded a slow query or an N+1. The app now writes `storage/l
 
 ---
 
+## [2026-10-20] Phase C2, account hardening (#225, #224, #223)
+
+### TL;DR
+
+**One data migration that refuses to run if two stored addresses differ only by case, three env values, and email links that point at client pages shipping with the C2 client release.**
+
+### Pre-deployment checklist (test VPS and production VPS)
+
+1. **Probe for case-duplicates before migrating:** `SELECT lower(trim(email)) AS address, count(*) FROM users GROUP BY 1 HAVING count(*) > 1;`
+   - If it returns rows, decide for each pair which account stays, and merge or rename. It's a human decision: listings, visits and trust scores hang off each account.
+   - The migration aborts and names the pairs if any remain. It changes nothing in that case.
+2. `php artisan migrate`: lowercases and trims `users.email` and `users.pending_email`. No index, no lock beyond the update.
+3. **Set:**
+   - `APP_LOCALE=fr`: messages, form errors and account emails in French;
+   - `APP_NAME=DrymHome`: the emails sign off with it and are sent from it;
+   - `ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE`: the per-IP ceiling over sign-in, sign-up and password recovery, default 100. Tune it from real traffic: it caps a client that drops cookies, while devices behind one address each get their own budget.
+4. `php artisan config:cache`, then restart PHP-FPM and **the queue workers**. The account emails are queued, and a worker started before the deploy keeps the old copy.
+
+### Deploy together with the client
+
+The account emails now link to `/email-confirme`, `/email-modifie` and `/nouveau-mot-de-passe` on `FRONTEND_URL`. **Those pages ship with the Phase C2 client release.** Deploying this backend alone sends confirmation and reset links to pages that don't exist yet.
+
+### Notes
+
+- Behaviour for an existing account is unchanged, except that its address now matches whatever its case.
+- Two simultaneous sign-ups for one address now answer 422, "Cette adresse e-mail est déjà utilisée.", instead of a 500.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 ### TL;DR

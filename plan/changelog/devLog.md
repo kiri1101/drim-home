@@ -53,6 +53,41 @@ The worker test passes `--memory=4096`. It shares the suite's process, which is 
 
 ---
 
+## [2026-10-20] Phase C2, account hardening (#225, #224, #223)
+
+**Scope:** `feat/c2-account-hardening`. New `NormalizesEmail` request trait, `User` email mutators, migration `lowercase_user_emails`; `AppServiceProvider` account limiters and `config/throttle.php`; `lang/fr/{auth,passwords,validation,pagination,notifications}.php` and `lang/fr.json`; the five account notifications; `EmailVerificationController` and `EmailChangeController` redirect paths; `AuthService::register()` duplicate handling; `.env.example`, `phpunit.xml`. Suite **1150 → 1173**, all green. Spec: `drim-home-fo/docs/superpowers/specs/2026-10-19-client-app-phase-c2-accounts-design.md` §4. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-19-client-app-phase-c2-accounts.md`, Part 2.
+
+### Why
+
+Client Phase C2 opens sign-up and sign-in to the public, mostly on phones, in French. Four things would have hurt from the first day:
+- **Addresses were case-sensitive.** PostgreSQL compares text exactly, and a phone capitalises the first letter of a field, so a user could be locked out, and one inbox could hold two accounts (#225).
+- **Account limits were per IP.** On mobile data thousands of phones share one address, so strangers used up each other's sign-up and sign-in budget (#224).
+- **Everything users read was English:** form errors, the sign-in failure, and the account emails (#223).
+- **Two simultaneous sign-ups for one address** (a double click, a retry) both passed validation, and the second got a server error.
+
+### What
+
+- **Email case.** `User` stores `email` and `pending_email` trimmed and lowercased whoever writes them. `NormalizesEmail` does the same to the input of login, both sign-ups, forgot and reset password, and the email-change request, before validation. The migration lowercases stored rows, and aborts, naming them, if two differ only by case.
+- **Account limits.** `login`, `register` and `password-reset` count per visitor (`visitorKey()`, as in C1), under a shared per-IP ceiling, `throttle.account_per_ip_per_minute`. The per-email budgets keep their sizes and key on the stored form of the address.
+- **French.**
+  - `lang/fr` translates every key of the framework's English files, with neutral wording ("Le champ :attribute …") because French agrees in gender, and the field names people know.
+  - The account emails take their copy from `lang/fr/notifications.php`, and the mail template's strings come from `lang/fr.json`.
+  - `APP_LOCALE=fr`, pinned in `phpunit.xml`.
+  - The links point at `/email-confirme`, `/email-modifie` and `/nouveau-mot-de-passe`. `APP_NAME` in `.env.example` is DrymHome, because the emails sign off with it.
+- **The sign-up race.** `AuthService::register()` catches the unique violation on `users_email_unique`, and only that constraint, and answers 422, "Cette adresse e-mail est déjà utilisée." Any other violation stays an error.
+- **Split out:** the later client paths and notification texts (#227).
+
+### Tests
+
+`EmailCaseTest`, `AccountRateLimitTest`, `FrenchMessagesTest`, `AccountEmailsTest` and `SignUpRaceTest` are new; the verification and email-change redirect assertions now pin the French paths. Every new test was proven by breaking the code it protects:
+- the trait removed from `LoginRequest`, and the migration's probe removed;
+- sign-up keyed by IP again, the ceiling dropped, and the per-email reset budget dropped;
+- the locale switched back to English;
+- the old paths put back, and the fallback-link translation dropped;
+- the constraint-name check removed, which the race guard caught only after the test was fixed: its first version failed on a null uuid, not on the collision it meant to recreate.
+
+---
+
 ## [2026-10-18] The rate limiter gets its own Redis instance (#201)
 
 **Scope:** `fix/201-limiter-own-redis`. `config/cache.php` (new `limiter` setting and store), `config/database.php` (new `limiter` Redis connection), `VerifyProductionSafety` check 9, `phpunit.xml`, `.env.example`. New `tests/Feature/Security/LimiterIsolationTest.php`.

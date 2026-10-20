@@ -63,6 +63,17 @@ function fakeImageProcessor(): void
     });
 }
 
+/**
+ * A valid renter sign-up for an address, as the client sends it (Phase C2).
+ *
+ * @return array<string, string>
+ */
+function registrationFor(string $email): array
+{
+    return ['first_name' => 'Aïcha', 'last_name' => 'Mbarga', 'email' => $email,
+        'password' => 'Password123!', 'password_confirmation' => 'Password123!'];
+}
+
 /*
  * Auto-seed reference data (currencies, countries, payment gateways) before
  * every Feature test that opts into RefreshDatabase.

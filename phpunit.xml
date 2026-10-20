@@ -19,6 +19,8 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- The shipped locale (#223), whatever a developer's .env says. -->
+        <env name="APP_LOCALE" value="fr"/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
@@ -43,6 +45,7 @@
         <env name="PUBLIC_RATE_LIMIT_PER_MINUTE" value="120"/>
         <env name="API_RATE_LIMIT_PER_IP_PER_MINUTE" value="1000"/>
         <env name="SENSITIVE_RATE_LIMIT_PER_MINUTE" value="5"/>
+        <env name="ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE" value="100"/>
         <!-- High, so the suite's own migrations and fixtures stay out of storage/logs/slow-queries; QueryMonitoringTest sets its own (#229). -->
         <env name="SLOW_QUERY_THRESHOLD_MS" value="60000"/>
         <env name="QUERY_BUDGET_MS" value="600000"/>
