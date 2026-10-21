@@ -30,7 +30,8 @@ use Illuminate\Support\Str;
  * @property ProfileActiveName $active_name
  * @property ProfileStatus $status
  * @property string|null $agency_name
- * @property array|null $zone_coverage
+ * @property list<string>|null $zone_coverage uuids of the neighbourhoods the agent works in (#167)
+ * @property list<string>|null $zone_proposals areas the agent named that the list lacks, for an admin to add
  * @property int|null $years_experience
  * @property Carbon|null $publishing_enabled_at when this agent was cleared to publish; null means they cannot. Never mass-assignable (SEC-11)
  * @property string|null $bio
@@ -62,6 +63,7 @@ use Illuminate\Support\Str;
         'active_name',
         'agency_name',
         'zone_coverage',
+        'zone_proposals',
         'years_experience',
         'bio',
         'tz',
@@ -106,9 +108,47 @@ class Profile extends Model
             'status' => ProfileStatus::class,
             'active_name' => ProfileActiveName::class,
             'zone_coverage' => 'array',
+            'zone_proposals' => 'array',
             'profile_completed_at' => 'datetime',
             'publishing_enabled_at' => 'datetime',
         ];
+    }
+
+    /**
+     * The neighbourhoods in `zone_coverage`, as `{id, name}`, in the order the
+     * agent picked them, in one query. One an admin has since removed is left
+     * out rather than shown under a name that no longer exists.
+     *
+     * @return list<array{id: string, name: string}>
+     */
+    public function zones(): array
+    {
+        $uuids = $this->zone_coverage ?? [];
+
+        if ($uuids === []) {
+            return [];
+        }
+
+        $names = Location::query()->whereIn('uuid', $uuids)->pluck('name', 'uuid');
+
+        $zones = [];
+        foreach ($uuids as $uuid) {
+            if (isset($names[$uuid])) {
+                $zones[] = ['id' => $uuid, 'name' => $names[$uuid]];
+            }
+        }
+
+        return $zones;
+    }
+
+    /**
+     * The names of the agent's neighbourhoods: what the public sees.
+     *
+     * @return list<string>
+     */
+    public function zoneNames(): array
+    {
+        return array_column($this->zones(), 'name');
     }
 
     public function country(): BelongsTo

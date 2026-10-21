@@ -50,7 +50,8 @@ class PublicUserResource extends JsonResource
                 'active_name' => $this->profile->active_name?->value,
                 'status' => $this->profile->status?->value,
                 'agency_name' => $this->profile->agency_name,
-                'zone_coverage' => $this->profile->zone_coverage,
+                // Names, as before #167 stored references: the public shape is unchanged.
+                'zone_coverage' => $this->profile->zoneNames(),
                 'years_experience' => $this->profile->years_experience,
                 'bio' => $this->profile->bio,
                 'avatar' => $this->profile->avatarMedia === null ? null : new MediaResource($this->profile->avatarMedia),

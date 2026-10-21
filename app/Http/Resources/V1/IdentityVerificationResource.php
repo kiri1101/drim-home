@@ -44,7 +44,8 @@ class IdentityVerificationResource extends JsonResource
                     && $this->resource->user?->hasRole(UserRole::Agent->value),
                 fn (): array => [
                     'agency_name' => $this->resource->user->profile?->agency_name,
-                    'zone_coverage' => $this->resource->user->profile?->zone_coverage,
+                    'zone_coverage' => $this->resource->user->profile?->zoneNames(),
+                    'zone_proposals' => $this->resource->user->profile?->zone_proposals ?? [],
                     'years_experience' => $this->resource->user->profile?->years_experience,
                     'business_phone' => $this->resource->user->profile?->business_phone,
                     'business_mailing_address' => $this->resource->user->profile?->business_mailing_address,

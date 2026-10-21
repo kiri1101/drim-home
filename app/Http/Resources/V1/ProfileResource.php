@@ -32,7 +32,10 @@ class ProfileResource extends JsonResource
             'business_phone' => $this->business_phone,
             'business_phone_code' => $this->business_phone_code,
             'agency_name' => $this->agency_name,
-            'zone_coverage' => $this->zone_coverage,
+            // Names for display; `zones` carries the references the picker needs (#167).
+            'zone_coverage' => $this->zoneNames(),
+            'zones' => $this->zones(),
+            'zone_proposals' => $this->zone_proposals ?? [],
             'years_experience' => $this->years_experience,
             'bio' => $this->bio,
             /*

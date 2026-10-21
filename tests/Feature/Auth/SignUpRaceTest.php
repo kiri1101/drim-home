@@ -49,7 +49,7 @@ it('answers the losing side of a simultaneous sign-up with "address already used
         ->assertJsonPath('errors.email.0', 'Cette adresse e-mail est déjà utilisée.');
 })->with([
     'renter' => ['register', []],
-    'agent' => ['register/agent', ['agency_name' => 'Élégance Immobilier', 'zone_coverage' => ['Akwa']]],
+    'agent' => ['register/agent', ['agency_name' => 'Élégance Immobilier', 'zone_proposals' => ['Akwa']]],
 ]);
 
 it('still reports any other unique violation as the error it is', function (): void {

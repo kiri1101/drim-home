@@ -103,6 +103,7 @@ class LocationController extends Controller
             $node = [
                 'id' => $location->uuid,
                 'name' => $location->name,
+                'aliases' => $location->aliases ?? [],
                 'type' => $location->type->value,
                 'lat' => $location->lat,
                 'lng' => $location->long,

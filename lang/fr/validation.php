@@ -171,7 +171,13 @@ return [
         'email' => [
             'unique' => 'Cette adresse e-mail est déjà utilisée.',
         ],
+        'zone_coverage' => [
+            'at_least_one_area' => 'Choisissez au moins un quartier, ou proposez-en un s’il n’est pas dans la liste.',
+        ],
     ],
+
+    // NeighbourhoodReference (#167): the value isn't a neighbourhood of the list.
+    'neighbourhood_reference' => 'Ce quartier n’est pas dans la liste.',
 
     /*
      * The fields as people know them, so a message reads "le champ prénom",
