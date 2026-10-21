@@ -4,6 +4,67 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-21] Phase C2, neighbourhoods: the reviewed Douala list, aliases, agent areas as references (#167)
+
+**Scope:** `feat/c2-neighbourhoods`.
+- `database/seeders/data/douala-neighbourhoods.csv` (97 rows);
+- migrations `2026_10_21_000001` to `000004`;
+- `LocationSeeder`, `Location`, the `aliases` field in `LocationController` (the location tree), `Profile`;
+- the new rule `NeighbourhoodReference`;
+- `RegisterAgentRequest`, `UpdateProfileRequest`, `AuthController::registerAgent`;
+- the four resources;
+- `lang/fr/validation.php`.
+
+New tests: `NeighbourhoodSeedTest` and `ZoneCoverageTest`. `ReferenceSeedTest`, `AgentRegistrationTest`, `ProfileTest`, `PublicAgentProfileTest` and `SignUpRaceTest` are updated. Suite **1204 → 1225**, all green. Plan: `drim-home-fo/docs/superpowers/plans/2026-10-19-client-app-phase-c2-accounts.md`, Part 3.
+
+### Why
+
+Agents describe their areas as neighbourhoods, but the platform had 13, and agent areas were free text nobody could search by. The list now comes from OpenStreetMap's quarters, merged with the platform's 13 and reviewed row by row by the user on a shared sheet (2026-10-20/21). They moved positions, renamed two quarters, added Bonassama, and removed two wrong rows.
+
+### What
+
+- **The list** (`a1ee5d3`), as `name,lat,lng,aliases,osm_id`. Names and positions © OpenStreetMap contributors, ODbL.
+- **`locations.aliases`** (nullable jsonb): other names a place goes by, such as Ndobong for Ndogbong, or Makepe for what is now Makepe Missoke. The location tree sends them.
+- **`LocationSeeder`** reads the CSV and only ever creates. Aliases are filled only while null, and positions are never rewritten, so admin edits (#226) survive every deploy. The two renamed rows are pinned under their old names, so a fresh database and a migrated one share uuids.
+- **The review migration (`000002`)** applies the review to a database seeded before it, once:
+  - Makepe → "Makepe Missoke" and Ndokotti → "Ndokoti", renamed **in place**, with the old names as aliases. On the dev database that kept 224 and 222 properties attached, with no re-pointing.
+  - Nine corrected positions.
+
+  It has frozen values, does nothing on a fresh database, and has a real `down()`.
+- **Agent areas** (`zone_coverage`) are now uuids checked by `NeighbourhoodReference`: a live neighbourhood, never a city or a removed row. A place the list lacks goes in **`zone_proposals`** (at most 5), for #226. Sign-up needs at least one of the two, checked by `after()`.
+- **Who sees what:**
+  - the public sees names (`zoneNames()`, one query, in the order picked);
+  - the owner also gets `zones` (`{id, name}`) and `zone_proposals`, on `auth/me` and the profile;
+  - admins see names and proposals.
+- **The conversion migration (`000004`)** turns the names agents typed into references:
+  - it matches names and aliases without case or accents;
+  - what matches nothing becomes a proposal;
+  - it refuses to run until the full list is seeded, and leaves uuids alone.
+
+### Decisions worth knowing
+
+- **Rename in place, not merge and retire.** The user removed "Ndokotti" as wrong. It was the same place as Ndokoti, misspelled and misplaced, so renaming its row keeps every reference valid. Nothing is soft-deleted.
+- **One-time migration, not a seeder that overwrites.** This follows the seeder-vs-admin rule from #105: a seeder must not write a column an admin can edit.
+
+### Tests
+
+`NeighbourhoodSeedTest` (11) and `ZoneCoverageTest` (10). Thirteen mutations each turned a test red:
+- aliases written unconditionally;
+- aliases dropped from the tree;
+- the old-name pins removed;
+- the renames skipped;
+- the moves skipped;
+- `down()` skipped;
+- the fresh-database guard removed;
+- the rule's type check removed;
+- `after()` removed;
+- the conversion ignoring aliases;
+- the full-list guard removed;
+- `zones` sent to non-agents;
+- references shown to the public.
+
+---
+
 ## [2026-10-20] A photo change during a publish can no longer skip the publish gates (#243)
 
 **Scope:** `fix/243-photo-changes-vs-publish`. `ListingService::publish`, `MediaService` (`uploadForProperty`, `delete`, `setPrimary`, new `lockUnpublishedProperty` and `owningPropertyId`), `Property::isLive()`, `FreezesPublishedContent`. New `tests/Feature/Concurrency/PhotoChangeDuringPublishTest.php`. Suite **1199 → 1204**, all green.

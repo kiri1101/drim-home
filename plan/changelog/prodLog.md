@@ -4,6 +4,46 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-21] Phase C2, neighbourhoods: 97 Douala neighbourhoods, agent areas as references (#167)
+
+### TL;DR
+
+**Four migrations, one seeder run, in a set order. API contract change: agent sign-up and profile updates take neighbourhood uuids. Deploy together with the C2 client.**
+
+### Deploy order (test VPS and production VPS)
+
+The conversion migration (`000004`) refuses to run until the full list is seeded. Converting agents' areas against the old 13 would turn most of them into proposals for good. So:
+
+1. Run the first three migrations only:
+   ```
+   php artisan migrate --force \
+     --path=database/migrations/2026_10_21_000001_add_aliases_to_locations_table.php \
+     --path=database/migrations/2026_10_21_000002_apply_reviewed_douala_neighbourhoods.php \
+     --path=database/migrations/2026_10_21_000003_add_zone_proposals_to_profiles_table.php
+   ```
+   - `000002` renames Makepe → "Makepe Missoke" and Ndokotti → "Ndokoti" **in place**, so the same rows and every property pointing at them are unaffected. It also moves nine positions.
+   - It stops with a clear message if a neighbourhood called "Makepe Missoke" or "Ndokoti" already exists. That only happens if the new seeder ran first.
+2. `php artisan db:seed --class=LocationSeeder --force`: adds the rest of the 97, create-only.
+3. `php artisan migrate --force`: runs `000004`, which turns agents' typed areas into references. Names it can't match are kept as proposals, for an admin to add (#226).
+
+If you run a plain `migrate` first, `000004` stops with a message once the first three have run. Seed, then migrate again.
+
+### API changes
+
+- **Agent sign-up (`POST auth/register/agent`) and `PATCH profile`:** `zone_coverage` is a list of neighbourhood **uuids** (from `GET locations/tree`). The new `zone_proposals` (strings, at most 5) holds places the list lacks. Sign-up needs at least one of the two. A client still sending names gets `422`, which is why this ships with the C2 client.
+- **Responses:**
+  - the public agent profile's `zone_coverage` is still a list of names;
+  - `auth/me` adds `zones` (`[{id, name}]`) and `zone_proposals` for agents, both null for anyone else;
+  - the profile adds the same two fields;
+  - location tree nodes add `aliases`.
+
+### Notes
+
+- Names and positions © OpenStreetMap contributors, Open Database License (ODbL).
+- `down()` on `000002` and `000004` restores the old names, positions and typed areas.
+
+---
+
 ## [2026-10-20] Photo changes during a publish (#243)
 
 ### TL;DR
