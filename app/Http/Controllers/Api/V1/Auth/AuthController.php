@@ -65,7 +65,8 @@ class AuthController extends Controller
             UserRole::Agent,
             [
                 'agency_name' => $validated['agency_name'],
-                'zone_coverage' => $validated['zone_coverage'],
+                'zone_coverage' => $validated['zone_coverage'] ?? [],
+                'zone_proposals' => $validated['zone_proposals'] ?? [],
             ],
         );
 

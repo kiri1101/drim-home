@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Http\Resources\V1;
 
 use App\Enums\PublishingStatus;
+use App\Enums\UserRole;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -41,7 +42,20 @@ class UserResource extends JsonResource
             'has_password' => $this->password !== null,
             'pending_email' => $this->pending_email,
             'publishing' => $this->publishing(),
+            /*
+             * An agent's areas as references plus proposals (#167): the account
+             * screens fill the neighbourhood picker back in from these. Here,
+             * on auth/me, because it's the one account endpoint an agent who
+             * hasn't confirmed their email can reach. Null for anyone else.
+             */
+            'zones' => $this->isAgent() ? ($this->profile?->zones() ?? []) : null,
+            'zone_proposals' => $this->isAgent() ? ($this->profile?->zone_proposals ?? []) : null,
         ];
+    }
+
+    private function isAgent(): bool
+    {
+        return $this->resource->hasRole(UserRole::Agent->value);
     }
 
     /**

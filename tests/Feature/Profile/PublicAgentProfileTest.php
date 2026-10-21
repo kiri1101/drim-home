@@ -3,9 +3,11 @@
 declare(strict_types=1);
 
 use App\Models\Country;
+use App\Models\Location;
 use App\Models\MarketActivity;
 use App\Models\TrustScore;
 use App\Models\User;
+use Database\Seeders\LocationSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Sanctum\Sanctum;
@@ -23,7 +25,7 @@ uses(RefreshDatabase::class);
  */
 
 beforeEach(function (): void {
-    $this->seed(RoleSeeder::class);
+    $this->seed([RoleSeeder::class, LocationSeeder::class]);
 });
 
 function publishedAgent(array $profile = []): User
@@ -31,7 +33,8 @@ function publishedAgent(array $profile = []): User
     $agent = User::factory()->withRole('agent')->identityVerified()->publishingEnabled()->create();
     $agent->profile->update(array_merge([
         'agency_name' => 'Agence Horizon',
-        'zone_coverage' => ['Makepe', 'Bonamoussadi'],
+        // References to the reviewed list (#167); the public still sees names.
+        'zone_coverage' => Location::query()->whereIn('name', ['Makepe Missoke', 'Bonamoussadi'])->orderByDesc('name')->pluck('uuid')->all(),
         'years_experience' => 6,
         'bio' => 'Ten years around Douala.',
     ], $profile));
@@ -49,7 +52,7 @@ it('shows a published agent to a guest', function () {
         ->assertJsonPath('data.id', $agent->uuid)
         ->assertJsonPath('data.profile.agency_name', 'Agence Horizon')
         ->assertJsonPath('data.profile.years_experience', 6)
-        ->assertJsonPath('data.profile.zone_coverage', ['Makepe', 'Bonamoussadi'])
+        ->assertJsonPath('data.profile.zone_coverage', ['Makepe Missoke', 'Bonamoussadi'])
         ->assertJsonPath('data.profile.bio', 'Ten years around Douala.');
 });
 

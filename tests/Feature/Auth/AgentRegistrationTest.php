@@ -2,10 +2,13 @@
 
 declare(strict_types=1);
 
+use App\Enums\LocationType;
 use App\Enums\UserRole;
+use App\Models\Location;
 use App\Models\MarketActivity;
 use App\Models\Property;
 use App\Models\User;
+use Database\Seeders\LocationSeeder;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
@@ -13,7 +16,7 @@ use Illuminate\Support\Facades\Notification;
 uses(RefreshDatabase::class);
 
 beforeEach(function () {
-    $this->seed(RoleSeeder::class);
+    $this->seed([RoleSeeder::class, LocationSeeder::class]);
     Notification::fake();
 });
 
@@ -26,8 +29,14 @@ function agentPayload(array $overrides = []): array
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'agency_name' => 'Nguema Immobilier',
-        'zone_coverage' => ['Bonanjo', 'Akwa'],
+        // Picked from the reviewed list, so references, not names (#167).
+        'zone_coverage' => [doualaNeighbourhoodUuid('Bonanjo'), doualaNeighbourhoodUuid('Akwa')],
     ], $overrides);
+}
+
+function doualaNeighbourhoodUuid(string $name): string
+{
+    return Location::query()->where('type', LocationType::Neighborhood)->where('name', $name)->valueOrFail('uuid');
 }
 
 // --- The hole #25 described ---
@@ -57,7 +66,7 @@ it('registers an agent with their business details', function () {
 
     expect($user->hasRole(UserRole::Agent->value))->toBeTrue()
         ->and($user->profile->agency_name)->toBe('Nguema Immobilier')
-        ->and($user->profile->zone_coverage)->toBe(['Bonanjo', 'Akwa']);
+        ->and($user->profile->zone_coverage)->toBe([doualaNeighbourhoodUuid('Bonanjo'), doualaNeighbourhoodUuid('Akwa')]);
 });
 
 it('starts every agent unable to publish', function () {

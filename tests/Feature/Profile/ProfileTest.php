@@ -5,9 +5,11 @@ declare(strict_types=1);
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
 use App\Events\Grants\ProfileCompleted;
+use App\Models\Location;
 use App\Models\Media;
 use App\Models\Profile;
 use App\Models\User;
+use Database\Seeders\LocationSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 
@@ -46,12 +48,15 @@ it('returns the authenticated user\'s own profile', function () {
 
 it('updates editable profile fields', function () {
     $user = User::factory()->create();
+    $this->seed(LocationSeeder::class);
+    $bonapriso = Location::query()->where('name', 'Bonapriso')->valueOrFail('uuid');
+    $akwa = Location::query()->where('name', 'Akwa')->valueOrFail('uuid');
 
     $this->actingAs($user)
         ->patchJson('/api/v1/profile', [
             'bio' => 'Seasoned agent covering Douala.',
             'agency_name' => 'Littoral Homes',
-            'zone_coverage' => ['Bonapriso', 'Akwa'],
+            'zone_coverage' => [$bonapriso, $akwa],
             'years_experience' => 7,
             'active_name' => ProfileActiveName::BUSINESS->value,
         ])
@@ -61,7 +66,7 @@ it('updates editable profile fields', function () {
 
     expect($user->profile->fresh())
         ->bio->toBe('Seasoned agent covering Douala.')
-        ->zone_coverage->toBe(['Bonapriso', 'Akwa'])
+        ->zone_coverage->toBe([$bonapriso, $akwa])
         ->active_name->toBe(ProfileActiveName::BUSINESS);
 });
 
