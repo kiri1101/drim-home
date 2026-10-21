@@ -28,7 +28,7 @@ it('seeds the Cameroon location tree with coordinates', function (): void {
     $neighbourhoods = Location::query()->where('parent_id', $douala->id)->get();
 
     expect($neighbourhoods)->not->toBeEmpty()
-        ->and($neighbourhoods->pluck('name'))->toContain('Makepe');
+        ->and($neighbourhoods->pluck('name'))->toContain('Makepe Missoke');
 });
 
 it('seeds amenities under existing categories without touching admin-owned flags', function (): void {
@@ -52,7 +52,10 @@ it('is idempotent: seeding twice creates no duplicates', function (): void {
     $this->seed(LocationSeeder::class);
     $this->seed(AmenitySeeder::class);
 
-    expect(Location::count())->toBe(15);
+    // The reviewed Douala list (#167), plus Cameroon and Douala themselves.
+    $doualaNeighbourhoods = count(file(database_path('seeders/data/douala-neighbourhoods.csv'), FILE_SKIP_EMPTY_LINES)) - 1;
+
+    expect(Location::count())->toBe($doualaNeighbourhoods + 2);
 
     $amenities = Amenity::count();
 
@@ -63,9 +66,9 @@ it('is idempotent: seeding twice creates no duplicates', function (): void {
     $douala = Location::where('name', 'Douala')->firstOrFail();
     $neighbourhoods = Location::where('type', 'neighborhood')->get();
 
-    expect(Location::count())->toBe(15)
+    expect(Location::count())->toBe($doualaNeighbourhoods + 2)
         ->and($douala->parent_id)->toBe($cameroon->id)
-        ->and($neighbourhoods)->toHaveCount(13)
+        ->and($neighbourhoods)->toHaveCount($doualaNeighbourhoods)
         ->and($neighbourhoods->pluck('parent_id')->unique()->all())->toBe([$douala->id])
         ->and($neighbourhoods->whereNull('lat')->count())->toBe(0)
         ->and($neighbourhoods->whereNull('long')->count())->toBe(0)
@@ -79,7 +82,7 @@ it('leaves soft-deleted rows deleted and does not duplicate or throw', function 
     $this->seed(AmenitySeeder::class);
 
     Amenity::where('name', 'Piscine')->firstOrFail()->delete();
-    Location::where('name', 'Makepe')->firstOrFail()->delete();
+    Location::where('name', 'Makepe Missoke')->firstOrFail()->delete();
     $locations = Location::withTrashed()->count();
     $amenities = Amenity::withTrashed()->count();
 
@@ -89,7 +92,7 @@ it('leaves soft-deleted rows deleted and does not duplicate or throw', function 
     expect(Amenity::withTrashed()->count())->toBe($amenities)
         ->and(Amenity::where('name', 'Piscine')->count())->toBe(0)
         ->and(Location::withTrashed()->count())->toBe($locations)
-        ->and(Location::where('name', 'Makepe')->count())->toBe(0);
+        ->and(Location::where('name', 'Makepe Missoke')->count())->toBe(0);
 });
 
 it('gives every reference row the uuid of its natural key, so a fresh seed reproduces it', function (): void {
@@ -110,6 +113,7 @@ it('gives every reference row the uuid of its natural key, so a fresh seed repro
     expect($cameroon->uuid)->toBe(ReferenceUuid::for('locations', 'Cameroon'))
         ->and($douala->uuid)->toBe(ReferenceUuid::for('locations', 'Cameroon/Douala'));
 
+    // A neighbourhood the review renamed keeps the uuid of its old name (#167).
     Location::query()->where('parent_id', $douala->id)->get()->each(fn (Location $hood) => expect($hood->uuid)
-        ->toBe(ReferenceUuid::for('locations', "Cameroon/Douala/{$hood->name}")));
+        ->toBe(ReferenceUuid::for('locations', 'Cameroon/Douala/'.(LocationSeeder::PINNED_AS[$hood->name] ?? $hood->name))));
 });

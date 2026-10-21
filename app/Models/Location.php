@@ -21,13 +21,14 @@ use Illuminate\Support\Carbon;
  * @property int|null $parent_id
  * @property LocationType $type
  * @property string $name
+ * @property list<string>|null $aliases Other names it goes by; null until set (#167).
  * @property string|null $lat
  * @property string|null $long
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property Carbon|null $deleted_at
  */
-#[Fillable(['parent_id', 'type', 'name', 'lat', 'long'])]
+#[Fillable(['parent_id', 'type', 'name', 'aliases', 'lat', 'long'])]
 class Location extends Model
 {
     use BumpsCatalogueCache, HasFactory, HasUuid, SoftDeletes;
@@ -39,6 +40,7 @@ class Location extends Model
     {
         return [
             'type' => LocationType::class,
+            'aliases' => 'array',
         ];
     }
 
