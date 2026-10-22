@@ -62,3 +62,18 @@ it('checks the php that runs the command', function (): void {
     $this->artisan('app:verify-production-safety')
         ->expectsOutputToContain('PHP '.PHP_VERSION.' ');
 });
+
+/*
+ * composer.json's floor is the first line of defence: Composer refuses to
+ * install, and the autoloader refuses to run, on an older PHP, on every
+ * machine. It must never fall behind the guard's fixed 8.4 release, so the
+ * next PHP security release raises both.
+ */
+it('keeps composer\'s php floor at or above the guard\'s fixed 8.4 release', function (): void {
+    $constraint = json_decode((string) file_get_contents(base_path('composer.json')), true)['require']['php'];
+    $floor = PhpSecurityFloor::FIXED_RELEASES['8.4'];
+
+    expect($constraint)->toMatch('/^\^\d+\.\d+\.\d+$/')
+        ->and(version_compare(ltrim($constraint, '^'), $floor, '>='))
+        ->toBeTrue("composer.json requires php {$constraint}, below the guard's fixed 8.4 release {$floor}.");
+});
