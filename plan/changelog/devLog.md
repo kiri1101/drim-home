@@ -4,6 +4,58 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-22] The deploy guard refuses a PHP without the php2shell fixes (#248)
+
+**Scope:**
+- the new `App\Services\Security\PhpSecurityFloor`;
+- `VerifyProductionSafety` (Check 10);
+- the new `tests/Feature/Security/PhpSecurityFloorTest.php`.
+
+### Why
+
+On 2026-10-21 PHP fixed **CVE-2026-109618** (RCE via OOM corruption) and **CVE-2026-109619** (RCE via stale global state), which researchers dubbed "php2shell". Both are rated CVSS v4.0 9.2, and both let anyone run code on a PHP server without signing in. Exploitation was reported from the day of disclosure. php.net: "There are no complete mitigations, updating is the only safe choice."
+
+Nothing stopped this app from being deployed on a vulnerable PHP:
+- `composer.json` allows `^8.3`;
+- the guard never looked at the version.
+
+On the day, the dev PC itself served the app through php-cgi 8.4.19.
+
+### What
+
+- **`PhpSecurityFloor::FIXED_RELEASES`** maps each minor version to its first fixed release: 8.3.36, 8.4.27 and 8.5.12.
+  - **Check 10** fails the deploy below that release.
+  - **It also fails on a minor version missing from the table** (8.2, a future 8.6, an unparseable string). A new PHP version is added deliberately, once someone has checked it carries the fixes, rather than passing silently.
+  - **The next PHP security release** is one line in the table, plus `REASON`.
+- **The whole version string goes to `version_compare()`.** A distribution's build tag starts with a digit (`8.4.27-1+ubuntu24.04.1+deb.sury.org+1`), so it ranks above the bare release. A pre-release (`8.4.27RC1`) ranks below it and fails, rightly: a release candidate may predate an embargoed fix.
+  - A first version compared only the leading `major.minor.patch`. Mutation testing showed that bought nothing for build tags, and it let `8.4.27RC1` through.
+- **The command gets the class through `handle()` injection** (documented Laravel behaviour). Its default is the running `PHP_VERSION`; tests bind an instance naming the version, so the suite's own PHP doesn't decide the outcome.
+
+### Decisions worth knowing
+
+- **A distribution's backported fix is refused.** Debian or Ubuntu sometimes patch a CVE without changing the upstream version number, and the guard can't tell such a build is fixed. Deploy on upstream version numbers (Ondřej Surý's packages or the official images). If a distribution's own PHP is ever chosen, add an explicit override for that exact build, then.
+- **`composer.json` is unchanged.** Raising its floor to `^8.4.27` would also refuse vulnerable PHP on developers' machines, but it's a dependency change and waits for approval.
+
+### Tests
+
+`PhpSecurityFloorTest`, 15 cases:
+- each side of each threshold;
+- a release candidate of the fixed release;
+- distribution builds of a fixed and a vulnerable release;
+- an unknown minor version and a garbage version string;
+- "checks the PHP that runs the command".
+
+Five mutations each turned a test red:
+- the fixed release counted as vulnerable;
+- the 8.4 floor one release too low;
+- an unknown minor version passing;
+- only the leading `major.minor.patch` compared;
+- a hard-coded version in place of the running one.
+
+A sixth, Check 10 printing `[FAIL]` without failing the deploy, **stays green**. Scramble is installed wherever the tests run, so the command always fails there, and no test can see whether a check blocks the deploy. The same is true of Checks 1–9. Filed as #249.
+
+---
+
 ## [2026-10-21] Phase C2, neighbourhoods: the reviewed Douala list, aliases, agent areas as references (#167)
 
 **Scope:** `feat/c2-neighbourhoods`.
