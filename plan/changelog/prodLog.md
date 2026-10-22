@@ -4,6 +4,20 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-22] SECURITY: dependency update (#251)
+
+### TL;DR
+
+**`composer install --no-dev` picks it up. No migration, no env change.**
+
+- Laravel goes from 13.19 to **13.38**.
+- Fixed: a ReDoS that any request's `Cache-Control` header could trigger (symfony/http-foundation 8.1.9), a commonmark DoS (2.10.4), a phpseclib private-key leak (3.0.57), and Laravel's debug-page XSS (13.30+).
+- `composer audit` is clean.
+
+**Restart PHP-FPM, the queue workers and Reverb after deploying,** so no long-running process keeps the old framework in memory.
+
+---
+
 ## [2026-10-22] Composer now requires PHP 8.4.27 or later
 
 ### TL;DR
