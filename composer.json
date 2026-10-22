@@ -6,7 +6,7 @@
     "keywords": ["laravel", "framework"],
     "license": "MIT",
     "require": {
-        "php": "^8.3",
+        "php": "^8.4.27",
         "geoip2/geoip2": "^3.3",
         "giggsey/libphonenumber-for-php": "^9.0",
         "intervention/image": "^4.3",
