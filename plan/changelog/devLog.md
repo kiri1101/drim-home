@@ -4,6 +4,50 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-22] Dependency security update: 6 advisories in 5 packages (#251)
+
+**Scope:** `composer.lock` only: 52 packages updated, 1 added, none removed. The user approved the update on 2026-10-22.
+
+### Why
+
+`composer audit` reported 6 advisories in 5 locked packages, found while raising the PHP floor (#252):
+
+| Package | Was | Now | Advisory |
+|---|---|---|---|
+| symfony/http-foundation | v8.1.1 | **v8.1.9** | CVE-2026-108082: ReDoS in `HeaderUtils::split()`, reachable through any request's `Cache-Control` header |
+| league/commonmark | 2.10.0 | **2.10.4** | GHSA-3q6v-r5mr-hxv8: quadratic-time DoS in the GFM table extension (high); GHSA-97jj-33gv-5xf9: DisallowedRawHtml bypass (medium) |
+| phpseclib/phpseclib | 3.0.55 | **3.0.57** | CVE-2026-84308: non-constant-time X25519, private-key recovery |
+| laravel/framework | v13.19.0 | **v13.38.0** | CVE-2026-102279: XSS in the debug page (low: debug is off in production) |
+| symfony/yaml (dev only) | v8.1.1 | **v8.1.9** | CVE-2026-109413: unbounded recursion crashes the process |
+
+### What
+
+- **The update command:** `composer update laravel/framework league/commonmark phpseclib/phpseclib symfony/http-foundation symfony/yaml --with-dependencies`, run on PHP 8.4.27.
+- **`--with-dependencies` brought** the rest of the Symfony 8.1 patch line, Guzzle 7.16, Carbon 3.15, Monolog 3.12, the Symfony polyfills 1.43, and so on. Every one stays inside its existing constraint; `composer.json` is untouched.
+- **New package:** `symfony/polyfill-time`, a new dependency of the updated Symfony components.
+- **After the update:**
+  - `composer audit` reports no advisories;
+  - `composer install --dry-run` reports nothing to install, so `vendor/` matches the lock;
+  - the app boots on Laravel 13.38.0.
+
+### Also updated: Scramble, which couldn't analyse Laravel 13.38
+
+After the update the full suite died, about 111 tests in, with a fatal "Allowed memory size of 536870912 bytes exhausted". The cause was Scramble 0.13.31 analysing the new framework (`ClassDefinition::findReflectionMethod()`), in `ApiDocsTest`, which builds the OpenAPI spec.
+
+`composer update dedoc/scramble --with-dependencies` took it to **0.13.49** (2026-10-18), within the existing `^0.13.22`, and `ApiDocsTest` passed again, 5/5. The same 13.38 framework failed with 0.13.31 and passes with 0.13.49.
+
+Moved with it:
+- `myclabs/deep-copy` 1.14.0, `phpstan/phpdoc-parser` 2.3.6 and `spatie/laravel-package-tools` 1.93.3, all development-only;
+- `nikic/php-parser` 5.9.0. It's a production package, but only through `psy/psysh` (`artisan tinker`), never on a web request's path.
+
+Scramble is a development tool, but it wasn't in the user's list, so the PR says so.
+
+### Not here
+
+Running `composer audit` in CI, so the next advisory doesn't sit unnoticed for weeks, is split out as #253. It's a CI policy decision: should an advisory fail unrelated PRs, or should a nightly job open an issue?
+
+---
+
 ## [2026-10-22] Composer requires PHP 8.4.27 or later (#248 follow-up)
 
 **Scope:** `composer.json`, `composer.lock`, `tests/Feature/Security/PhpSecurityFloorTest.php`.
