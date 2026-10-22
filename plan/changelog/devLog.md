@@ -4,6 +4,27 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-10-22] Composer requires PHP 8.4.27 or later (#248 follow-up)
+
+**Scope:** `composer.json`, `composer.lock`, `tests/Feature/Security/PhpSecurityFloorTest.php`.
+
+### Why
+
+The deploy guard (#248, PR #250) only runs at deploy time. Composer's own platform check reaches every machine: `composer install` refuses an older PHP, and the generated `vendor/composer/platform_check.php` stops the app from booting on one. The floor was `^8.3`, which let any vulnerable 8.3 or 8.4 through. The user approved raising it (2026-10-22).
+
+### What
+
+- **`"php": "^8.4.27"`.** The project already runs PHP 8.4 (CLAUDE.md), so this excludes 8.3, which the app never targeted, and every 8.4 without the php2shell fixes.
+  - The guard stays the precise check: `^8.4.27` still admits 8.5.0–8.5.11, which Check 10 refuses.
+- **`composer.lock`** was updated with `composer update --lock --no-install`, which changed no package version or commit. Composer also refreshed two repository URLs: `firebase/php-jwt` → `googleapis/php-jwt` and `vlucas/phpdotenv` → `phpdotenv/phpdotenv`. They're the same commits under a new organisation.
+- **A new test** fails when `composer.json`'s floor falls below `PhpSecurityFloor::FIXED_RELEASES['8.4']`. The next PHP security release therefore raises both together.
+
+### Found along the way
+
+`composer audit` reports 6 advisories in 5 packages, filed as **#251**. The most relevant is a ReDoS in `symfony/http-foundation` reachable through the `Cache-Control` request header. They're not fixed here: it's a separate dependency update.
+
+---
+
 ## [2026-10-22] The deploy guard refuses a PHP without the php2shell fixes (#248)
 
 **Scope:**

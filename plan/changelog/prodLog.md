@@ -4,6 +4,19 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-22] Composer now requires PHP 8.4.27 or later
+
+### TL;DR
+
+**Upgrade PHP before running `composer install`.** On anything older, `composer install` refuses to run, and an app whose autoloader was built for this floor won't boot.
+
+- This applies to every machine: test and production servers, and developers' PCs.
+- 8.3 is no longer accepted at all.
+- The steps are in the 2026-10-22 SECURITY entry below.
+- No migration, no env change.
+
+---
+
 ## [2026-10-22] SECURITY: PHP must be 8.4.27 or later (php2shell, CVE-2026-109618, CVE-2026-109619) (#248)
 
 ### TL;DR
