@@ -4,6 +4,34 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-10-22] SECURITY: PHP must be 8.4.27 or later (php2shell, CVE-2026-109618, CVE-2026-109619) (#248)
+
+### TL;DR
+
+**Upgrade PHP on every server before deploying.** `app:verify-production-safety` now fails the deploy on a PHP without these fixes.
+
+### Why
+
+Two critical vulnerabilities in PHP itself, fixed on 2026-10-21 and exploited in the wild, let anyone run code on the server without signing in (CVSS v4.0 9.2). The PHP project lists no complete mitigation; only upgrading fixes them.
+
+### What to do on each VPS (test and production)
+
+1. Upgrade PHP to **8.4.27 or later** (8.3.36 and 8.5.12 are the fixed releases of the neighbouring versions). With Ondřej Surý's packages:
+   ```
+   sudo apt update && sudo apt install --only-upgrade 'php8.4*'
+   php -v
+   ```
+   `php -v` must show 8.4.27 or later.
+2. Restart PHP-FPM so the workers load the new build: `sudo systemctl restart php8.4-fpm`. Also restart the queue workers and anything else that keeps PHP running, such as Reverb and Horizon or Supervisor programs; they keep the old binary until they restart.
+3. Deploy as usual. Check 10 prints `[PASS] PHP 8.4.x has the security fixes this guard knows of.`
+
+### Notes
+
+- **A distribution's own PHP with a backported fix is refused,** because its version number stays below the fixed release. Use upstream version numbers.
+- **Upgrading to a new minor version** (such as 8.6) means adding it to `App\Services\Security\PhpSecurityFloor::FIXED_RELEASES` first. Until then the guard fails on purpose.
+
+---
+
 ## [2026-10-21] Phase C2, neighbourhoods: 97 Douala neighbourhoods, agent areas as references (#167)
 
 ### TL;DR

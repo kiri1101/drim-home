@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Services\Security\PhpSecurityFloor;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +15,8 @@ use Throwable;
  * Deployment guard: asserts that nothing which is safe only in development has
  * followed the code into production — dev packages, debug output, placeholder
  * credentials from `.env.example`, or developer origins on the CORS allow-list —
- * and that the last migration run did not leave the schema damaged.
+ * that the last migration run did not leave the schema damaged, and that PHP
+ * itself has the critical security fixes (#248).
  *
  * Run as part of the deploy pipeline: `php artisan app:verify-production-safety`
  * Returns exit code 1 if any check fails — blocks deployment.
@@ -26,9 +28,9 @@ class VerifyProductionSafety extends Command
 
     protected $signature = 'app:verify-production-safety';
 
-    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins)';
+    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins, a patched PHP)';
 
-    public function handle(): int
+    public function handle(PhpSecurityFloor $php): int
     {
         $failed = false;
 
@@ -132,6 +134,16 @@ class VerifyProductionSafety extends Command
         if ($this->storeDriver((string) config('cache.default')) === 'redis'
             && $this->redisSetting($this->storeConnection((string) config('cache.default')), 'maxmemory') === '0') {
             $this->warn('[WARN] The cache\'s Redis instance has no maxmemory cap: every distinct search adds entries. Set maxmemory with maxmemory-policy allkeys-lru.');
+        }
+
+        // Check 10: PHP has the critical security fixes, which only an upgrade brings (#248)
+        $phpProblem = $php->problem();
+
+        if ($phpProblem !== null) {
+            $this->error("[FAIL] {$phpProblem}");
+            $failed = true;
+        } else {
+            $this->info("[PASS] PHP {$php->running} has the security fixes this guard knows of.");
         }
 
         if ($failed) {
