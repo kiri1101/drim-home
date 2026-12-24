@@ -4,6 +4,14 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-24] The API documentation no longer promises escrow (#268)
+
+**Scope:** `config/scramble.php` and the test that reads its title, text only.
+
+The introduction still advertised "escrow-protected visits". The platform stopped handling transaction money in Phase 14, so that protection doesn't exist. It now reads "Verified agents, visit requests, and real-time chat." The documentation also says DrymHome instead of Drim Home, like the home page and the emails.
+
+---
+
 ## [2026-12-24] A home page for the API, and Swagger really closed in production (#269)
 
 **Scope:** `/`, `HomeController`, `lang/fr/home.php`, `resources/home/`, `public/home/`, `AppServiceProvider`, two test files.

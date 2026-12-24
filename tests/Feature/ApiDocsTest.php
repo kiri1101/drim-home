@@ -19,7 +19,7 @@ it('serves the docs ui page on local environment', function () {
 it('serves the openapi json spec on local environment', function () {
     $this->getJson('/docs/api.json')
         ->assertOk()
-        ->assertJsonFragment(['title' => 'Drim Home API']);
+        ->assertJsonFragment(['title' => 'DrymHome API']);
 });
 
 it('includes sanctum bearer security scheme in openapi spec', function () {
