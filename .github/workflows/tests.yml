@@ -34,7 +34,7 @@ jobs:
 
     services:
       postgres:
-        image: postgres:16
+        image: postgres:16.16
         env:
           POSTGRES_DB: drim_home_test
           POSTGRES_USER: postgres
@@ -46,12 +46,12 @@ jobs:
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5
-      redis:
-        image: redis:8
+      valkey:
+        image: valkey/valkey:9.1.5
         ports:
           - 6379:6379
         options: >-
-          --health-cmd "redis-cli ping"
+          --health-cmd "valkey-cli ping"
           --health-interval 10s
           --health-timeout 5s
           --health-retries 5

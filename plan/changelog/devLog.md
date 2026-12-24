@@ -4,6 +4,36 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-24] Local development moves to Docker, and Redis to Valkey
+
+**Scope:** `compose.yaml`, `docker/`, `.dockerignore`, the CI workflow, `.env.example`, README, `CLAUDE.md`, one test. No application code.
+
+### Why
+
+Laragon was removed from the development PC. Redis moved to restrictive licences in 2024 (Redis 8 added AGPLv3 as an option); Valkey is the BSD-licensed fork. Both were the user's decisions.
+
+### What
+
+- **Services:** PHP 8.4.29-FPM, nginx 1.30.3, PostgreSQL 16.16, Valkey 9.1.5 and Mailpit. The queue worker, scheduler and Reverb start with `--profile workers`.
+- **`vendor/` lives in a Docker volume,** because reading 17,000 small files through the Windows drive is slow. The `vendor` service runs `composer install` before the app starts.
+- **Ports are published on 127.0.0.1 only.** nginx therefore reports every caller as 127.0.0.1, which is true, and which keeps the default `TRUSTED_PROXIES` working for the Nuxt server.
+- **CI** uses `valkey/valkey:9.1.5` and `postgres:16.16`, the same versions as development. Laravel's `redis` driver, the `REDIS_*` variables and phpredis keep their names.
+- **`.env.example`:** `FRONTEND_URL` now comes before the lines that use it. Before, the OAuth redirect addresses contained the literal text `${FRONTEND_URL}`.
+
+### Keeping the tests away from the development database
+
+`phpunit.xml` doesn't force its values, so a variable set on a container wins over it. `DB_DATABASE` on the app container would have pointed `RefreshDatabase` at the development database and wiped it.
+
+- The development containers set no variable that `phpunit.xml` pins. `DockerEnvironmentTest` checks this.
+- The `tests` service has its own in-memory PostgreSQL and Valkey servers, on a network that can't reach the development ones. It runs on a copy of the code, with `.env.example` as its settings.
+- `SHARD=1/4` runs one part of the suite. Each part has its own database and its own Valkey server, since `RedisCacheStoreTest` pins the database numbers.
+
+### A test that depended on the tests before it
+
+`SearchIndexTest` failed after other tests in the same run and passed alone. Their rolled-back rows shift PostgreSQL's cost estimates until a full sort of 50 rows looks cheaper than the index. The test now also sets `enable_sort = off`, as it already did with sequential scans, so it asks only whether the index can deliver the order. With `created_at` removed from the index it still fails.
+
+---
+
 ## [2026-10-22] Dependency security update: 6 advisories in 5 packages (#251)
 
 **Scope:** `composer.lock` only: 52 packages updated, 1 added, none removed. The user approved the update on 2026-10-22.

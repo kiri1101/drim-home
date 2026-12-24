@@ -96,6 +96,7 @@ it('serves the geo-fenced browse from the composite index with at most an increm
     // is the question the finding actually asks. Scoped to the transaction the
     // test already runs in, so it cannot leak into another test.
     DB::statement('SET LOCAL enable_seqscan = off');
+    DB::statement('SET LOCAL enable_sort = off');
 
     $countryId = Country::query()->orderBy('id')->value('id');
 

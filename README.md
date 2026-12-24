@@ -7,6 +7,35 @@
 <a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
 </p>
 
+## Local development with Docker
+
+You need Docker Desktop, and a `.env` file copied from `.env.example`. Run the commands from this folder, in PowerShell or Git Bash.
+
+| Task | Command |
+|---|---|
+| Build the PHP image (first time, or after changing `docker/php`) | `docker compose build app` |
+| Start the API, database, Valkey and Mailpit | `docker compose up -d` |
+| Also start the queue worker, scheduler and Reverb | `docker compose --profile workers up -d` |
+| Run an Artisan command | `docker compose exec app php artisan migrate` |
+| Run Composer | `docker compose run --rm app composer install` |
+| Run the whole test suite | `docker compose run --rm tests` |
+| Run some tests | `docker compose run --rm tests sh /src/docker/tests/run.sh --filter=CatalogueCache` |
+| Run one quarter of the suite | `docker compose run --rm -e SHARD=1/4 tests` |
+| Stop everything and keep the data | `docker compose --profile workers --profile tests down` |
+
+| Service | Address on this PC |
+|---|---|
+| API | http://localhost:8000 |
+| Mailpit (caught emails) | http://localhost:8025 |
+| PostgreSQL 16.16 | `127.0.0.1:5433` |
+| Valkey 9.1.5 | `127.0.0.1:6380` |
+| Reverb | `127.0.0.1:8085` |
+
+- **`docker compose down -v` deletes the development database.** Leave out `-v` to keep it.
+- The containers replace the host names, ports and local URLs from `.env`. Every other setting still comes from `.env`.
+- Mailpit receives emails only when `.env` has `MAIL_MAILER=smtp`. With `log`, they go to `storage/logs`.
+- Tests run on a copy of the code, against a separate in-memory PostgreSQL server that can't reach the development database.
+
 ## About Laravel
 
 Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
