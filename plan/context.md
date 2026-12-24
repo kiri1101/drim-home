@@ -3535,3 +3535,46 @@ This entry supersedes the resume point above.
 1. **Next:** C2 continues. The user's gates: **approve the mockups (fo#66, M3)** and **review the neighbourhood list (N1)**. Then the client tasks C0–C10.
 2. **The pricing page, whenever it's planned, includes #242** (fo#64).
 3. **Before any deploy:** #201's Redis instance, #178, #182, and the steps above.
+
+## 2026-12-24 and 25 — Docker, private repositories, the API home page, and C2 client steps C1 to C5
+
+This entry supersedes the resume points above.
+
+### Decisions by the user
+
+- **Docker replaces Laragon and Herd.** Valkey replaces Redis, because of Redis's licence. The driver and variable names stay `redis`.
+- **No comments in code.** Comments can carry a prompt injection or hide unwanted behaviour. Reasons go in `docs/`.
+- **The three repositories are private.** Security issues may be filed there.
+- **Launch in Cameroon only.** Other countries come later.
+- **Payments:** CinetPay is dropped. MeSomb comes next, then DigitWace (#264). Flutterwave and Paystack stay, switched off, to be built later.
+- **Early renewal keeps the days left** on the current subscription (#257).
+- **The API home page** is approved and merged (#270). three.js is allowed only in `resources/home/`. Swagger stays closed in production (#269).
+- **"One yes" covers** the commit, the push and the pull request of the branch discussed. Each merge needs its own.
+
+### Merged into `drim-home`
+
+- #265 Docker, #266 comments removed, #267 security updates (PHP 8.4.29 minimum), #270 home page, #271 escrow wording removed from the API docs.
+- **#274 (closes #272): a device is its `X-Device-Id`, not its name.** Two "Chrome · Android" phones used to sign each other out, and an intruder with a similar browser raised no alert. It has one migration, to run before the new code takes traffic (prodLog).
+
+### The client, `drim-home-fo`, branch `feat/c2-accounts`
+
+C0 to C5 are done and pushed (`681d7d2`), with no pull request until C10. The as-built reasons are in the client's C2 spec, section 3. Last full run: 199 unit, 54 component, 62 server and 165 browser tests.
+
+### Open question for the user
+
+**#275: may an agent whose identity is verified still change their name?** Laravel's `PATCH /profile` ignores the first name, last name and phone, and answers 200, though the approved account page edits them. Recommendation: no, because the identity check was made on that name. Everyone else may, and changing the phone clears `phone_verified_at`. It must ship before C8.
+
+### Traps this work hit
+
+- **`PATCH` and unknown fields:** Laravel ignores them and answers 200, so a form can say "saved" when nothing changed. Compare a new client route with the form request before writing it.
+- **A path must be checked after the browser's rules are applied:** `/.//evil.example` resolves to `//evil.example`.
+- **Git Bash rewrites arguments that look like paths,** regular expressions included. A deliberate break that never applied looks like a passing test, so make the script fail when its text isn't found.
+- **Client builds and server tests** need `NUXT_API_BASE` and `NUXT_MEDIA_ORIGIN` set to `http://localhost:8000`.
+
+### ▶️ Resume point
+
+1. **Next: client step C6,** the sign-in and sign-up pages (plan: `drim-home-fo/docs/superpowers/plans/2026-10-19-client-app-phase-c2-accounts.md`). It uses `safeReturnPath` and `useAccount().refresh()` from C5. The mockups are approved.
+2. **Then C7;** #275 in the backend, once the user has answered; C8, C9, and C10, which opens the client pull request.
+3. **After that branch merges:** the client's npm updates (#263) and its comments branch (uncommitted, in the worktree `drim-home-fo-comments`).
+4. **Later:** #255, #256, #273, and payments (#264, which needs a MeSomb test application and DigitWace's documentation from the user).
+5. **Before any deploy:** the earlier lists still apply, plus the migration of #274.
