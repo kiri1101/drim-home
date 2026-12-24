@@ -6,14 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 12.1 — append-only audit trail for mutating admin actions
-     * (suspend/reactivate, role changes, manual grants, campaign + setting
-     * edits). One row per action, never edited or deleted. `action` is a slug
-     * string (frontend maps copy, same convention as notification types).
-     * `target` is a nullable morph so a single table covers actions against
-     * users, campaigns, notification types, settings, etc.
-     */
     public function up(): void
     {
         Schema::create('admin_audit_logs', function (Blueprint $table): void {

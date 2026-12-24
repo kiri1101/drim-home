@@ -2,15 +2,6 @@
 
 declare(strict_types=1);
 
-/*
- * Laravel's validation messages, in French (#223). The client shows a field's
- * message as Laravel sends it, so this file is user-facing copy.
- *
- * Messages say "Le champ :attribute …" rather than agreeing with the field's
- * gender, because :attribute is filled in at run time ("le champ adresse
- * e-mail", "le champ nom"). A field that needs a sentence of its own gets one
- * under `custom`, as `email.unique` does.
- */
 return [
 
     'accepted' => 'Le champ :attribute doit être accepté.',
@@ -176,13 +167,8 @@ return [
         ],
     ],
 
-    // NeighbourhoodReference (#167): the value isn't a neighbourhood of the list.
     'neighbourhood_reference' => 'Ce quartier n’est pas dans la liste.',
 
-    /*
-     * The fields as people know them, so a message reads "le champ prénom",
-     * never "le champ first_name".
-     */
     'attributes' => [
         'email' => 'adresse e-mail',
         'password' => 'mot de passe',

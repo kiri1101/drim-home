@@ -1,0 +1,159 @@
+# Environment variables
+
+What the settings in `.env.example` mean. That file holds values only.
+
+## General
+
+⚠️ This file is a LOCAL development template, not a production starting point.
+It intentionally ships APP_DEBUG=true and placeholder Reverb credentials.
+Before deploying, run `php artisan app:verify-production-safety` — it exits
+non-zero on debug output, placeholder secrets and developer CORS origins.
+
+## `APP_NAME`
+
+The account emails sign off with this name and are sent from it (MAIL_FROM_NAME).
+
+## `TRUSTED_PROXIES`
+
+Addresses allowed to set X-Forwarded-For and X-Device-Id: the Nuxt server and
+any reverse proxy in front of Laravel. Comma-separated. Never "*".
+
+## `API_RATE_LIMIT_PER_MINUTE`
+
+Rate limits, in requests per minute (config/throttle.php). CI raises them.
+
+## `ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE`
+
+The per-IP ceiling over sign-in, sign-up and password recovery, which count
+per device below it (#224).
+
+## `APP_LOCALE`
+
+French first (#223): messages, validation errors and account emails come from
+lang/fr. Strings not translated there fall back to English.
+
+## `APP_MAINTENANCE_DRIVER`
+
+Optional: `APP_MAINTENANCE_STORE=database`
+
+## General
+
+Optional: `PHP_CLI_SERVER_WORKERS=4`
+
+## `SLOW_QUERY_THRESHOLD_MS`
+
+The slow-queries log (config/monitoring.php), in milliseconds: one query over
+the threshold, or a request/command/job whose queries add up past the budget.
+
+## `QUERY_BUDGET_MS`
+
+Optional: `LOG_SLOW_QUERIES_DAYS=14`
+
+## `CACHE_STORE`
+
+Redis since Phase C1: the catalogue cache and the rate limiter. Needs phpredis.
+
+## `CATALOGUE_CACHE_TTL`
+
+The public catalogue cache, in seconds (config/catalogue.php). 0 turns it off.
+
+Optional: `CACHE_PREFIX=`
+
+## General
+
+The rate limiter's own Redis connection (#201). Unset, it uses the server
+above, database 2: fine locally. In production point it at a SECOND Redis
+instance with maxmemory-policy noeviction; the cache's instance evicts, and
+eviction would reset the counters. app:verify-production-safety checks it.
+
+Optional: `CACHE_LIMITER_STORE=limiter`, `REDIS_LIMITER_HOST=127.0.0.1`, `REDIS_LIMITER_PORT=6380`, `REDIS_LIMITER_PASSWORD=`, `REDIS_LIMITER_DB=0`
+
+## `MAIL_MAILER`
+
+Mail is on the critical path since email verification landed: registration is
+unusable if delivery fails. `log` is fine for a throwaway local run, but use a
+real SMTP sandbox (Mailtrap) to actually exercise the flow. Production transport
+is chosen per environment — set MAIL_MAILER=smtp with real credentials there.
+
+## `GOOGLE_CLIENT_ID`
+
+OAuth providers — redirect URIs point to the Nuxt callback page, not Laravel.
+The browser is sent to the provider, then back to Nuxt, then Nuxt POSTs
+{code, state} to /api/v1/auth/social/{provider}/callback for token exchange.
+
+## `CINETPAY_API_KEY`
+
+CinetPay (payment gateway)
+
+## `FRONTEND_URL`
+
+Frontend URL — EXACTLY ONE absolute origin, no path, no trailing segments.
+
+Six call sites read this. Only config/cors.php splits it on commas; the other
+five concatenate it as a string — the email-verification and email-change
+redirects, the password-reset link that goes out by email, the OAuth callback
+URIs, and the payment open-redirect allow-host. A comma-separated value passes
+the CORS check (the one a human tests in a browser) while silently producing
+malformed URLs in the other five. `app:verify-production-safety` now rejects it.
+
+Multiple frontend origins belong in CORS_ALLOWED_ORIGINS below.
+
+## `CORS_ALLOWED_ORIGINS`
+
+Comma-separated CORS allow-list. Falls back to FRONTEND_URL when unset.
+Production must list only real frontend origins — the deploy guard rejects
+localhost and 127.0.0.1 here.
+
+## General
+
+API Documentation (Scramble — require-dev only, absent in production)
+Docs available at /docs/api (local: open, test: admin-only, production: disabled)
+
+Optional: `API_VERSION=1.0.0`
+
+## `VERIFICATION_HASH_PEPPER`
+
+Identity verification — HMAC pepper for document number hashing.
+Generate with: php -r "echo bin2hex(random_bytes(32));"
+64-char hex (32 bytes). Required outside local/testing. Never rotate without a rehash plan.
+
+## `SANCTUM_TOKEN_TTL_MINUTES`
+
+Sanctum token TTL in minutes. Default 30 days (43200). Set to null in config to disable expiry.
+
+## General
+
+Prefix stamped on every issued token so secret scanners can recognise a leak.
+Defaults to "drymh_" in config/sanctum.php; override only to re-brand.
+Changing it does not invalidate existing tokens.
+
+Optional: `SANCTUM_TOKEN_PREFIX=drymh_`
+
+## `OAUTH_STATE_TTL_SECONDS`
+
+OAuth state signing — HMAC TTL for the signed state nonce returned by /auth/social/{provider}/redirect.
+
+## `OAUTH_ALLOWED_REDIRECT_URIS`
+
+OAuth callback URL allowlist — comma-separated absolute URLs the Nuxt callback page may redirect from.
+
+## `MAXMIND_ACCOUNT_ID`
+
+MaxMind GeoLite2 — IP-based country inference fallback at registration.
+Free signup at https://www.maxmind.com/en/geolite2/signup. Generate a license key per
+environment (drim-home-dev, drim-home-test, drim-home-prod) in the account portal.
+Required outside local/testing. The .mmdb is downloaded by `php artisan geoip:update`
+(scheduled weekly Tuesday 03:00) into MAXMIND_GEOIP_DB_PATH — gitignored.
+
+## `MAXMIND_GEOIP_EDITION_ID`
+
+Defaults to storage/app/private/geoip/GeoLite2-Country.mmdb if unset.
+
+Optional: `MAXMIND_GEOIP_DB_PATH=`
+
+## `REVERB_APP_ID`
+
+Reverb (WebSocket server for real-time chat)
+⚠️ The secret below is a PUBLIC placeholder — it signs broadcast auth responses.
+Every non-local environment must generate its own; the deploy guard enforces it.
+Generate with: php -r "echo bin2hex(random_bytes(32));"

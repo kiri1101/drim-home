@@ -16,16 +16,6 @@ beforeEach(function () {
     $this->seed(RoleSeeder::class);
 });
 
-// ── Audit finding SEC-11 (#22) ───────────────────────────────────
-//
-// profiles.status drives suspension (EnsureActiveAccount / User::isSuspended)
-// and country_id drives the listing geo-fence. Both were mass-assignable and
-// shielded only by UpdateProfileRequest omitting them from its rules, so any
-// future path filling a Profile with less-filtered data would let a user
-// self-lift a suspension or move themselves between country scopes.
-//
-// These assert the guard at the *model* level, independent of any form request.
-
 it('ignores a status key passed to fill', function () {
     $user = User::factory()->create();
     $profile = $user->profile;
@@ -70,16 +60,12 @@ it('does not let a suspended user self-reactivate through the profile endpoint',
     $user = User::factory()->create();
     $user->profile->forceFill(['status' => ProfileStatus::SUSPENDED])->save();
 
-    // EnsureActiveAccount blocks the request outright; the point is that even if
-    // that middleware were ever bypassed, the model would not accept the key.
     $this->actingAs($user)->patchJson('/api/v1/profile', [
         'status' => ProfileStatus::ACTIVE->value,
     ]);
 
     expect($user->profile->fresh()->status)->toBe(ProfileStatus::SUSPENDED);
 });
-
-// ── Regression: the legitimate server-side writers must still work ──
 
 it('still suspends and reactivates through the moderation service', function () {
     $admin = User::factory()->create();

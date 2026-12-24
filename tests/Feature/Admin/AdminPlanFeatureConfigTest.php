@@ -31,13 +31,9 @@ function featureValueOf(string $planSlug, string $featureSlug): mixed
     return $value === null ? null : json_decode($value, true, flags: JSON_THROW_ON_ERROR);
 }
 
-// ---- The new default --------------------------------------------------------
-
 it('seeds the free agent allowance at two active listings', function () {
     expect(featureValueOf('agent-free', 'max_active_listings'))->toBe(2);
 });
-
-// ---- The registry: read + authorization -------------------------------------
 
 it('lists every plan with its feature values for an admin', function () {
     $admin = User::factory()->withRole('admin')->create();
@@ -64,8 +60,6 @@ it('forbids non-admin callers on read and write', function () {
         ->assertForbidden();
 });
 
-// ---- The write --------------------------------------------------------------
-
 it('updates a feature value and returns the plan carrying it', function () {
     $admin = User::factory()->withRole('admin')->create();
     $plan = agentFreePlan();
@@ -82,7 +76,6 @@ it('creates the pivot row when the plan does not yet carry the feature', functio
     $admin = User::factory()->withRole('admin')->create();
     $plan = agentFreePlan();
 
-    // agent-free is seeded with no listing_analytics pivot at all.
     expect(featureValueOf('agent-free', 'listing_analytics'))->toBeNull();
 
     $this->actingAs($admin)
@@ -119,9 +112,6 @@ it('rejects a value that violates the feature value_type', function () {
 });
 
 it('rejects an integer below the unlimited sentinel', function () {
-    // -1 means unlimited; nothing below it has a meaning. Left unguarded, -5
-    // makes ListingQuotaService compare `0 >= -5` and block the agent from
-    // publishing anything, with no error anywhere to explain why.
     $admin = User::factory()->withRole('admin')->create();
     $plan = agentFreePlan();
 
@@ -157,8 +147,6 @@ it('audits a feature change with the before and after', function () {
         ->and($log->metadata['to'])->toBe(3);
 });
 
-// ---- Real enforcement: the edit changes behavior at the call site ------------
-
 it('enforces an admin-raised allowance at the publish endpoint', function () {
     $admin = User::factory()->withRole('admin')->create();
     $plan = agentFreePlan();
@@ -174,7 +162,6 @@ it('enforces an admin-raised allowance at the publish endpoint', function () {
         'property_id' => $property->id,
     ]);
 
-    // At the seeded allowance of 2, a third listing is refused.
     $this->actingAs($agent)
         ->postJson("/api/v1/listings/{$draft->uuid}/publish")
         ->assertUnprocessable()
@@ -188,8 +175,6 @@ it('enforces an admin-raised allowance at the publish endpoint', function () {
         ->postJson("/api/v1/listings/{$draft->uuid}/publish")
         ->assertOk();
 });
-
-// ---- The seeder must not clobber what an admin configured -------------------
 
 it('does not clobber an admin-configured feature value when the seeder re-runs', function () {
     $admin = User::factory()->withRole('admin')->create();
@@ -205,8 +190,6 @@ it('does not clobber an admin-configured feature value when the seeder re-runs',
 });
 
 it('still applies a seeded default to a plan that does not yet carry the feature', function () {
-    // The create path has to keep working, or a feature value added to the seeder
-    // could never reach a deployment that already has the plan row.
     $plan = agentFreePlan();
     $plan->features()->detach(
         Feature::query()->where('slug', 'max_active_listings')->firstOrFail()->id,

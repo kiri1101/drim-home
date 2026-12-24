@@ -48,13 +48,10 @@ it('throws NoGatewayConfiguredException when no triple matches', function () {
 });
 
 it('throws NoGatewayConfiguredException when the tuple exists but the gateway is inactive', function () {
-    // Flutterwave is seeded inactive — wire a (CM, XAF, flutterwave) row to confirm the
-    // resolver rejects it even though the pivot row exists.
     $cm = Country::firstWhere('iso_code', 'CM');
     $xaf = Currency::firstWhere('iso_code', 'XAF');
     $flutter = PaymentGateway::firstWhere('code', 'flutterwave');
 
-    // Replace the active cinetpay pivot for CM+XAF with the inactive flutterwave one.
     DB::table('country_currency_gateway')
         ->where('country_id', $cm->id)
         ->where('currency_id', $xaf->id)

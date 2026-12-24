@@ -13,26 +13,12 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $amenity_category_id
- * @property string $name
- * @property bool $is_active
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable(['name', 'amenity_category_id', 'is_active'])]
 class Amenity extends Model
 {
     use BumpsCatalogueCache, HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -50,11 +36,6 @@ class Amenity extends Model
         return $this->belongsToMany(Property::class);
     }
 
-    /**
-     * Reference data, whose name also appears inside every listing payload.
-     *
-     * @return list<string>
-     */
     public function catalogueCacheFamilies(): array
     {
         return [CatalogueCache::REFERENCE, CatalogueCache::LISTINGS];

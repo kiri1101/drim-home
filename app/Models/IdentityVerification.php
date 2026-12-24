@@ -13,27 +13,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $user_id
- * @property DocumentType $document_type
- * @property string $document_number_hash
- * @property string $document_path
- * @property string|null $document_back_path null for a passport, which has no reverse
- * @property string $selfie_path
- * @property VerificationStatus $status
- * @property string|null $rejection_reason
- * @property int|null $reviewed_by
- * @property Carbon|null $reviewed_at
- * @property int $attempt_number
- * @property Carbon|null $cooldown_until
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable([
     'document_type',
     'document_number_hash',
@@ -51,9 +31,6 @@ class IdentityVerification extends Model
 {
     use HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [

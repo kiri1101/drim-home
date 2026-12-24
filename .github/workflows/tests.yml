@@ -1,25 +1,10 @@
 name: CI
 
-# No `branches:` filter on pull_request — every PR gets CI regardless of its base.
-# A base-filtered trigger reports *no checks at all* (not a failure, not "pending") on a
-# PR stacked onto a feature branch, which is how PRs #62–#64 sat unverified for 2 months.
-#
-# Deliberately using the default types [opened, synchronize, reopened]. Adding `edited`
-# to re-verify after a base change was tried and reverted: `edited` also fires on
-# title/body edits, and the only way to filter those out is a job-level `if` — but a
-# skipped job still publishes a check run under the same name, which overwrites the real
-# result. The PR then displays "skipping" for checks that had genuinely passed.
-#
-# Residual gap, accepted: retargeting a PR does not re-run CI, so its checks still
-# describe the old merge result. After changing a base, push a commit or
-# `gh pr close <N> && gh pr reopen <N>` to force a fresh run.
 on:
   pull_request:
   push:
     branches: [main]
 
-# package:discover (composer post-autoload-dump) boots the app before .env exists in CI.
-# testing is exempt from the pepper + MaxMind fail-fast guards in AppServiceProvider.
 env:
   APP_ENV: testing
 
@@ -73,15 +58,9 @@ jobs:
         uses: shivammathur/setup-php@v2
         with:
           php-version: '8.4'
-          # gd → UploadedFile::fake()->image(); bcmath → PaymentService bccomp;
-          # pdo_pgsql/pgsql → Postgres test DB; intl → libphonenumber region maps;
-          # simplexml → aws/aws-sdk-php (S3 filesystem driver);
-          # redis → the cache and rate-limiter store (Phase C1).
           extensions: mbstring, dom, fileinfo, curl, zip, bcmath, gd, intl, openssl, pdo, pdo_pgsql, pgsql, simplexml, redis
           coverage: none
 
-      # v4 is required for Node 24: it bumps the transitive actions/cache to v5.
-      # actions/cache was the second half of the Node 20 deprecation annotation.
       - name: Install Composer dependencies
         uses: ramsey/composer-install@v4
 
@@ -106,8 +85,6 @@ jobs:
           php-version: '8.4'
           coverage: none
 
-      # v4 is required for Node 24: it bumps the transitive actions/cache to v5.
-      # actions/cache was the second half of the Node 20 deprecation annotation.
       - name: Install Composer dependencies
         uses: ramsey/composer-install@v4
 

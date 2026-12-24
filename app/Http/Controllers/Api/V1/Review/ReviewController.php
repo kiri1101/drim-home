@@ -12,6 +12,7 @@ use App\Http\Resources\V1\ReviewResource;
 use App\Models\Review;
 use App\Models\User;
 use App\Services\Review\ReviewService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class ReviewController extends Controller
@@ -20,9 +21,7 @@ class ReviewController extends Controller
         private ReviewService $reviewService,
     ) {}
 
-    /**
-     * Submit a review for a completed visit.
-     */
+    #[Endpoint(title: 'Submit a review for a completed visit')]
     public function store(StoreReviewRequest $request): JsonResponse
     {
         $review = $this->reviewService->submit(
@@ -36,9 +35,7 @@ class ReviewController extends Controller
         ], 201);
     }
 
-    /**
-     * Show a single review.
-     */
+    #[Endpoint(title: 'Show a single review')]
     public function show(Review $review): JsonResponse
     {
         $this->authorize('view', $review);
@@ -50,9 +47,7 @@ class ReviewController extends Controller
         ]);
     }
 
-    /**
-     * List visible reviews for an agent (public).
-     */
+    #[Endpoint(title: 'List visible reviews for an agent')]
     public function agentReviews(User $user, ListAgentReviewsRequest $request): JsonResponse
     {
         $reviews = $this->reviewService->getAgentReviews($user, $request->validated());
@@ -62,9 +57,7 @@ class ReviewController extends Controller
         );
     }
 
-    /**
-     * List all reviews (admin).
-     */
+    #[Endpoint(title: 'List all reviews (admin)')]
     public function adminIndex(AdminListReviewsRequest $request): JsonResponse
     {
         $reviews = $this->reviewService->adminIndex($request->validated());
@@ -74,9 +67,7 @@ class ReviewController extends Controller
         );
     }
 
-    /**
-     * Toggle review visibility (admin).
-     */
+    #[Endpoint(title: 'Toggle review visibility (admin)')]
     public function toggleVisibility(Review $review): JsonResponse
     {
         $review = $this->reviewService->toggleVisibility($review);

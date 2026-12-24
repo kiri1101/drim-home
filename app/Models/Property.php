@@ -15,25 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $owner_id
- * @property int $location_id
- * @property int $property_type_id
- * @property string $title
- * @property string|null $description
- * @property int|null $bedrooms
- * @property int|null $bathrooms
- * @property int|null $toilets
- * @property string|null $size
- * @property bool $is_furnished
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[
     Fillable([
         'location_id',
@@ -51,9 +33,6 @@ class Property extends Model
 {
     use BumpsCatalogueCache, HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -91,11 +70,6 @@ class Property extends Model
         return $this->morphMany(Media::class, 'mediable');
     }
 
-    /**
-     * Whether renters can see anything that depends on this property: the #102
-     * freeze. `exists()` rather than a count, because the question is binary.
-     * One live listing among ten freezes it exactly as much as ten do.
-     */
     public function isLive(): bool
     {
         return $this->marketActivities()

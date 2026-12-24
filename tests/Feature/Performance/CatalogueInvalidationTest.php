@@ -28,12 +28,6 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-/*
- * Every write that changes what the public catalogue shows empties its cache
- * (Phase C1, spec §2). Model events cover Eloquent writes; the two bulk
- * statements that fire none bump by hand. A bump waits for its transaction.
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
     Storage::fake('local');
@@ -42,7 +36,6 @@ beforeEach(function (): void {
     config(['media.min_photos_to_publish' => 0]);
 });
 
-/** Asserts that the write empties the family: its version moves. */
 function expectToEmpty(string $family, Closure $write): void
 {
     $catalogue = app(CatalogueCache::class);
@@ -58,7 +51,6 @@ function catalogueAgent(): User
     return User::factory()->withRole('agent')->publishingEnabled()->create();
 }
 
-/** A live listing on a photo-less property the agent owns. */
 function liveListingOf(User $agent): MarketActivity
 {
     return MarketActivity::factory()->active()->create([
@@ -164,8 +156,6 @@ it('empties the reference cache when an amenity or a category is switched off', 
 });
 
 it('empties the listings cache when an agent is suspended, although the archive is one bulk statement', function (): void {
-    // The listing has no photos. Concealing one would save a Media row and
-    // bump on its own, and the test would pass without the bump it guards.
     $agent = catalogueAgent();
     liveListingOf($agent);
     $admin = User::factory()->withRole('admin')->create();
@@ -174,14 +164,11 @@ it('empties the listings cache when an agent is suspended, although the archive 
 });
 
 it('still takes a suspended agent\'s photos down and audits it when the cache fails mid-bump', function (): void {
-    // The cache exists for speed: a Redis error while emptying it must never skip
-    // the #113 photo takedown or the audit row that follow the bump.
     Exceptions::fake();
     $agent = catalogueAgent();
     $listing = liveListingOf($agent);
     $photo = Media::factory()->create(['mediable_type' => Property::class, 'mediable_id' => $listing->property_id, 'processed_at' => now()]);
     $admin = User::factory()->withRole('admin')->create();
-    // A working store whose increment fails, as Redis does when it drops mid-operation.
     Cache::extend('flaky', fn () => Cache::repository(new class extends ArrayStore
     {
         public function increment($key, $value = 1): never
@@ -231,7 +218,6 @@ it('leaves the cache in place when the write is rolled back', function (): void 
             throw new RuntimeException('roll back');
         });
     } catch (RuntimeException) {
-        // expected
     }
 
     expect($catalogue->version(CatalogueCache::LISTINGS))->toBe($before);

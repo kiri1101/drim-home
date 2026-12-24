@@ -8,14 +8,6 @@ use App\Enums\NotificationCategory;
 use App\Models\NotificationType;
 use Illuminate\Database\Seeder;
 
-/**
- * Registers the eight notification types shipped in Phase 10. `key` matches each
- * Notification's databaseType() slug, and `default_channels` seeds to
- * ['database'] — in-app only until an admin enables more.
- *
- * Idempotent, and **split by owner**: identity is corrected on every run while
- * operator configuration is written on create only. See the note in run().
- */
 class NotificationTypeSeeder extends Seeder
 {
     public function run(): void
@@ -32,23 +24,6 @@ class NotificationTypeSeeder extends Seeder
         ];
 
         foreach ($types as $type) {
-            /*
-             * Split by owner, the rule from #105: a seeder must not write a
-             * column an admin can edit.
-             *
-             * `name` and `category` are identity and are corrected on every run.
-             * `is_active` and `default_channels` are operator configuration — an
-             * admin muting a noisy type, or enabling push on one, must not have
-             * it reverted by the next `db:seed`, silently and with nothing in the
-             * logs. Both are written on create only.
-             *
-             * `firstOrNew` rather than `updateOrCreate` because the two sets have
-             * to be applied conditionally, and because `default_channels` is NOT
-             * NULL — it has to be present on the insert.
-             *
-             * Fresh installs and the test suite are unaffected: no row exists, so
-             * the defaults apply.
-             */
             $record = NotificationType::query()->firstOrNew(['key' => $type['key']]);
 
             $record->name = $type['name'];

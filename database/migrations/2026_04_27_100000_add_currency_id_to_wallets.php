@@ -19,8 +19,6 @@ return new class extends Migration
                 ->restrictOnDelete();
         });
 
-        // Defensive backfill — no-op on a fresh DB. Required so the follow-up
-        // migration can flip currency_id to NOT NULL safely.
         DB::statement(
             "UPDATE wallets SET currency_id = (SELECT id FROM currencies WHERE iso_code = 'XAF') WHERE currency_id IS NULL"
         );

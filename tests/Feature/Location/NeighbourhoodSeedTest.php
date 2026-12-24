@@ -13,16 +13,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/*
- * #167: the reviewed Douala list (C2, Task N2).
- *
- * Two kinds of database meet this change. A fresh one gets the list from the
- * seeder. One seeded before the review already holds the old 13, and the
- * review renamed two of them and moved nine: a one-time migration applies that,
- * in place, so whatever already points at those rows keeps pointing at them.
- */
-
-/** @return Collection<int, Location> */
 function doualaNeighbourhoods(): Collection
 {
     return Location::query()->where('type', LocationType::Neighborhood)->get();
@@ -38,12 +28,6 @@ function reviewMigration(): Migration
     return require database_path('migrations/2026_10_21_000002_apply_reviewed_douala_neighbourhoods.php');
 }
 
-/**
- * The tree as the seeder wrote it before the review: the 13, with their names,
- * positions and pinned uuids.
- *
- * @return array<string, Location> by name
- */
 function seedPreReviewDouala(): array
 {
     $cameroon = ReferenceUuid::pinned('locations', 'Cameroon', fn () => Location::create(
@@ -70,8 +54,6 @@ function seedPreReviewDouala(): array
 
     return $rows;
 }
-
-// ── A fresh database: the seeder ──────────────────────────────────
 
 it('seeds every neighbourhood in the reviewed list', function () {
     $this->seed(LocationSeeder::class);
@@ -119,8 +101,6 @@ it('sends alternative spellings in the location tree', function () {
     expect($douala->firstWhere('name', 'Ndogbong')['aliases'])->toContain('Ndobong')
         ->and($douala->firstWhere('name', 'Akwa')['aliases'])->toBe([]);
 });
-
-// ── A database seeded before the review: the migration ────────────
 
 it('renames Makepe and Ndokotti in place, so what points at them still does', function () {
     $before = seedPreReviewDouala();

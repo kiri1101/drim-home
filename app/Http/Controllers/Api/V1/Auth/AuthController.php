@@ -11,21 +11,17 @@ use App\Http\Requests\Auth\RegisterAgentRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Resources\V1\UserResource;
 use App\Services\Auth\AuthService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/**
- * Handles standard email/password authentication endpoints.
- */
 class AuthController extends Controller
 {
     public function __construct(
         private AuthService $authService,
     ) {}
 
-    /**
-     * Register a new user account.
-     */
+    #[Endpoint(title: 'Register a new user account')]
     public function register(RegisterRequest $request): JsonResponse
     {
         $result = $this->authService->register(
@@ -42,18 +38,7 @@ class AuthController extends Controller
         ], 201);
     }
 
-    /**
-     * Register an agent account.
-     *
-     * Its own route rather than a flag on `register`, so the two funnels can
-     * diverge as agent-specific requirements land, and so the role is decided by
-     * the endpoint rather than by the payload (audit #25 [SEC-13]).
-     *
-     * The account is created with the agent role immediately — the agent gets a
-     * dashboard and can prepare listings straight away — but with
-     * `publishing_enabled_at` null, so nothing reaches a renter until an admin
-     * approves their identity.
-     */
+    #[Endpoint(title: 'Register an agent account')]
     public function registerAgent(RegisterAgentRequest $request): JsonResponse
     {
         $validated = $request->validated();
@@ -78,9 +63,7 @@ class AuthController extends Controller
         ], 201);
     }
 
-    /**
-     * Authenticate an existing user.
-     */
+    #[Endpoint(title: 'Sign in')]
     public function login(LoginRequest $request): JsonResponse
     {
         $result = $this->authService->login(
@@ -97,9 +80,7 @@ class AuthController extends Controller
         ]);
     }
 
-    /**
-     * Revoke the current authentication token.
-     */
+    #[Endpoint(title: 'Revoke the current authentication token')]
     public function logout(Request $request): JsonResponse
     {
         $this->authService->logout($request->user());
@@ -107,9 +88,7 @@ class AuthController extends Controller
         return response()->json(null, 204);
     }
 
-    /**
-     * Return the currently authenticated user.
-     */
+    #[Endpoint(title: 'Return the currently authenticated user')]
     public function me(Request $request): JsonResponse
     {
         $user = $request->user()->load(['roles', 'profile.country']);

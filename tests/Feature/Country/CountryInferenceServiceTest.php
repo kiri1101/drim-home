@@ -9,11 +9,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/**
- * Stub the GeoIp2 Reader so tests don't need a real .mmdb on disk. The Reader
- * binding throws when the file is missing, so we replace the singleton with a
- * Mockery instance that returns whatever ISO code the test asks for.
- */
 function stubGeoIpReader(?string $iso): void
 {
     if ($iso === null) {
@@ -96,7 +91,6 @@ it('skips phone inference for an unparseable number', function () {
 it('skips phone inference when the number maps to an inactive country', function () {
     $service = app(CountryInferenceService::class);
 
-    // US is not in our active CEMAC seed — number is valid but country is inactive.
     expect($service->inferFromPhone('+14155552671', null))->toBeNull();
 });
 
@@ -155,7 +149,6 @@ it('ignores an explicit code that does not match an active country', function ()
     $service = app(CountryInferenceService::class);
     $result = $service->infer('TD', '+237699999999', null, null);
 
-    // Explicit was ignored (inactive), phone took over.
     expect($result->country->iso_code)->toBe('CM');
     expect($result->source)->toBe('phone');
 });

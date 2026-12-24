@@ -7,18 +7,11 @@ namespace Database\Factories;
 use App\Enums\BillingPeriod;
 use App\Enums\PlanAudience;
 use App\Models\Currency;
-use App\Models\Plan;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Str;
 
-/**
- * @extends Factory<Plan>
- */
 class PlanFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         $slug = Str::slug(fake()->unique()->words(3, true));

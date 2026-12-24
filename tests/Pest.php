@@ -19,15 +19,6 @@ use Tests\TestCase;
 
 pest()->extend(TestCase::class)->in('Feature');
 
-/**
- * Every index definition on a table, as PostgreSQL reports it — e.g.
- * "CREATE INDEX foo ON public.bar USING btree (a, b)".
- *
- * Shared because the Wave 3 audit findings each pin an index by column order,
- * which is the part a later migration can silently break.
- *
- * @return list<string>
- */
 function indexDefinitionsFor(string $table): array
 {
     return array_map(
@@ -36,10 +27,6 @@ function indexDefinitionsFor(string $table): array
     );
 }
 
-/**
- * Binds an image processor that reads real dimensions but encodes nothing,
- * for tests about which variants are written rather than how (Phase C1).
- */
 function fakeImageProcessor(): void
 {
     app()->instance(ImageProcessor::class, new class implements ImageProcessor
@@ -63,25 +50,12 @@ function fakeImageProcessor(): void
     });
 }
 
-/**
- * A valid renter sign-up for an address, as the client sends it (Phase C2).
- *
- * @return array<string, string>
- */
 function registrationFor(string $email): array
 {
     return ['first_name' => 'Aïcha', 'last_name' => 'Mbarga', 'email' => $email,
         'password' => 'Password123!', 'password_confirmation' => 'Password123!'];
 }
 
-/*
- * Auto-seed reference data (currencies, countries, payment gateways) before
- * every Feature test that opts into RefreshDatabase.
- *
- * Why: factories for Profile, MarketActivity, Visit look up rows in those tables
- * (e.g. Currency::firstWhere('iso_code', 'XAF')); without seeding, factory-driven
- * tests fail with FK violations. Seeders are idempotent (updateOrCreate-based).
- */
 pest()->beforeEach(function () {
     $usesRefreshDatabase = in_array(
         RefreshDatabase::class,
@@ -105,10 +79,5 @@ pest()->beforeEach(function () {
         PlatformSettingSeeder::class,
     ]);
 
-    // The array cache store persists across tests in a process. Flush it so each
-    // test starts clean: platform settings are re-read from their freshly seeded
-    // state (not an override a prior test wrote), and rate-limiter counters reset
-    // — otherwise `throttle:` hits keyed by the auto-incremented (and per-test
-    // reset) user id would accumulate across tests and trip spurious 429s.
     Cache::flush();
 })->in('Feature');

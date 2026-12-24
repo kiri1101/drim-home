@@ -8,26 +8,16 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\ChangeEmailRequest;
 use App\Models\User;
 use App\Services\Auth\EmailChangeService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 
-/**
- * Changing the address an account signs in with.
- *
- * The confirm and cancel endpoints are public for the same reason as email
- * verification: they are opened from an inbox, and the temporary signature is the
- * credential. Both redirect to the SPA rather than returning JSON.
- */
 class EmailChangeController extends Controller
 {
     public function __construct(private EmailChangeService $emailChange) {}
 
-    /**
-     * Stage a change. Deliberately reachable without a confirmed address, so a
-     * user who mistyped their email at registration can correct it — gating this
-     * behind `verified.email` would strand them permanently.
-     */
+    #[Endpoint(title: 'Request an email change')]
     public function request(ChangeEmailRequest $request): JsonResponse
     {
         $this->emailChange->request($request->user(), $request->validated('email'));
@@ -37,19 +27,18 @@ class EmailChangeController extends Controller
         ], 202);
     }
 
+    #[Endpoint(title: 'Confirm an email change')]
     public function confirm(Request $request, string $id, string $hash): RedirectResponse
     {
         return $this->resolve($request, $id, fn (User $user): string => $this->emailChange->confirm($user, $hash));
     }
 
+    #[Endpoint(title: 'Cancel an email change')]
     public function cancel(Request $request, string $id, string $hash): RedirectResponse
     {
         return $this->resolve($request, $id, fn (User $user): string => $this->emailChange->cancel($user, $hash));
     }
 
-    /**
-     * @param  callable(User): string  $action
-     */
     private function resolve(Request $request, string $id, callable $action): RedirectResponse
     {
         if (! $request->hasValidSignature()) {
@@ -65,7 +54,6 @@ class EmailChangeController extends Controller
         return $this->backToFrontend($action($user));
     }
 
-    /** The client's French page for the change's outcome (#223). */
     private function backToFrontend(string $status): RedirectResponse
     {
         $base = rtrim((string) config('app.frontend_url', ''), '/');

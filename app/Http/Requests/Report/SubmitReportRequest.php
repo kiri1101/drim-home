@@ -7,7 +7,6 @@ namespace App\Http\Requests\Report;
 use App\Enums\ReportReason;
 use App\Models\MarketActivity;
 use App\Models\User;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -19,9 +18,6 @@ class SubmitReportRequest extends FormRequest
         return true;
     }
 
-    /**
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [
@@ -37,10 +33,6 @@ class SubmitReportRequest extends FormRequest
         return ReportReason::from($this->validated('reason'));
     }
 
-    /**
-     * Resolve the target model from `target_type` + `target_id` (UUID).
-     * Returns null if not found; controller maps null to a 404.
-     */
     public function resolveTarget(): ?Model
     {
         $type = $this->validated('target_type');

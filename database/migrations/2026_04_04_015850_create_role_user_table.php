@@ -8,9 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Create the role_user pivot table.
-     */
     public function up(): void
     {
         Schema::create('role_user', function (Blueprint $table) {
@@ -24,9 +21,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Reverse the migration.
-     */
     public function down(): void
     {
         Schema::dropIfExists('role_user');

@@ -8,12 +8,6 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Thrown when an OAuth callback returns an email that already belongs to a
- * local account that has not yet linked the provider. Policy B (anti-takeover):
- * we refuse to auto-link and require the user to log in with their password
- * first, then explicitly link the social account from settings.
- */
 class EmailAlreadyExistsException extends Exception
 {
     public function __construct(

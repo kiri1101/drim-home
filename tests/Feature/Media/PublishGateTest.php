@@ -21,9 +21,6 @@ beforeEach(function (): void {
     Storage::fake('local');
     Storage::fake('public');
 
-    // These tests isolate one quality heuristic with one or two photos. The
-    // minimum photo count (#131) is a separate rule, tested on its own in
-    // MinimumPhotosToPublishTest, so it is switched off here.
     config(['media.min_photos_to_publish' => 0]);
 });
 
@@ -32,12 +29,6 @@ function gateAgent(): User
     return User::factory()->withRole('agent')->publishingEnabled()->create();
 }
 
-/**
- * A processed photo with the quality signals set explicitly.
- *
- * The gate is about *deciding* on signals, not producing them — computing real
- * hashes here would test the signature maker twice and the gate not at all.
- */
 function photo(Property $property, array $attributes = []): Media
 {
     $media = $property->media()->create([
@@ -73,8 +64,6 @@ function publish(MarketActivity $listing): MarketActivity
     return app(ListingService::class)->publish($listing);
 }
 
-// ---- Resolution -------------------------------------------------------------
-
 it('refuses to publish a listing whose photo is too small to serve', function () {
     $agent = gateAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
@@ -92,16 +81,7 @@ it('publishes when every photo clears the resolution floor', function () {
     expect(publish(draftFor($agent, $property))->status)->toBe(MarketActivityStatus::ACTIVE);
 });
 
-// ---- Near-duplicates: the vector the weighted feed creates -------------------
-
 it('refuses a second photo that is a near-duplicate of the first', function () {
-    /*
-     * Tile size in the feed is driven by photo count, so the rational move for an
-     * agent is to upload the same room eight times. The design creates the
-     * incentive; this closes it.
-     *
-     * One bit apart out of 64 — the same photo, recompressed.
-     */
     $agent = gateAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
     photo($property, ['perceptual_hash' => 'ffffffff00000000']);
@@ -120,8 +100,6 @@ it('allows genuinely different photos of the same property', function () {
     expect(publish(draftFor($agent, $property))->status)->toBe(MarketActivityStatus::ACTIVE);
 });
 
-// ---- Blur -------------------------------------------------------------------
-
 it('refuses a photo that is unusably blurred', function () {
     $agent = gateAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
@@ -132,12 +110,6 @@ it('refuses a photo that is unusably blurred', function () {
 });
 
 it('tolerates a merely soft photo, because low light is not a defect', function () {
-    /*
-     * Interiors in Douala are often dim, and a sharpness heuristic that rejects
-     * dim rooms rejects honest listings. The threshold catches "clearly unusable",
-     * not "not studio quality" — a false positive here costs an agent their
-     * listing, which is far worse than letting a soft photo through.
-     */
     config(['media.gates.min_sharpness' => 20.0]);
 
     $agent = gateAgent();
@@ -147,11 +119,7 @@ it('tolerates a merely soft photo, because low light is not a defect', function 
     expect(publish(draftFor($agent, $property))->status)->toBe(MarketActivityStatus::ACTIVE);
 });
 
-// ---- What the gate must not do ---------------------------------------------
-
 it('does not block on photos the pipeline has not reached yet', function () {
-    // An upload waiting on the queue has no signals. Refusing to publish because a
-    // worker is behind would make queue lag look like a rejected listing.
     $agent = gateAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
     photo($property, ['processed_at' => null, 'perceptual_hash' => null, 'sharpness' => null, 'width' => null]);
@@ -160,9 +128,6 @@ it('does not block on photos the pipeline has not reached yet', function () {
 });
 
 it('has no quality objection to a listing with no photos', function () {
-    // The minimum photo count is a product rule with its own test file (#131).
-    // With it off, the quality checks alone must not refuse: nothing to inspect
-    // means nothing to refuse.
     $agent = gateAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
@@ -187,7 +152,6 @@ it('names the offending photo so the agent can act on it', function () {
     photo($property);
     $bad = photo($property, ['width' => 200, 'height' => 150, 'perceptual_hash' => 'aaaaaaaabbbbbbbb']);
 
-    // "One of your photos is too small" is not actionable when there are ten.
     try {
         publish(draftFor($agent, $property));
         $this->fail('Expected the gate to refuse.');
@@ -206,19 +170,15 @@ it('can be switched off entirely', function () {
     expect(publish(draftFor($agent, $property))->status)->toBe(MarketActivityStatus::ACTIVE);
 });
 
-// ---- The signature maker ----------------------------------------------------
-
 it('gives near-identical images near-identical hashes', function () {
     $signature = app(ImageSignature::class);
 
     $a = imagePath(600, 450, 'a.jpg');
-    $b = imagePath(300, 225, 'b.jpg'); // same content, half size
+    $b = imagePath(300, 225, 'b.jpg');
 
     $hashA = $signature->perceptualHash($a);
     $hashB = $signature->perceptualHash($b);
 
-    // Resizing and recompressing must not defeat the check — that is exactly how
-    // a duplicate would arrive.
     expect(ImageSignature::distance($hashA, $hashB))->toBeLessThanOrEqual(8);
 });
 
@@ -240,13 +200,9 @@ it('scores a blurred image lower than a sharp one', function () {
     $sharp = $signature->sharpness(imagePath(400, 300, 'sharp.jpg', striped: true));
     $flat = $signature->sharpness(imagePath(400, 300, 'flat.jpg'));
 
-    // A flat fill has no edges at all, which is the limiting case of blur.
     expect($sharp)->toBeGreaterThan($flat);
 });
 
-/**
- * A real JPEG on disk: either a flat fill or hard vertical stripes.
- */
 function imagePath(int $w, int $h, string $name, bool $striped = false): string
 {
     $path = sys_get_temp_dir().DIRECTORY_SEPARATOR.uniqid('sig_', true).$name;

@@ -8,12 +8,6 @@ use Closure;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Locks suspended accounts out of every authenticated route. Sits after
- * `auth:sanctum`: even if a suspended user re-authenticates and mints a fresh
- * token (the login endpoint is public), this gate rejects every request they
- * make, so suspension is enforced regardless of token state.
- */
 class EnsureActiveAccount
 {
     public function handle(Request $request, Closure $next): Response

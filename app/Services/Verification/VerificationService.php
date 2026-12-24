@@ -20,11 +20,6 @@ use RuntimeException;
 
 class VerificationService
 {
-    /**
-     * Submit a new identity verification (or resubmission after rejection).
-     *
-     * @param  array<string, mixed>  $data  Keys: document_type, document_number, document_file (UploadedFile), selfie_file (UploadedFile)
-     */
     public function submit(User $user, array $data, ?string $ipAddress = null): IdentityVerification
     {
         $existing = $user->identityVerifications()->latest()->first();
@@ -65,18 +60,10 @@ class VerificationService
         $documentPath = $data['document_file']->store("{$prefix}/{$user->id}", $disk);
         $selfiePath = $data['selfie_file']->store("{$prefix}/{$user->id}", $disk);
 
-        // Absent for a passport, which has no reverse — see SubmitVerificationRequest.
         $documentBackPath = isset($data['document_back_file'])
             ? $data['document_back_file']->store("{$prefix}/{$user->id}", $disk)
             : null;
 
-        /*
-         * The pending check above reads before this insert writes, so two
-         * submissions in flight together both pass it. The partial unique index
-         * allows one under review per user (#237), and the loser gets the answer
-         * the check would have given. Its own transaction, so a caller's survives
-         * the violation on PostgreSQL.
-         */
         try {
             $verification = DB::transaction(fn (): IdentityVerification => $user->identityVerifications()->create([
                 'document_type' => $data['document_type'],
@@ -88,7 +75,6 @@ class VerificationService
                 'attempt_number' => $attemptCount + 1,
             ]));
         } catch (UniqueConstraintViolationException $violation) {
-            // No row points at these files any more.
             Storage::disk($disk)->delete(array_filter([$documentPath, $documentBackPath, $selfiePath]));
 
             if (! str_contains($violation->getMessage(), 'identity_verifications_one_pending_per_user_unique')) {
@@ -108,19 +94,11 @@ class VerificationService
         return $verification;
     }
 
-    /**
-     * Admin approves a pending verification.
-     */
     public function approve(IdentityVerification $verification, User $admin, ?string $ipAddress = null): IdentityVerification
     {
         $approved = DB::transaction(function () use ($verification, $admin, $ipAddress): IdentityVerification {
             $locked = $this->lockPending($verification, 'Only pending verifications can be approved.');
 
-            // Re-assert the one-identity-one-account invariant at approval time. The
-            // submit-time check can be bypassed when two accounts submit the same
-            // document number before either is approved (neither is APPROVED yet),
-            // so this is the authoritative gate. The partial unique index on
-            // (document_number_hash WHERE status = approved) is the race backstop.
             $this->assertDocumentNotAlreadyApproved($locked);
 
             try {
@@ -138,16 +116,11 @@ class VerificationService
             return $locked;
         });
 
-        // After commit: the grant, booking and publishing clearance follow a
-        // decision that stands.
         IdentityVerified::dispatch($approved->user);
 
         return $approved->refresh();
     }
 
-    /**
-     * Admin rejects a pending verification with a reason.
-     */
     public function reject(IdentityVerification $verification, User $admin, string $reason, ?string $ipAddress = null): IdentityVerification
     {
         $rejected = DB::transaction(function () use ($verification, $admin, $reason, $ipAddress): IdentityVerification {
@@ -170,20 +143,11 @@ class VerificationService
             return $locked;
         });
 
-        // A null cooldown means the attempt budget is spent, so the message has to
-        // stop inviting a resubmission the service would refuse.
         $rejected->user->notify(new IdentityRejectedNotification($reason, canResubmit: $rejected->cooldown_until !== null));
 
         return $rejected->refresh();
     }
 
-    /**
-     * The verification, re-read under a row lock, if it is still pending (#235).
-     *
-     * Two admins working one queue can open the same item together. Read again
-     * under the lock, the second decision sees the first instead of overwriting
-     * it, and only the first one's email or event goes out.
-     */
     private function lockPending(IdentityVerification $verification, string $refusal): IdentityVerification
     {
         $locked = IdentityVerification::query()->whereKey($verification->id)->lockForUpdate()->firstOrFail();
@@ -195,9 +159,6 @@ class VerificationService
         return $locked;
     }
 
-    /**
-     * Get the latest verification for a user.
-     */
     public function getStatus(User $user): ?IdentityVerification
     {
         return $user->identityVerifications()
@@ -205,11 +166,6 @@ class VerificationService
             ->first();
     }
 
-    /**
-     * List all pending verifications (admin view).
-     *
-     * @param  array<string, mixed>  $filters
-     */
     public function listPending(array $filters = []): LengthAwarePaginator
     {
         $perPage = min((int) ($filters['per_page'] ?? 15), 100);
@@ -220,12 +176,6 @@ class VerificationService
             ->paginate($perPage);
     }
 
-    /**
-     * Reject approval when another account already holds an APPROVED verification
-     * for the same document number. Mirrors the submit-time check but runs at the
-     * authoritative moment (approval), closing the window where two accounts both
-     * pass the submit-time check before either is approved.
-     */
     private function assertDocumentNotAlreadyApproved(IdentityVerification $verification): void
     {
         $clash = IdentityVerification::query()
@@ -239,11 +189,6 @@ class VerificationService
         }
     }
 
-    /**
-     * HMAC-SHA256 of the document number using a server-side pepper. A database
-     * leak alone is insufficient to brute-force document numbers without also
-     * obtaining the pepper from the application environment.
-     */
     private function hashDocumentNumber(string $documentNumber): string
     {
         $pepper = (string) config('verification.hash_pepper');

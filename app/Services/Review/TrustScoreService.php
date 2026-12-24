@@ -11,9 +11,6 @@ use Illuminate\Support\Facades\DB;
 
 class TrustScoreService
 {
-    /**
-     * Recompute the trust score for a given user.
-     */
     public function recompute(int $userId): TrustScore
     {
         TrustScore::firstOrCreate(
@@ -28,14 +25,6 @@ class TrustScoreService
             ],
         );
 
-        /*
-         * Locked, with the counters read from the locked row (#238). The
-         * counters move by atomic increments elsewhere, and a recompute that
-         * read them first and wrote later could save a score missing an event
-         * that landed in between, until the next recompute. Under the lock,
-         * recomputes take turns, and a waiting one sees what the last committed.
-         * The callers that hold other locks (report, visit) take this one last.
-         */
         return DB::transaction(function () use ($userId): TrustScore {
             $trustScore = TrustScore::query()->where('user_id', $userId)->lockForUpdate()->firstOrFail();
 
@@ -72,9 +61,6 @@ class TrustScoreService
         });
     }
 
-    /**
-     * Get the trust score for a user, creating a default one if it doesn't exist.
-     */
     public function getScore(User $user): TrustScore
     {
         return TrustScore::firstOrCreate(

@@ -8,20 +8,11 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 14 — Pure SaaS pivot. The old top-up / visit-booking payment flow
-     * is retired. Phase 11 will introduce a fresh `payment_transactions` schema
-     * shaped for subscription charges, so we drop the table cleanly here.
-     */
     public function up(): void
     {
         Schema::dropIfExists('payment_transactions');
     }
 
-    /**
-     * Reverse to the cumulative pre-drop schema (all migrations from
-     * 2026_04_05_021339 through 2026_05_14_155520 collapsed).
-     */
     public function down(): void
     {
         Schema::create('payment_transactions', function (Blueprint $table): void {

@@ -11,16 +11,6 @@ use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
-/*
- * #224: sign-up, sign-in and password reset are limited per device, under a
- * per-IP ceiling, as C1 made the api and public limiters. On mobile data in
- * Douala thousands of phones can share one address, so strangers on one IP
- * must not use up each other's budget. The per-email budgets stay: they
- * protect one account and one inbox whatever the device.
- *
- * The ceiling is shrunk to 8 so it is reached in a handful of requests.
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
     Notification::fake();
@@ -30,7 +20,6 @@ beforeEach(function (): void {
     ]);
 });
 
-/** One account request, sent the way the Nuxt server sends it: from the trusted proxy, vouching for a device. */
 function accountRequestAs(string $deviceId, string $path, array $body): TestResponse
 {
     return test()

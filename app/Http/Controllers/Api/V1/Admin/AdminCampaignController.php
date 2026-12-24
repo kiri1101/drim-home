@@ -9,15 +9,14 @@ use App\Http\Requests\Admin\UpdateCampaignRequest;
 use App\Http\Resources\V1\CampaignResource;
 use App\Models\PromotionalCampaign;
 use App\Services\Admin\CampaignService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class AdminCampaignController extends Controller
 {
     public function __construct(private CampaignService $campaigns) {}
 
-    /**
-     * List every promotional campaign (active and inactive) with grant counts.
-     */
+    #[Endpoint(title: 'List every promotional campaign with its grant counts')]
     public function index(): JsonResponse
     {
         $campaigns = PromotionalCampaign::query()
@@ -31,6 +30,7 @@ class AdminCampaignController extends Controller
         ]);
     }
 
+    #[Endpoint(title: 'Show a promotional campaign')]
     public function show(PromotionalCampaign $campaign): JsonResponse
     {
         $campaign->load('plan')->loadCount('grants');
@@ -40,9 +40,7 @@ class AdminCampaignController extends Controller
         ]);
     }
 
-    /**
-     * Edit-only update: activation, scheduling window, config merge-patch.
-     */
+    #[Endpoint(title: 'Update a promotional campaign')]
     public function update(UpdateCampaignRequest $request, PromotionalCampaign $campaign): JsonResponse
     {
         $campaign = $this->campaigns->update($campaign, $request->validated(), $request->user());

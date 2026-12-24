@@ -10,6 +10,7 @@ use App\Http\Requests\Profile\UpdateProfileRequest;
 use App\Http\Resources\V1\ProfileResource;
 use App\Services\Listing\MediaService;
 use App\Services\Profile\ProfileService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -20,9 +21,7 @@ class ProfileController extends Controller
         private MediaService $mediaService,
     ) {}
 
-    /**
-     * Show the authenticated user's own profile.
-     */
+    #[Endpoint(title: 'Show the authenticated user\'s own profile')]
     public function show(Request $request): JsonResponse
     {
         $profile = $request->user()->profile->load(['country', 'avatarMedia']);
@@ -32,10 +31,7 @@ class ProfileController extends Controller
         ]);
     }
 
-    /**
-     * Update the authenticated user's own profile (partial). Completing the
-     * profile for the first time dispatches ProfileCompleted via the service.
-     */
+    #[Endpoint(title: 'Update the authenticated user\'s own profile')]
     public function update(UpdateProfileRequest $request): JsonResponse
     {
         $profile = $this->profileService->update($request->user(), $request->validated());
@@ -45,19 +41,13 @@ class ProfileController extends Controller
         ]);
     }
 
-    /**
-     * Upload (or replace) the avatar (#135). An uploaded image rather than a
-     * URL: an externally hosted avatar is fetched by every profile viewer's
-     * browser, which makes it a tracking pixel and lets the image change after
-     * it was moderated.
-     */
+    #[Endpoint(title: 'Upload or replace the avatar')]
     public function storeAvatar(StoreAvatarRequest $request): JsonResponse
     {
         $user = $request->user();
 
         $this->mediaService->replaceAvatar($user->profile, $request->file('avatar'));
 
-        // Completion is judged here too: the avatar is often the last piece.
         $this->profileService->markCompletionIfReached($user, $user->profile->refresh());
 
         return response()->json([
@@ -65,10 +55,7 @@ class ProfileController extends Controller
         ]);
     }
 
-    /**
-     * Remove the avatar. Does not un-complete the profile: the grant completion
-     * earned is not clawed back either.
-     */
+    #[Endpoint(title: 'Remove the avatar')]
     public function destroyAvatar(Request $request): JsonResponse
     {
         $user = $request->user();

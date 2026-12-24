@@ -19,9 +19,6 @@ class MessageDeleted implements ShouldBroadcast
         public Message $message,
     ) {}
 
-    /**
-     * @return array<int, PrivateChannel>
-     */
     public function broadcastOn(): array
     {
         return [
@@ -29,9 +26,6 @@ class MessageDeleted implements ShouldBroadcast
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function broadcastWith(): array
     {
         return [

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Http\Requests\Chat;
 
 use App\Enums\MessageType;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -16,9 +15,6 @@ class SendMessageRequest extends FormRequest
         return true;
     }
 
-    /**
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         $type = $this->input('type');

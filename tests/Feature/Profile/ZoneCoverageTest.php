@@ -14,15 +14,6 @@ use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
-/*
- * Agent areas as neighbourhood references (#167, C2 Task N3).
- *
- * An agent picks their areas from the reviewed Douala list, so `zone_coverage`
- * now holds location uuids rather than free text. A place the list lacks goes
- * in `zone_proposals`, for an admin to add (#226). The public still sees
- * names; the owner gets the references too, to fill the picker back in.
- */
-
 beforeEach(function (): void {
     $this->seed([RoleSeeder::class, LocationSeeder::class]);
     Notification::fake();
@@ -33,10 +24,6 @@ function neighbourhoodUuid(string $name): string
     return Location::query()->where('type', LocationType::Neighborhood)->where('name', $name)->valueOrFail('uuid');
 }
 
-/**
- * @param  array<string, mixed>  $overrides
- * @return array<string, mixed>
- */
 function zoneAgentSignUp(array $overrides = []): array
 {
     return array_merge([
@@ -54,8 +41,6 @@ function zoneConversionMigration(): Migration
 {
     return require database_path('migrations/2026_10_21_000004_convert_zone_coverage_to_references.php');
 }
-
-// ── Picking areas ─────────────────────────────────────────────────
 
 it('stores the neighbourhoods an agent picks as references', function () {
     $this->postJson('/api/v1/auth/register/agent', zoneAgentSignUp())->assertCreated();
@@ -96,8 +81,6 @@ it('refuses an agent with no area at all', function () {
         ->assertJsonValidationErrors(['zone_coverage']);
 });
 
-// ── Reading them back ─────────────────────────────────────────────
-
 it('shows names to the public and references with proposals to the owner', function () {
     $agent = User::factory()->withRole('agent')->identityVerified()->publishingEnabled()->create();
     $agent->profile->forceFill([
@@ -135,8 +118,6 @@ it('sends an agent\'s areas and proposals with the account', function () {
         ->assertJsonPath('data.zones', null)
         ->assertJsonPath('data.zone_proposals', null);
 });
-
-// ── Converting what agents already declared ───────────────────────
 
 it('converts stored names to references and keeps the rest as proposals', function () {
     $agent = User::factory()->withRole('agent')->create();

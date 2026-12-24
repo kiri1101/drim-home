@@ -9,6 +9,7 @@ use App\Http\Requests\Onboarding\StoreRenterSituationRequest;
 use App\Http\Requests\Onboarding\UpdateRenterSituationRequest;
 use App\Http\Resources\V1\RenterSituationResource;
 use App\Services\Onboarding\OnboardingService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -18,9 +19,7 @@ class RenterSituationController extends Controller
         private OnboardingService $onboardingService,
     ) {}
 
-    /**
-     * Get the authenticated user's renter situation.
-     */
+    #[Endpoint(title: 'Get the authenticated user\'s renter situation')]
     public function show(Request $request): JsonResponse
     {
         $situation = $request->user()->renterSituation;
@@ -34,9 +33,7 @@ class RenterSituationController extends Controller
         ]);
     }
 
-    /**
-     * Create or update the authenticated user's renter situation.
-     */
+    #[Endpoint(title: 'Create or update the authenticated user\'s renter situation')]
     public function store(StoreRenterSituationRequest $request): JsonResponse
     {
         $situation = $this->onboardingService->storeRenterSituation(
@@ -51,9 +48,7 @@ class RenterSituationController extends Controller
         ], $isNew ? 201 : 200);
     }
 
-    /**
-     * Update the authenticated user's renter situation.
-     */
+    #[Endpoint(title: 'Update the authenticated user\'s renter situation')]
     public function update(UpdateRenterSituationRequest $request): JsonResponse
     {
         $situation = $request->user()->renterSituation;
@@ -72,9 +67,7 @@ class RenterSituationController extends Controller
         ]);
     }
 
-    /**
-     * Mark the renter situation as completed.
-     */
+    #[Endpoint(title: 'Mark the renter situation as completed')]
     public function complete(Request $request): JsonResponse
     {
         $situation = $request->user()->renterSituation;

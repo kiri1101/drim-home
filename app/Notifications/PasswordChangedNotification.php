@@ -6,19 +6,8 @@ namespace App\Notifications;
 
 use Illuminate\Notifications\Messages\MailMessage;
 
-/**
- * Security notice sent after a password is set or reset.
- *
- * The point is the negative case: someone who did not do this needs to find out
- * while they can still act. Sent to the account's verified address, so it reaches
- * the real owner even when an attacker has just taken the password — the same
- * reasoning as the warning to the old address in the email-change flow (#78).
- */
 class PasswordChangedNotification extends QueuedNotification
 {
-    /**
-     * @return array<int, string>
-     */
     public function via(object $notifiable): array
     {
         return ['mail'];

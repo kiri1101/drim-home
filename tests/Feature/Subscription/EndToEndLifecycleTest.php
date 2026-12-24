@@ -20,14 +20,6 @@ use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
-/**
- * End-to-end lifecycle tests for Phase 11.
- *
- * Each test wires multiple subsystems together (signup → grants →
- * gate-service → soft paywall → CinetPay charge → webhook → reminder
- * command → admin CLI). Per-subsystem unit tests live in their own files;
- * these only verify the integration seams.
- */
 function gateFor(User $user): FeatureGateService
 {
     $service = app(FeatureGateService::class);
@@ -85,20 +77,16 @@ it('signup → grant active → grant expires → grace → grace closed → loc
 
     $user = User::query()->where('email', 'lifecycle@example.test')->firstOrFail();
 
-    // 1. Right after signup — the Pro trial is active (#130: trials grant Pro,
-    //    the highest tier on sale; renters get no trial).
     expect(gateFor($user)->effectivePlan($user, PlanAudience::AGENT)?->slug)->toBe('agent-pro');
     expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeFalse();
     expect(gateFor($user)->limit($user, PlanAudience::AGENT, 'max_active_listings'))->toBe(-1);
 
-    // 2. Travel past grant expiry into the grace window (day 31).
     $this->travel(31)->days();
     expect(gateFor($user)->effectivePlan($user, PlanAudience::AGENT)?->slug)->toBe('agent-pro');
     expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeTrue();
     expect(gateFor($user)->graceUntil($user, PlanAudience::AGENT))->not->toBeNull();
     expect(gateFor($user)->limit($user, PlanAudience::AGENT, 'max_active_listings'))->toBe(-1);
 
-    // 3. Travel past the grace window (grant expired 38 days ago, grace was 7).
     $this->travel(10)->days();
     expect(gateFor($user)->effectivePlan($user, PlanAudience::AGENT))->toBeNull();
     expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeFalse();
@@ -116,19 +104,15 @@ it('user in grace pays via CinetPay → webhook activates sub → grace clears',
     ])->assertCreated();
 
     $user = User::query()->where('email', 'pay-grace@example.test')->firstOrFail();
-    // Stand in for the user clicking the emailed link — the platform is gated on
-    // a confirmed address, so a real lifecycle passes through this step.
     $user->markEmailAsVerified();
 
     $plan = Plan::query()->where('slug', 'agent-pro')->firstOrFail();
 
-    // Travel into the grace window (day 31).
     $this->travel(31)->days();
     expect(gateFor($user)->isInGracePeriod($user, PlanAudience::AGENT))->toBeTrue();
 
     mockCinetPayAccepted((string) $plan->price);
 
-    // Subscribe — returns the redirect URL + pending payment uuid.
     $subscribeResponse = $this->actingAs($user)
         ->postJson("/api/v1/subscriptions/{$plan->uuid}/subscribe")
         ->assertStatus(202);
@@ -136,7 +120,6 @@ it('user in grace pays via CinetPay → webhook activates sub → grace clears',
     $paymentUuid = $subscribeResponse->json('data.payment_transaction_id');
     $payment = PaymentTransaction::query()->where('uuid', $paymentUuid)->firstOrFail();
 
-    // CinetPay calls back → webhook activates the sub.
     $payload = ['cpm_trans_id' => $payment->gateway_transaction_id];
     $this->postJson(route('api.v1.payments.webhook'), $payload, [
         'X-CinetPay-Signature' => signWebhookBody($payload),
@@ -149,7 +132,6 @@ it('user in grace pays via CinetPay → webhook activates sub → grace clears',
     expect($subscription->status)->toBe(SubscriptionStatus::ACTIVE);
     expect($subscription->user_id)->toBe($user->id);
 
-    // SubscriptionResource reflects the new state — paid wins over grace.
     $current = $this->actingAs($user)
         ->getJson('/api/v1/subscriptions/current?audience=agent')
         ->assertOk();
@@ -181,7 +163,6 @@ it('webhook replay does not duplicate the subscription or reset ends_at', functi
         ->where('cinetpay_ref', $payment->gateway_transaction_id)
         ->value('ends_at');
 
-    // Replay the webhook some time later.
     $this->travel(5)->days();
     $this->postJson(route('api.v1.payments.webhook'), $payload, ['X-CinetPay-Signature' => $sig])->assertOk();
 
@@ -206,7 +187,6 @@ it('activated sub enters the 3-day window → check-expiring fires SubscriptionE
     $payload = ['cpm_trans_id' => $payment->gateway_transaction_id];
     $this->postJson(route('api.v1.payments.webhook'), $payload, ['X-CinetPay-Signature' => signWebhookBody($payload)])->assertOk();
 
-    // Travel to within the 3-day reminder window (sub ends 30d from purchase).
     $this->travel(28)->days();
 
     Event::fake([SubscriptionExpiring::class]);
@@ -230,7 +210,6 @@ it('referral signup gives both inviter and invitee a referral grant visible on /
     ])->assertCreated();
 
     $invitee = User::query()->where('email', 'invitee-e2e@example.test')->firstOrFail();
-    // Stand in for the invitee clicking the emailed link before using the platform.
     $invitee->markEmailAsVerified();
 
     expect(UserGrant::query()
@@ -242,7 +221,6 @@ it('referral signup gives both inviter and invitee a referral grant visible on /
         ->where('source', GrantSource::REFERRAL->value)
         ->count())->toBeGreaterThan(0);
 
-    // Both users should see an effective plan via /subscriptions/current.
     $this->actingAs($inviter)
         ->getJson('/api/v1/subscriptions/current?audience=renter')
         ->assertOk()

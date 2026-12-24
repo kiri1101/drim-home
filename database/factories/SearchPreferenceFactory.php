@@ -5,18 +5,11 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Enums\SearchUrgency;
-use App\Models\SearchPreference;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<SearchPreference>
- */
 class SearchPreferenceFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         $minPrice = fake()->randomFloat(2, 20000, 100000);

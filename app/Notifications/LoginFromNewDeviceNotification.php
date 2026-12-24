@@ -4,13 +4,6 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
-use App\Events\Auth\LoginFromNewDevice;
-
-/**
- * In-app security notice that a login occurred from a device the account had
- * not been seen on before. Dispatched from a listener on
- * {@see LoginFromNewDevice}.
- */
 class LoginFromNewDeviceNotification extends QueuedNotification
 {
     public function __construct(private readonly string $deviceName) {}
@@ -20,9 +13,6 @@ class LoginFromNewDeviceNotification extends QueuedNotification
         return 'login_from_new_device';
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function toArray(object $notifiable): array
     {
         return [

@@ -13,18 +13,6 @@ use Illuminate\Notifications\Notification;
 
 uses(RefreshDatabase::class);
 
-/*
- * The five account emails in French, linking to French client paths (#223).
- * They are the first messages a new renter or agent receives: an English one
- * reads as spam or phishing, and an agent who can't read the reset email is
- * locked out.
- *
- * English is detected by whole words, case-sensitively: "Confirmez" must not
- * count as "Confirm", and the change link's path contains "confirm" in
- * lowercase.
- */
-
-/** The kinds are strings, not closures: Pest calls closures it finds in a dataset. */
 function accountEmail(string $kind, User $user): Notification
 {
     return match ($kind) {

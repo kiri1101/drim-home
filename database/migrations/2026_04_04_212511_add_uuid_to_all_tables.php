@@ -10,7 +10,6 @@ use Illuminate\Support\Str;
 
 return new class extends Migration
 {
-    /** @var array<int, string> */
     private array $tables = [
         'users',
         'profiles',
@@ -36,7 +35,6 @@ return new class extends Migration
                 $blueprint->uuid('uuid')->nullable()->after('id');
             });
 
-            // Generate UUIDs for existing rows
             DB::table($table)->whereNull('uuid')->eachById(function ($row) use ($table) {
                 DB::table($table)->where('id', $row->id)->update(['uuid' => Str::uuid()->toString()]);
             });

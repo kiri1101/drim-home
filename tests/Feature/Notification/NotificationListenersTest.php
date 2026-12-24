@@ -25,8 +25,6 @@ beforeEach(function (): void {
 });
 
 it('notifies the subscriber when their subscription is expiring', function () {
-    // tier_rank 7 stays clear of the seeded plans (ranks 0–2), which share the
-    // plans.(audience, tier_rank) unique index.
     $plan = Plan::factory()->forAgents(7)->create(['name' => 'Agent Pro']);
     $subscription = UserSubscription::factory()->create([
         'plan_id' => $plan->id,

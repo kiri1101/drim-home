@@ -35,8 +35,6 @@ function revokeAs(User $admin, User $agent, array $payload = []): TestResponse
     );
 }
 
-// --- Revoking ---
-
 it('withdraws publishing rights', function () {
     $agent = approvedAgent();
 
@@ -46,8 +44,6 @@ it('withdraws publishing rights', function () {
 });
 
 it('leaves live listings visible by default', function () {
-    // Most investigations end in nothing, and pulling an innocent agent's listings
-    // costs visibility that cannot be given back.
     $agent = approvedAgent();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
 
@@ -72,7 +68,6 @@ it('returns live listings to draft when the admin escalates', function () {
 
     expect($response->json('listings_taken_down'))->toHaveCount(3)
         ->and($live->every(fn (MarketActivity $l): bool => $l->fresh()->status === MarketActivityStatus::DRAFT))->toBeTrue()
-        // DRAFT, not ARCHIVED — archived is reserved for the terminal ban path.
         ->and($draft->fresh()->status)->toBe(MarketActivityStatus::DRAFT)
         ->and($otherAgentsListing->fresh()->status)->toBe(MarketActivityStatus::ACTIVE);
 });
@@ -89,7 +84,6 @@ it('records the reason and the exact listings pulled', function () {
 
     $metadata = json_decode((string) $log->metadata, true, 512, JSON_THROW_ON_ERROR);
 
-    // The count alone would not answer "which listings did we pull" months later.
     expect($metadata['listing_uuids'])->toBe([$listing->uuid])
         ->and($metadata['listings_taken_down'])->toBe(1)
         ->and($metadata['reason'])->not->toBeEmpty();
@@ -118,11 +112,7 @@ it('tells the agent what happened and why', function () {
     Notification::assertSentTo($agent, AgentPublishingRevokedNotification::class);
 });
 
-// --- Visits are surfaced, never cancelled ---
-
 it('surfaces upcoming visits without touching them', function () {
-    // Cancelling runs through the trust-score machinery and would penalise renters
-    // for a platform-initiated action, so the admin decides per visit instead.
     $agent = approvedAgent();
     $upcoming = Visit::factory()->create([
         'agent_id' => $agent->id,
@@ -142,11 +132,7 @@ it('surfaces upcoming visits without touching them', function () {
     expect($upcoming->fresh()->status)->toBe(VisitStatus::SCHEDULED);
 });
 
-// --- Live listings freeze while revoked ---
-
 it('freezes edits to live listings while publishing is withdrawn', function () {
-    // Otherwise the agent could rewrite a listing renters can still see, after a
-    // reviewer had already looked at it.
     $agent = approvedAgent();
     $live = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
     $draft = MarketActivity::factory()->draft()->create(['user_id' => $agent->id]);
@@ -157,8 +143,6 @@ it('freezes edits to live listings while publishing is withdrawn', function () {
     expect($agent->can('update', $live->fresh()))->toBeFalse()
         ->and($agent->can('update', $draft->fresh()))->toBeTrue();
 });
-
-// --- Restoring ---
 
 it('gives publishing rights back without republishing anything', function () {
     $agent = approvedAgent();
@@ -172,13 +156,10 @@ it('gives publishing rights back without republishing anything', function () {
         ->assertOk();
 
     expect($agent->fresh()->profile->publishing_enabled_at)->not->toBeNull()
-        // Putting listings back in front of renters is the agent's decision.
         ->and($listing->fresh()->status)->toBe(MarketActivityStatus::DRAFT);
 
     Notification::assertSentTo($agent, AgentPublishingRestoredNotification::class);
 });
-
-// --- The ban path ---
 
 it('archives a suspended agents live listings', function () {
     $agent = approvedAgent();
@@ -188,7 +169,6 @@ it('archives a suspended agents live listings', function () {
         ->postJson("/api/v1/admin/users/{$agent->uuid}/suspend", ['reason' => 'Confirmed fraudulent listings.'])
         ->assertOk();
 
-    // ARCHIVED, not DRAFT: suspension is terminal, and draft would say "coming back".
     expect($live->fresh()->status)->toBe(MarketActivityStatus::ARCHIVED);
 });
 

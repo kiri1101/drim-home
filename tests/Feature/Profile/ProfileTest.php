@@ -15,11 +15,6 @@ use Illuminate\Support\Facades\Event;
 
 uses(RefreshDatabase::class);
 
-/**
- * Give the profile an uploaded avatar. Since #135 completion needs media, not
- * a URL; uploading one is covered in AvatarUploadTest, so this attaches the row
- * these tests need without going through the endpoint.
- */
 function giveProfileAnAvatar(Profile $profile): void
 {
     $media = Media::factory()->create([
@@ -118,7 +113,6 @@ it('dispatches ProfileCompleted once when the profile first becomes complete', f
 it('does not re-dispatch ProfileCompleted on a profile that is already complete', function () {
     $user = User::factory()->create();
     $profile = $user->profile;
-    // profile_completed_at is intentionally not mass-assignable, so set it directly.
     giveProfileAnAvatar($profile);
     $profile->bio = 'Already complete.';
     $profile->business_phone = '690000000';

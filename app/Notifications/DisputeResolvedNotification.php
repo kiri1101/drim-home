@@ -5,15 +5,8 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Enums\DisputeOutcome;
-use App\Events\Visit\DisputeResolved;
 use App\Models\Visit;
 
-/**
- * In-app outcome notice for a resolved visit dispute. Both parties receive one;
- * the `audience` field ('renter' | 'agent') lets the frontend pick the right
- * copy since an upheld dispute reads very differently to each side.
- * Dispatched from a listener on {@see DisputeResolved}.
- */
 class DisputeResolvedNotification extends QueuedNotification
 {
     public function __construct(
@@ -27,9 +20,6 @@ class DisputeResolvedNotification extends QueuedNotification
         return 'dispute_resolved';
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function toArray(object $notifiable): array
     {
         return [

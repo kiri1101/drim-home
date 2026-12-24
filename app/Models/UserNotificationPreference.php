@@ -7,19 +7,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Carbon;
 
-/**
- * A user's override for one notification type. Absence of a row means defaults.
- *
- * @property int $id
- * @property int $user_id
- * @property int $notification_type_id
- * @property bool $is_muted
- * @property array<int, string>|null $channels
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- */
 #[Fillable([
     'user_id',
     'notification_type_id',
@@ -28,9 +16,6 @@ use Illuminate\Support\Carbon;
 ])]
 class UserNotificationPreference extends Model
 {
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [

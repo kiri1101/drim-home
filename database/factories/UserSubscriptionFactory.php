@@ -7,17 +7,10 @@ namespace Database\Factories;
 use App\Enums\SubscriptionStatus;
 use App\Models\Plan;
 use App\Models\User;
-use App\Models\UserSubscription;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<UserSubscription>
- */
 class UserSubscriptionFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         $startedAt = now();

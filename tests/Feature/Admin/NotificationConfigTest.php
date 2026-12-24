@@ -16,8 +16,6 @@ beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });
 
-// ---- Delivery gate (the listener retrofit) ----------------------------------
-
 it('still delivers when nothing is muted or disabled', function () {
     $user = User::factory()->create();
 
@@ -48,8 +46,6 @@ it('suppresses a notification type an admin has globally disabled', function () 
 
     expect($user->notifications()->where('type', 'identity_verified')->count())->toBe(0);
 });
-
-// ---- User preferences -------------------------------------------------------
 
 it('rejects unauthenticated callers on preferences', function () {
     $this->getJson('/api/v1/notification-preferences')->assertUnauthorized();
@@ -88,8 +84,6 @@ it('refuses to mute a critical (security) notification type', function () {
         ->assertStatus(422)
         ->assertJsonPath('code', 'NOTIFICATION_TYPE_NOT_MUTABLE');
 });
-
-// ---- Admin registry ---------------------------------------------------------
 
 it('forbids non-admin callers on the registry', function () {
     $renter = User::factory()->withRole('renter')->create();

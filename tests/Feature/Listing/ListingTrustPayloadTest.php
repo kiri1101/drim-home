@@ -10,7 +10,6 @@ use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
@@ -41,16 +40,10 @@ it('returns a null trust score for an agent who has none yet', function (): void
 
     $response = $this->getJson('/api/v1/listings')->assertOk();
 
-    // assertJsonPath reads a missing key as null too, so pin that the key is
-    // present: `trust: null` (no score yet) and no `trust` key at all (the
-    // relation was never loaded) are different contracts.
     expect($response->json('data.0.user'))->toHaveKey('trust')
         ->and($response->json('data.0.user.trust'))->toBeNull();
 });
 
-/**
- * Seeds agents who each have a trust score and three live listings.
- */
 function seedAgentsWithTrustedListings(int $count): void
 {
     foreach (User::factory()->count($count)->create() as $agent) {
@@ -64,11 +57,6 @@ function seedAgentsWithTrustedListings(int $count): void
     }
 }
 
-/**
- * Runs the feed request and returns its query count and response.
- *
- * @return array{0: int, 1: TestResponse}
- */
 function feedQueryCount(): array
 {
     DB::flushQueryLog();
@@ -81,7 +69,6 @@ function feedQueryCount(): array
 }
 
 it('does not lazy-load a trust score per listing', function (): void {
-    // Measures the uncached build: a cached feed would hide a missing eager load.
     config(['catalogue.cache.ttl' => 0]);
 
     seedAgentsWithTrustedListings(5);
@@ -90,16 +77,12 @@ it('does not lazy-load a trust score per listing', function (): void {
     seedAgentsWithTrustedListings(5);
     [$queriesForTen, $responseForTen] = feedQueryCount();
 
-    // per_page=50 keeps both pages uncapped, so the second really holds twice
-    // the rows and users; otherwise a page cap would hide a lazy load.
     expect($responseForFive->json('data'))->toHaveCount(15)
         ->and($responseForTen->json('data'))->toHaveCount(30);
 
-    // A missing eager-load drops the key (whenLoaded), so check every value.
     expect($responseForFive->json('data.*.user.trust.score'))->toHaveCount(15)->each->not->toBeNull()
         ->and($responseForTen->json('data.*.user.trust.score'))->toHaveCount(30)->each->not->toBeNull();
 
-    // Constant cost: doubling the agents must not add a single query.
     expect($queriesForTen)->toBe($queriesForFive);
 });
 

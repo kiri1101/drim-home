@@ -8,12 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 14 — Pure SaaS pivot. The platform no longer touches transactional
-     * money so the escrow state machine and currency_id (used only for escrow
-     * accounting) come off the visits table. `visit_fee` stays as informational
-     * metadata.
-     */
     public function up(): void
     {
         Schema::table('visits', function (Blueprint $table): void {

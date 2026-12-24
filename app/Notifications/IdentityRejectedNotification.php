@@ -4,24 +4,8 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
-use App\Services\Notification\NotificationDispatcher;
 use Illuminate\Notifications\Messages\MailMessage;
 
-/**
- * Tells a user their identity verification was rejected, and why.
- *
- * The reason has been persisted on the verification record since Phase 13, but
- * nothing ever delivered it — the user saw a status flip with no explanation and
- * no idea what to fix. For an agent that is worse than unhelpful: verification is
- * what unlocks publishing, so a silent rejection reads as the platform being
- * broken.
- *
- * Sent via `$user->notify()` directly rather than through
- * {@see NotificationDispatcher}, and mail-only, for the
- * same reasons as {@see EmailChangeRequestedNotification}: an account-blocking
- * decision must not be silenceable by a notification preference, and it has to
- * reach someone who is not logged in.
- */
 class IdentityRejectedNotification extends QueuedNotification
 {
     public function __construct(
@@ -29,9 +13,6 @@ class IdentityRejectedNotification extends QueuedNotification
         private readonly bool $canResubmit,
     ) {}
 
-    /**
-     * @return array<int, string>
-     */
     public function via(object $notifiable): array
     {
         return ['mail'];

@@ -7,12 +7,6 @@ namespace App\Services\Notification;
 use App\Models\User;
 use Illuminate\Notifications\Notification;
 
-/**
- * Single delivery gate for user notifications. Listeners send through here
- * instead of calling $user->notify() directly, so every notification is checked
- * against the type registry + the user's preferences first. The type key is read
- * from the notification's own databaseType() — no slug duplication at call sites.
- */
 class NotificationDispatcher
 {
     public function __construct(private NotificationPreferenceService $preferences) {}

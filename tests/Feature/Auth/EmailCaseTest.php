@@ -16,11 +16,6 @@ beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });
 
-/*
- * #225: PostgreSQL compares text case-sensitively and phone keyboards capitalise
- * the first letter of a field. An address must match whatever its case.
- */
-
 function insertRawUser(string $email): void
 {
     DB::table('users')->insert(['uuid' => (string) Str::uuid(), 'first_name' => 'A', 'last_name' => 'B',

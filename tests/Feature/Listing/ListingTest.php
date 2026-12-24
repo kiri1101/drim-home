@@ -32,8 +32,6 @@ function renterUser(): User
     return User::factory()->withRole('renter')->create();
 }
 
-// --- Public Browse ---
-
 it('lists active listings publicly', function () {
     MarketActivity::factory()->active()->count(3)->create();
     MarketActivity::factory()->draft()->count(2)->create();
@@ -67,8 +65,6 @@ it('includes property details in listing response', function () {
             ],
         ]);
 });
-
-// --- Search & Filters ---
 
 it('filters listings by type', function () {
     MarketActivity::factory()->active()->count(2)->create(['type' => MarketActivityType::RENT]);
@@ -192,8 +188,6 @@ it('paginates listings', function () {
         ->assertJsonStructure(['meta' => ['current_page', 'last_page', 'per_page', 'total']]);
 });
 
-// --- Agent Listings CRUD ---
-
 it('creates a listing as agent', function () {
     $agent = agentUser();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
@@ -234,7 +228,7 @@ it('requires agent role to create a listing', function () {
 it('lists agent own listings', function () {
     $agent = agentUser();
     MarketActivity::factory()->count(3)->create(['user_id' => $agent->id]);
-    MarketActivity::factory()->count(2)->create(); // other agent's
+    MarketActivity::factory()->count(2)->create();
 
     $response = $this->actingAs($agent)->getJson('/api/v1/my-listings');
 
@@ -267,8 +261,6 @@ it('forbids updating another agents listing', function () {
 });
 
 it('publishes a draft listing', function () {
-    // publishingEnabled(): agent accounts cannot publish until an admin approves
-    // them (audit #25), so a bare agent would get 403 AGENT_NOT_APPROVED here.
     $agent = User::factory()->withRole('agent')->publishingEnabled()->create();
     $listing = MarketActivity::factory()->draft()->withPhotos()->create(['user_id' => $agent->id]);
 
@@ -312,8 +304,6 @@ it('forbids deleting another agents listing', function () {
 
     $response->assertForbidden();
 });
-
-// --- Geo-fence (Phase 5.5 Commit C) ---
 
 function stubListingGeoIpReader(?string $iso): void
 {

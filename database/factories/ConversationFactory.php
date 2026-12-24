@@ -10,14 +10,8 @@ use App\Models\User;
 use App\Models\Visit;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<Conversation>
- */
 class ConversationFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [
@@ -40,9 +34,6 @@ class ConversationFactory extends Factory
         ]);
     }
 
-    /**
-     * Create a conversation with two participants.
-     */
     public function withParticipants(?User $user1 = null, ?User $user2 = null): static
     {
         return $this->afterCreating(function (Conversation $conversation) use ($user1, $user2) {

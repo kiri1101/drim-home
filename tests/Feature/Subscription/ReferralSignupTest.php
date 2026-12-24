@@ -87,7 +87,6 @@ it('registration without referral_code still issues signup-trial grants', functi
 
     $user = User::query()->where('email', 'solo@example.test')->firstOrFail();
 
-    // One live signup campaign since #130: the agent Pro trial.
     expect(UserGrant::query()
         ->where('user_id', $user->id)
         ->where('source', GrantSource::SIGNUP->value)
@@ -100,11 +99,6 @@ it('registration without referral_code still issues signup-trial grants', functi
 });
 
 it('self-referral is blocked (registration succeeds but no referral grants)', function () {
-    // Can't self-refer at registration since we don't yet have a profile, but
-    // we model the equivalent: a user creating an account using their *own*
-    // future code is impossible — the code only exists post-creation. The unit-
-    // level self-referral guard in GrantService is the safety net for any code
-    // path that re-fires referral issuance after the fact.
     $code = strtoupper(Str::random(8));
 
     $response = $this->postJson('/api/v1/auth/register', [
@@ -116,9 +110,6 @@ it('self-referral is blocked (registration succeeds but no referral grants)', fu
         'referral_code' => $code,
     ]);
 
-    // Code does not exist in profiles ⇒ validation fails. The self-referral
-    // attack surface only opens later if a profile-update flow lets users
-    // change their own code; GrantService::issueReferralPair already rejects.
     $response->assertUnprocessable();
 });
 
@@ -131,6 +122,5 @@ it('blocks an invitee from referring themselves later (via direct service call)'
     expect($inviterGrant)->toBeNull();
     expect($inviteeGrant)->toBeNull();
 
-    // Just for clarity — the existing profile auto-generated a referral_code.
     expect(Profile::query()->where('referral_code', $user->profile->referral_code)->count())->toBe(1);
 });

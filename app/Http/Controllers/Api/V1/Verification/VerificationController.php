@@ -10,6 +10,7 @@ use App\Http\Requests\Verification\SubmitVerificationRequest;
 use App\Http\Resources\V1\IdentityVerificationResource;
 use App\Models\IdentityVerification;
 use App\Services\Verification\VerificationService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -21,9 +22,7 @@ class VerificationController extends Controller
         private VerificationService $verificationService,
     ) {}
 
-    /**
-     * Submit identity verification documents.
-     */
+    #[Endpoint(title: 'Submit identity verification documents')]
     public function submit(SubmitVerificationRequest $request): JsonResponse
     {
         $verification = $this->verificationService->submit(
@@ -38,9 +37,7 @@ class VerificationController extends Controller
         ], 201);
     }
 
-    /**
-     * Get the current user's latest verification status.
-     */
+    #[Endpoint(title: 'Get the current user\'s latest verification status')]
     public function status(Request $request): JsonResponse
     {
         $verification = $this->verificationService->getStatus($request->user());
@@ -50,9 +47,7 @@ class VerificationController extends Controller
         ]);
     }
 
-    /**
-     * List pending verifications (admin).
-     */
+    #[Endpoint(title: 'List pending verifications (admin)')]
     public function pending(Request $request): JsonResponse
     {
         $verifications = $this->verificationService->listPending($request->query());
@@ -62,9 +57,7 @@ class VerificationController extends Controller
         );
     }
 
-    /**
-     * Approve or reject a verification (admin).
-     */
+    #[Endpoint(title: 'Approve or reject a verification (admin)')]
     public function review(ReviewVerificationRequest $request, IdentityVerification $verification): JsonResponse
     {
         $data = $request->validated();
@@ -79,20 +72,13 @@ class VerificationController extends Controller
         ]);
     }
 
-    /**
-     * Download verification document (admin).
-     */
+    #[Endpoint(title: 'Download verification document (admin)')]
     public function downloadDocument(IdentityVerification $verification): StreamedResponse
     {
         return Storage::disk(config('verification.disk'))->download($verification->document_path);
     }
 
-    /**
-     * Download the reverse of the document (admin).
-     *
-     * 404 rather than an error when absent: a passport has no reverse, so the
-     * image legitimately does not exist for some verifications.
-     */
+    #[Endpoint(title: 'Download the reverse of the document (admin)')]
     public function downloadDocumentBack(IdentityVerification $verification): StreamedResponse
     {
         abort_if($verification->document_back_path === null, 404);
@@ -100,9 +86,7 @@ class VerificationController extends Controller
         return Storage::disk(config('verification.disk'))->download($verification->document_back_path);
     }
 
-    /**
-     * Download verification selfie (admin).
-     */
+    #[Endpoint(title: 'Download verification selfie (admin)')]
     public function downloadSelfie(IdentityVerification $verification): StreamedResponse
     {
         return Storage::disk(config('verification.disk'))->download($verification->selfie_path);

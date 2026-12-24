@@ -8,10 +8,6 @@ use App\Models\User;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
-/**
- * Fired when a user's identity verification is approved. Drives the
- * `identity_verified` action-earned grant trigger.
- */
 class IdentityVerified
 {
     use Dispatchable, SerializesModels;

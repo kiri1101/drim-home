@@ -19,7 +19,6 @@ function grantService(): GrantService
 }
 
 it('issues a signup-trial grant from every live signup campaign', function () {
-    // The renter campaign ships switched off (#130); switched on, it grants too.
     PromotionalCampaign::query()->where('slug', 'signup-trial-renter')->update(['is_active' => true]);
     $user = User::factory()->create();
 
@@ -76,7 +75,6 @@ it('activates launch-promo with grant_until_campaign_end aligning to ends_at', f
 });
 
 it('issueForAction grants one per matching audience campaign and is idempotent', function () {
-    // Two matching campaigns: the renter one ships switched off (#130).
     PromotionalCampaign::query()->where('slug', 'verified-identity-bonus-renter')->update(['is_active' => true]);
     $user = User::factory()->create();
 

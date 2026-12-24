@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Profile;
 
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreAvatarRequest extends FormRequest
@@ -14,14 +13,6 @@ class StoreAvatarRequest extends FormRequest
         return true;
     }
 
-    /**
-     * Images only, and smaller than a listing photo: an avatar is rendered at a
-     * few hundred pixels, so a 50MB allowance would only ever be storage spent
-     * on something nobody sees. `mimes` and `mimetypes` together, as the upload
-     * rules elsewhere do — the extension and the sniffed type must agree.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [

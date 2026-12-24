@@ -17,9 +17,6 @@ beforeEach(function () {
     $this->seed(RoleSeeder::class);
 });
 
-/**
- * Build the link the notification would send, without going through mail.
- */
 function verificationUrlFor(User $user, ?string $hash = null, int $minutes = 60): string
 {
     return URL::temporarySignedRoute(
@@ -28,8 +25,6 @@ function verificationUrlFor(User $user, ?string $hash = null, int $minutes = 60)
         ['id' => $user->getKey(), 'hash' => $hash ?? sha1($user->email)],
     );
 }
-
-// --- Sending ---
 
 it('sends a verification link when an account is registered', function () {
     Notification::fake();
@@ -54,8 +49,6 @@ it('does not ask social accounts to confirm an address the provider already prov
     expect($user->hasVerifiedEmail())->toBeTrue();
 });
 
-// --- The gate ---
-
 it('blocks the platform until the address is confirmed', function () {
     $user = User::factory()->emailUnverified()->create();
 
@@ -76,8 +69,6 @@ it('still lets an unverified account identify itself and resend the link', funct
 });
 
 it('still lets an unverified account log out', function () {
-    // A real token rather than actingAs(): logout revokes the current access
-    // token, and actingAs() supplies a TransientToken with nothing to delete.
     $user = User::factory()->emailUnverified()->create();
     $token = $user->createToken('Test Device')->plainTextToken;
 
@@ -91,8 +82,6 @@ it('lets a confirmed account through the gate', function () {
         ->getJson('/api/v1/profile')
         ->assertOk();
 });
-
-// --- Confirming ---
 
 it('confirms the address from a valid signed link', function () {
     Event::fake([Verified::class]);
@@ -126,8 +115,6 @@ it('rejects an expired link', function () {
 });
 
 it('rejects a link issued for a different address', function () {
-    // The hash binds the link to the address it was sent to, so a link generated
-    // before an address change cannot confirm the new one.
     $user = User::factory()->emailUnverified()->create();
 
     $this->get(verificationUrlFor($user, hash: sha1('someone-else@example.com')))

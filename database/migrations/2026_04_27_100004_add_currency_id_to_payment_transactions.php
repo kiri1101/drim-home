@@ -19,7 +19,6 @@ return new class extends Migration
                 ->restrictOnDelete();
         });
 
-        // Defensive backfill — no-op on a fresh DB.
         DB::statement(
             'UPDATE payment_transactions
                 SET currency_id = (SELECT id FROM currencies WHERE iso_code = payment_transactions.currency)

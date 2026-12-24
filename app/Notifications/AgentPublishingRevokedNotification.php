@@ -6,15 +6,6 @@ namespace App\Notifications;
 
 use Illuminate\Notifications\Messages\MailMessage;
 
-/**
- * Tells an agent their publishing rights have been withdrawn, and why.
- *
- * Someone whose listings stopped reaching renters — or vanished from the site
- * entirely — must be told the reason, or the support queue becomes the
- * notification channel. Mail-only and sent directly, like the other
- * account-blocking notices: a decision that stops someone trading must not be
- * silenceable by a notification preference.
- */
 class AgentPublishingRevokedNotification extends QueuedNotification
 {
     public function __construct(
@@ -22,9 +13,6 @@ class AgentPublishingRevokedNotification extends QueuedNotification
         private readonly int $listingsTakenDown,
     ) {}
 
-    /**
-     * @return array<int, string>
-     */
     public function via(object $notifiable): array
     {
         return ['mail'];

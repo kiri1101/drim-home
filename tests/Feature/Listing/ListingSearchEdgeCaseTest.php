@@ -46,9 +46,6 @@ it('matches only properties carrying every requested amenity', function (): void
     $response = $this->getJson("/api/v1/listings?amenity_ids[]={$amenities[0]->uuid}&amenity_ids[]={$amenities[1]->uuid}&amenity_ids[]={$amenities[2]->uuid}")
         ->assertOk();
 
-    // The property has two of the three requested amenities, so it must not
-    // match. A count-constrained whereHas that compares wrongly returns every
-    // property with *any* of them.
     expect($response->json('data'))->toBe([]);
 });
 
@@ -114,8 +111,6 @@ it('breaks ties in the chosen sort by id, in the same direction', function (): v
         'available_from' => '2026-11-01',
     ]));
 
-    // Descending on purpose: with no tiebreaker the tied rows come back in
-    // physical (insertion) order, which a descending id order contradicts.
     $byPrice = $this->getJson('/api/v1/listings?sort_by=price&sort_direction=desc')->assertOk();
     $byDate = $this->getJson('/api/v1/listings?sort_by=available_from&sort_direction=desc')->assertOk();
 

@@ -8,10 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 14 — Pure SaaS pivot. Wallets are retired; the append-only
-     * transaction ledger goes with them.
-     */
     public function up(): void
     {
         Schema::dropIfExists('wallet_transactions');

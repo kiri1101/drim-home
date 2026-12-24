@@ -7,11 +7,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/*
- * Rate limiting (audit S3). Counters reset between tests because the global
- * beforeEach in Pest.php flushes the array cache the limiter writes to.
- */
-
 it('throttles sensitive report submissions after 5 per minute', function () {
     $reporter = User::factory()->create();
     $targets = User::factory()->count(6)->create();
@@ -40,8 +35,6 @@ it('applies the 60/min baseline limiter to authenticated requests', function () 
 });
 
 it('applies the 60/min per-IP limiter to the public webhook', function () {
-    // Signature verification fails closed (403) on an empty payload, but the
-    // throttle middleware still stamps its headers on the way out.
     $this->postJson('/api/v1/payments/webhook', [])
         ->assertHeader('X-RateLimit-Limit', '60');
 });

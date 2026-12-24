@@ -27,9 +27,6 @@ function frozenAgent(): User
     return User::factory()->withRole('agent')->publishingEnabled()->create();
 }
 
-/**
- * @return array{0: Property, 1: MarketActivity}
- */
 function propertyWithListing(User $agent, string $state = 'active'): array
 {
     $property = Property::factory()->create(['owner_id' => $agent->id]);
@@ -42,8 +39,6 @@ function propertyWithListing(User $agent, string $state = 'active'): array
     return [$property, $listing];
 }
 
-// ---- The listing itself -----------------------------------------------------
-
 it('refuses to edit a live listing, with a code the client can act on', function () {
     $agent = frozenAgent();
     [, $listing] = propertyWithListing($agent);
@@ -51,8 +46,6 @@ it('refuses to edit a live listing, with a code the client can act on', function
     $this->actingAs($agent)
         ->putJson("/api/v1/listings/{$listing->uuid}", ['price' => 999_999])
         ->assertForbidden()
-        // A bare 403 cannot be told apart from "not yours", and only one of the
-        // two is worth showing an "unpublish to edit" button for.
         ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
 });
 
@@ -66,8 +59,6 @@ it('allows the edit once the listing is unpublished', function () {
 });
 
 it('refuses to delete a live listing', function () {
-    // The most complete form of the same problem: a renter holding a booking
-    // would find the thing they booked simply gone.
     $agent = frozenAgent();
     [, $listing] = propertyWithListing($agent);
 
@@ -77,14 +68,7 @@ it('refuses to delete a live listing', function () {
         ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
 });
 
-// ---- The property, which is where the bait-and-switch actually walks through -
-
 it('freezes the property while any of its listings is live', function () {
-    /*
-     * Media hangs off the property and the renter-facing payload embeds the whole
-     * property — title, rooms, amenities, photos. Freezing only the listing would
-     * leave every one of those editable underneath it.
-     */
     $agent = frozenAgent();
     [$property] = propertyWithListing($agent);
 
@@ -108,7 +92,6 @@ it('frees the property once every listing on it is down', function () {
 });
 
 it('stays frozen while a sibling listing on the same property is still live', function () {
-    // One live listing among several is exactly as freezing as all of them.
     $agent = frozenAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
     MarketActivity::factory()->draft()->create(['user_id' => $agent->id, 'property_id' => $property->id]);
@@ -119,11 +102,7 @@ it('stays frozen while a sibling listing on the same property is still live', fu
         ->assertForbidden();
 });
 
-// ---- Media ------------------------------------------------------------------
-
 it('refuses to attach a photo to a live listing’s property', function () {
-    // Attaching authorizes `update` on the property, so one rule stops both the
-    // title being rewritten and the photos being swapped.
     $agent = frozenAgent();
     [$property] = propertyWithListing($agent);
 
@@ -155,11 +134,7 @@ it('refuses to delete or re-prioritise a photo on a live listing', function () {
     expect(Media::query()->whereKey($medium->id)->exists())->toBeTrue();
 });
 
-// ---- Ownership still fails first, and silently -------------------------------
-
 it('gives a stranger a bare 403 rather than explaining the content is published', function () {
-    // Ownership is checked before the freeze on purpose: telling a caller that
-    // someone else's listing is "live and cannot be changed" confirms it exists.
     $agent = frozenAgent();
     [$property, $listing] = propertyWithListing($agent);
 
@@ -174,15 +149,7 @@ it('gives a stranger a bare 403 rather than explaining the content is published'
         ->assertJsonMissingPath('code');
 });
 
-// ---- The ratchet, and the warning that keeps it from being a trapdoor --------
-
 it('warns an over-limit agent that unpublishing costs them the slot', function () {
-    /*
-     * Grandfathered agents sit above the allowance untouched. Unpublishing to edit
-     * is the only way to change a live listing, and republishing then hits the
-     * quota — so the slot is gone. That convergence is deliberate and gentle, and
-     * stops being either if they find out afterwards.
-     */
     $agent = frozenAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
     $listings = MarketActivity::factory()->active()->count(4)->create([
@@ -193,7 +160,6 @@ it('warns an over-limit agent that unpublishing costs them the slot', function (
     $this->actingAs($agent)
         ->postJson("/api/v1/listings/{$listings->first()->uuid}/archive")
         ->assertOk()
-        // 3 still live against an allowance of 2: this one is not coming back.
         ->assertJsonPath('meta.republish_blocked', true);
 });
 
@@ -231,8 +197,6 @@ it('never warns an agent on an unlimited plan', function () {
         ->assertJsonMissing(['meta' => ['republish_blocked' => true]]);
 });
 
-// ---- Admin visibility, derived rather than stored ----------------------------
-
 it('shows an admin which agents are over their allowance', function () {
     $agent = frozenAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
@@ -247,8 +211,6 @@ it('shows an admin which agents are over their allowance', function () {
 
     $row = collect($response->json('data'))->firstWhere('id', $agent->uuid);
 
-    // Derived on read, never stored: a flag column would drift the moment a quota
-    // changed or a subscription lapsed, with nothing to recompute it.
     expect($row['listing_allowance'])->toBe(['limit' => 2, 'active' => 4, 'over_limit' => true]);
 });
 

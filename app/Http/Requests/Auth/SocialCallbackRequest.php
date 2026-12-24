@@ -4,14 +4,8 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Auth;
 
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
-/**
- * Payload posted by the Nuxt callback page after the OAuth provider redirects
- * back. The `user` array carries Apple's form_post fields (Apple omits them
- * from subsequent token-exchange calls), other providers may send it empty.
- */
 class SocialCallbackRequest extends FormRequest
 {
     public function authorize(): bool
@@ -19,9 +13,6 @@ class SocialCallbackRequest extends FormRequest
         return true;
     }
 
-    /**
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [

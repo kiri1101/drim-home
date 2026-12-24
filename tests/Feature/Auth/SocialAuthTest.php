@@ -9,7 +9,6 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
-use Mockery\MockInterface;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 
 uses(RefreshDatabase::class);
@@ -30,7 +29,6 @@ function mockSocialiteRedirect(string $provider, string $targetUrl = 'https://ac
 
 function mockSocialiteUser(string $provider, array $userData): void
 {
-    /** @var SocialiteUser&MockInterface $socialUser */
     $socialUser = Mockery::mock(SocialiteUser::class);
     $socialUser->shouldReceive('getId')->andReturn($userData['id']);
     $socialUser->shouldReceive('getEmail')->andReturn($userData['email'] ?? null);
@@ -55,7 +53,6 @@ it('returns a JSON redirect URL with a signed state', function () {
     $state = $response->json('state');
     expect($state)->toContain('.');
 
-    // The issued state must verify cleanly via the service.
     $verifier = app(OAuthStateService::class)->consume($state);
     expect(strlen($verifier))->toBeGreaterThanOrEqual(43);
 });
@@ -140,7 +137,6 @@ it('callback rejects an email collision with Policy B', function () {
         ->assertJsonPath('email', 'collide@example.com')
         ->assertJsonPath('provider', 'google');
 
-    // The local account must not be silently linked.
     $unchanged = User::where('email', 'collide@example.com')->firstOrFail();
     expect($unchanged->social_provider)->toBeNull();
     expect($unchanged->social_provider_id)->toBeNull();

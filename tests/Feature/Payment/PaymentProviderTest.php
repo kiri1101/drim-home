@@ -36,9 +36,6 @@ function payunit(): PayUnitProvider
     return app(PayUnitProvider::class);
 }
 
-/**
- * The shape PayUnit actually returns, reproduced from a live sandbox call.
- */
 function payunitStatus(array $data): array
 {
     return ['status' => 'SUCCESS', 'statusCode' => 200, 'message' => 'ok', 'data' => array_merge([
@@ -50,15 +47,7 @@ function payunitStatus(array $data): array
     ], $data)];
 }
 
-// ---- The trap the sandbox revealed -----------------------------------------
-
 it('does not treat an initialised-but-unpaid transaction as complete', function () {
-    /*
-     * Observed directly against PayUnit's sandbox: a transaction that has only
-     * been *initialised* reports transaction_status SUCCESS, with a null amount
-     * and a null gateway. Reading the status alone would hand a paid subscription
-     * to anyone who opens a checkout page and walks away.
-     */
     Http::fake(['*/paymentstatus/*' => Http::response(payunitStatus([
         'transaction_status' => 'SUCCESS',
         'transaction_amount' => null,
@@ -83,7 +72,6 @@ it('treats a paid transaction as complete once amount and gateway are reported',
 });
 
 it('refuses to settle when the amount does not match what was charged', function () {
-    // Paying 100 for a 5000 plan must never activate it.
     $verification = new PaymentVerification(
         status: PaymentStatus::COMPLETED,
         amount: '100.00',
@@ -99,8 +87,6 @@ it('refuses to settle when the provider reports no amount at all', function () {
 
     expect($verification->isSettled('5000.00'))->toBeFalse();
 });
-
-// ---- Status mapping ---------------------------------------------------------
 
 it('maps the failure statuses PayUnit documents', function (string $reported, PaymentStatus $expected) {
     Http::fake(['*/paymentstatus/*' => Http::response(payunitStatus([
@@ -130,8 +116,6 @@ it('maps PayUnit gateway codes onto payment methods', function (string $gateway,
     ['SOME_NEW_WALLET', null],
 ]);
 
-// ---- Initialization ---------------------------------------------------------
-
 it('sends the credentials PayUnit requires and returns the hosted url', function () {
     Http::fake(['*/api/gateway/initialize' => Http::response([
         'status' => 'SUCCESS',
@@ -143,9 +127,6 @@ it('sends the credentials PayUnit requires and returns the hosted url', function
     expect($redirect->url)->toContain('pay.payunit.net');
 
     Http::assertSent(function ($request): bool {
-        // Basic auth on user/password, the application token as x-api-key, and
-        // the mode header — a mode/token mismatch is the failure that looks
-        // exactly like bad credentials.
         return $request->hasHeader('x-api-key', 'test-token')
             && $request->hasHeader('mode', 'test')
             && $request->hasHeader('Authorization', 'Basic '.base64_encode('test-user:test-password'))
@@ -161,13 +142,9 @@ it('fails loudly when initialization returns no hosted url', function () {
         ->toThrow(PaymentInitializationException::class);
 });
 
-// ---- The callback is a ping, not evidence ----------------------------------
-
 it('takes only the reference from a callback body', function () {
     $provider = payunit();
 
-    // Everything else in the body is discarded, so a forged callback achieves
-    // one redundant status lookup on a transaction the sender does not own.
     expect($provider->referenceFromCallback([
         'transaction_id' => 'DH-REAL',
         'transaction_status' => 'SUCCESS',
@@ -177,8 +154,6 @@ it('takes only the reference from a callback body', function () {
     expect($provider->referenceFromCallback(['nothing' => 'useful']))->toBeNull();
 });
 
-// ---- The factory ------------------------------------------------------------
-
 it('resolves a driver for every registered gateway code', function () {
     $factory = app(PaymentProviderFactory::class);
 
@@ -187,15 +162,10 @@ it('resolves a driver for every registered gateway code', function () {
 });
 
 it('refuses a gateway code with no driver behind it', function () {
-    // The state this codebase was already in: payment_gateways and the pivot
-    // existed around a driver layer that had never been written.
     expect(fn () => app(PaymentProviderFactory::class)->make('flutterwave'))
         ->toThrow(RuntimeException::class);
 });
 
-/**
- * A minimal intent for driver-level tests.
- */
 function paymentIntent(): PaymentIntent
 {
     $user = User::factory()->withRole('renter')->create();

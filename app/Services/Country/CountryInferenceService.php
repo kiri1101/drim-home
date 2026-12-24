@@ -12,30 +12,12 @@ use libphonenumber\PhoneNumberUtil;
 use RuntimeException;
 use Throwable;
 
-/**
- * Resolves a Country from any combination of explicit ISO code, phone number,
- * and request IP at registration time.
- *
- * Resolution order (first hit wins):
- *   1. Explicit `country_iso_code` from the client — trusts the user
- *   2. Phone + phone_code parsed via libphonenumber — high confidence
- *   3. Request IP resolved via MaxMind GeoIP2 — country-level, VPN-prone
- *   4. Platform default (CM) — silent fallback so registration never fails
- *
- * The Reader is resolved lazily so a missing .mmdb file degrades gracefully
- * to the next signal instead of throwing — phone-only signups must keep working
- * even before `php artisan geoip:update` has been run on a fresh deploy.
- */
 class CountryInferenceService
 {
     public function __construct(
         private Application $app,
     ) {}
 
-    /**
-     * Run the full inference chain and return both the resolved country and
-     * the signal that produced it.
-     */
     public function infer(
         ?string $explicitIsoCode,
         ?string $phone,
@@ -65,11 +47,6 @@ class CountryInferenceService
         return new CountryInferenceResult($default, 'default');
     }
 
-    /**
-     * Parse a phone number using libphonenumber and map its region code to an
-     * active Country row. Returns null when the number is unparseable, invalid,
-     * or maps to a region we don't operate in.
-     */
     public function inferFromPhone(?string $phone, ?string $phoneCode = null): ?Country
     {
         $normalized = $this->normalizePhone($phone, $phoneCode);
@@ -100,10 +77,6 @@ class CountryInferenceService
             ->first();
     }
 
-    /**
-     * Look up the request IP in the GeoLite2-Country database and map the
-     * returned ISO code to an active Country row.
-     */
     public function inferFromIp(?string $ip): ?Country
     {
         if (! is_string($ip) || trim($ip) === '') {
@@ -133,10 +106,6 @@ class CountryInferenceService
             ->first();
     }
 
-    /**
-     * Resolve an explicit ISO code from the request to an active Country, or
-     * null if it's empty or doesn't match an active country.
-     */
     private function resolveExplicit(?string $isoCode): ?Country
     {
         if ($isoCode === null) {
@@ -154,15 +123,6 @@ class CountryInferenceService
             ->first();
     }
 
-    /**
-     * Build a libphonenumber-parseable string from the phone / phone_code pair.
-     *
-     * Accepts the four shapes we see from the frontend:
-     *   - phone = '+237699999999', phone_code = null   → '+237699999999'
-     *   - phone = '699999999',     phone_code = '+237' → '+237699999999'
-     *   - phone = '699999999',     phone_code = '237'  → '+237699999999'
-     *   - phone = '699999999',     phone_code = null   → null (can't infer)
-     */
     private function normalizePhone(?string $phone, ?string $phoneCode): ?string
     {
         $phone = trim((string) $phone);
@@ -172,9 +132,6 @@ class CountryInferenceService
             return null;
         }
 
-        // Reject phones with no digits at all — libphonenumber will happily
-        // parse "+237not-a-phone" as a bare country code with an empty NSN and
-        // hand back the matching region, which is the wrong answer here.
         if (preg_match('/\d/', $phone) !== 1) {
             return null;
         }

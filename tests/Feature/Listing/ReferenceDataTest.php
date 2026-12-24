@@ -10,8 +10,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-// --- Property Types ---
-
 it('lists property types publicly', function () {
     PropertyType::factory()->count(3)->create();
 
@@ -21,8 +19,6 @@ it('lists property types publicly', function () {
         ->assertJsonCount(3, 'data')
         ->assertJsonStructure(['data' => [['id', 'name', 'description']]]);
 });
-
-// --- Amenities ---
 
 it('lists amenity categories with amenities', function () {
     $category = AmenityCategory::factory()->create();
@@ -47,8 +43,6 @@ it('excludes inactive categories and amenities', function () {
         ->assertJsonCount(1, 'data')
         ->assertJsonCount(1, 'data.0.amenities');
 });
-
-// --- Locations ---
 
 it('lists root locations', function () {
     $country = Location::factory()->country()->create();

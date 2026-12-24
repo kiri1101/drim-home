@@ -30,8 +30,6 @@ function requestChange(User $user, string $newEmail = 'new@example.test'): void
         ->assertStatus(202);
 }
 
-// --- Requesting ---
-
 it('stages the new address without moving the login identity', function () {
     Notification::fake();
     $user = User::factory()->create();
@@ -100,8 +98,6 @@ it('refuses social-only accounts, which have no password to re-authenticate with
 });
 
 it('lets an unverified account correct a mistyped address', function () {
-    // Otherwise a typo at registration is unrecoverable: they can never confirm
-    // the address they cannot read, and every other route is gated.
     Notification::fake();
     $user = User::factory()->emailUnverified()->create();
 
@@ -109,8 +105,6 @@ it('lets an unverified account correct a mistyped address', function () {
 
     expect($user->fresh()->pending_email)->toBe('new@example.test');
 });
-
-// --- Confirming ---
 
 it('moves the address once the new mailbox proves itself', function () {
     Notification::fake();
@@ -157,8 +151,6 @@ it('reports the address as unavailable if someone else claimed it first', functi
     expect($user->fresh()->email)->not->toBe('new@example.test');
 });
 
-// --- Cancelling ---
-
 it('lets the current address cancel the change', function () {
     Notification::fake();
     $user = User::factory()->create();
@@ -175,8 +167,6 @@ it('lets the current address cancel the change', function () {
 });
 
 it('kills the confirmation link once the change is cancelled', function () {
-    // The hash covers the pending address, so cancelling invalidates any link
-    // already in flight — no revocation list to maintain.
     Notification::fake();
     $user = User::factory()->create();
     requestChange($user);

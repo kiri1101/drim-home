@@ -6,24 +6,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
-/**
- * Turns the names agents typed into references to the reviewed list (#167).
- *
- * Until now `zone_coverage` held free text. Each name is matched against the
- * Douala neighbourhoods' names and aliases, ignoring case and accents, so
- * "ndobong" finds Ndogbong and "Makepe" finds Makepe Missoke (the review
- * renamed it and kept the old name as an alias). Names that match nothing are
- * kept, word for word, in `zone_proposals`, for an admin to add (#226).
- *
- * **Needs the full list seeded first.** Converting against the old 13 would
- * turn most agents' areas into proposals for good, so the migration stops when
- * a profile has names to convert but the list holds 13 neighbourhoods or
- * fewer. Deploy order: migrate, `db:seed --class=LocationSeeder`, migrate
- * again (prodLog).
- *
- * A value that is already a uuid is left alone, so running it twice changes
- * nothing.
- */
 return new class extends Migration
 {
     private const PRE_REVIEW_LIST_SIZE = 13;
@@ -82,10 +64,6 @@ return new class extends Migration
         }
     }
 
-    /**
-     * Back to names: each reference becomes its neighbourhood's name, and the
-     * proposals rejoin the list they came from.
-     */
     public function down(): void
     {
         $names = DB::table('locations')->where('type', 'neighborhood')->pluck('name', 'uuid');
@@ -104,9 +82,6 @@ return new class extends Migration
             });
     }
 
-    /**
-     * @return list<string>
-     */
     private function decode(?string $json): array
     {
         $values = $json === null ? [] : json_decode($json, true);

@@ -4,19 +4,12 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
-use App\Models\AuditLog;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Database\Eloquent\Model;
 
-/**
- * @extends Factory<AuditLog>
- */
 class AuditLogFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [
@@ -28,9 +21,6 @@ class AuditLogFactory extends Factory
         ];
     }
 
-    /**
-     * Attach a polymorphic target to the logged action.
-     */
     public function forTarget(Model $target): static
     {
         return $this->state(fn (): array => [

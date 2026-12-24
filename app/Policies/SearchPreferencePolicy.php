@@ -7,9 +7,6 @@ namespace App\Policies;
 use App\Models\SearchPreference;
 use App\Models\User;
 
-/**
- * Search preferences are private to the user who created them.
- */
 class SearchPreferencePolicy
 {
     public function view(User $user, SearchPreference $searchPreference): bool

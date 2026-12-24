@@ -20,9 +20,6 @@ class TypingStarted implements ShouldBroadcastNow
         public User $user,
     ) {}
 
-    /**
-     * @return array<int, PrivateChannel>
-     */
     public function broadcastOn(): array
     {
         return [
@@ -30,9 +27,6 @@ class TypingStarted implements ShouldBroadcastNow
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function broadcastWith(): array
     {
         return [

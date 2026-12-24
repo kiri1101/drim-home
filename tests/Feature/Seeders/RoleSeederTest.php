@@ -25,9 +25,6 @@ describe('RoleSeeder', function () {
     });
 
     it('seeds superadmin as a role nobody holds by default', function () {
-        // The row exists so the console command has something to attach, but
-        // holding it requires `php artisan superadmin:designate` — it is never
-        // granted through the API. See UserModerationService.
         $this->seed(RoleSeeder::class);
 
         expect(Role::where('name', 'superadmin')->firstOrFail()->users()->count())->toBe(0);

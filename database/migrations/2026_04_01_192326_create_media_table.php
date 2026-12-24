@@ -6,14 +6,11 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Run the migrations.
-     */
     public function up(): void
     {
         Schema::create('media', function (Blueprint $table) {
             $table->id();
-            $table->morphs('mediable'); // property or listing
+            $table->morphs('mediable');
             $table->enum('type', ['image', 'video'])->index();
             $table->string('url');
             $table->boolean('is_primary')->default(false);
@@ -22,9 +19,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Reverse the migrations.
-     */
     public function down(): void
     {
         Schema::dropIfExists('media');

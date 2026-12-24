@@ -2,7 +2,6 @@
 
 declare(strict_types=1);
 
-use App\Models\Country;
 use App\Models\User;
 use Database\Seeders\RoleSeeder;
 use GeoIp2\Database\Reader;
@@ -148,8 +147,6 @@ it('logout revokes only the current token', function () {
     expect($user->tokens()->count())->toBe(1);
     expect($user->tokens()->first()->name)->toBe('Other Device');
 });
-
-// ── Country inference at registration (Phase 5.5 Commit C) ────────────────
 
 it('registers with default CM country and no confirmation flag when no signals are present', function () {
     stubAuthGeoIpReader(null);

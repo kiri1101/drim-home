@@ -54,8 +54,6 @@ it('forbids non-admin callers', function () {
 });
 
 it('refuses an ordinary admin — separation of duties', function () {
-    // The trail records what administrators do, so administrators must not be its
-    // audience. An audit log reviewed by the people it watches is a formality.
     $this->actingAs(User::factory()->withRole('admin')->create())
         ->getJson('/api/v1/admin/audit-logs')
         ->assertForbidden();
@@ -97,8 +95,6 @@ it('serializes a polymorphic target as type and uuid', function () {
 });
 
 it('records an account-security event with the account holder as actor', function () {
-    // The trail is no longer admin-only. "When did this address change, and to
-    // what" is the first question in a suspected takeover, and nothing recorded it.
     $user = User::factory()->create();
 
     app(AuditService::class)->record($user, 'account.email_changed', $user, [
@@ -113,7 +109,6 @@ it('records an account-security event with the account holder as actor', functio
 });
 
 it('accepts an event with no actor behind it', function () {
-    // Scheduled sweeps and rate-limiter trips have no human to attribute.
     $log = app(AuditService::class)->record(null, 'account.password_reset');
 
     expect($log->actor_id)->toBeNull();

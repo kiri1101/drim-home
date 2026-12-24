@@ -10,6 +10,7 @@ use App\Http\Resources\V1\AdminUserResource;
 use App\Http\Resources\V1\VisitResource;
 use App\Models\User;
 use App\Services\Admin\AgentPublishingService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -17,14 +18,7 @@ class AdminAgentPublishingController extends Controller
 {
     public function __construct(private AgentPublishingService $publishing) {}
 
-    /**
-     * Withdraw an agent's publishing rights.
-     *
-     * The response carries the agent's upcoming visits, because an admin acting on
-     * a fraud report should not have to go looking to discover that renters are
-     * due to meet this agent in the next few days. They are reported, never
-     * cancelled — see the service for why.
-     */
+    #[Endpoint(title: 'Withdraw an agent\'s publishing rights')]
     public function revoke(RevokePublishingRequest $request, User $user): JsonResponse
     {
         $result = $this->publishing->revoke(
@@ -43,9 +37,7 @@ class AdminAgentPublishingController extends Controller
         ]);
     }
 
-    /**
-     * Give publishing rights back. Does not republish anything that was pulled.
-     */
+    #[Endpoint(title: 'Restore an agent\'s publishing rights')]
     public function restore(Request $request, User $user): JsonResponse
     {
         $user = $this->publishing->restore($user, $request->user(), $request->input('reason'));

@@ -4,15 +4,6 @@ declare(strict_types=1);
 
 use App\Services\Security\PhpSecurityFloor;
 
-/*
- * php2shell (#248): CVE-2026-109618 and CVE-2026-109619 let anyone run code on
- * a PHP server without signing in. Only PHP 8.5.12, 8.4.27, 8.3.36 and later
- * fix them, so the deploy guard refuses an older build of each minor version.
- * The command exits non-zero in this suite whatever happens (Scramble is
- * installed), so each test pins its own line, and runs as the PHP it names
- * rather than whichever one runs the suite.
- */
-
 function runningPhp(string $version): void
 {
     app()->instance(PhpSecurityFloor::class, new PhpSecurityFloor($version));
@@ -63,12 +54,6 @@ it('checks the php that runs the command', function (): void {
         ->expectsOutputToContain('PHP '.PHP_VERSION.' ');
 });
 
-/*
- * composer.json's floor is the first line of defence: Composer refuses to
- * install, and the autoloader refuses to run, on an older PHP, on every
- * machine. It must never fall behind the guard's fixed 8.4 release, so the
- * next PHP security release raises both.
- */
 it('keeps composer\'s php floor at or above the guard\'s fixed 8.4 release', function (): void {
     $constraint = json_decode((string) file_get_contents(base_path('composer.json')), true)['require']['php'];
     $floor = PhpSecurityFloor::FIXED_RELEASES['8.4'];

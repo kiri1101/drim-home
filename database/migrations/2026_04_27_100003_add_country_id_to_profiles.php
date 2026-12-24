@@ -19,7 +19,6 @@ return new class extends Migration
                 ->restrictOnDelete();
         });
 
-        // Defensive backfill — no-op on a fresh DB.
         DB::statement(
             "UPDATE profiles SET country_id = (SELECT id FROM countries WHERE iso_code = 'CM') WHERE country_id IS NULL"
         );

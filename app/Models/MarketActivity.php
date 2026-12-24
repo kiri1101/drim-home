@@ -15,24 +15,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $property_id
- * @property int $user_id
- * @property MarketActivityType $type
- * @property string $price
- * @property int $currency_id
- * @property int $country_id
- * @property string $visit_fee
- * @property MarketActivityStatus $status
- * @property Carbon|null $available_from
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[
     Fillable([
         'property_id',
@@ -49,9 +32,6 @@ class MarketActivity extends Model
 {
     use BumpsCatalogueCache, HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [

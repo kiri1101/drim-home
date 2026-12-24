@@ -19,7 +19,6 @@ class CountrySeeder extends Seeder
             throw new RuntimeException('CurrencySeeder must run before CountrySeeder.');
         }
 
-        // 6 CEMAC countries — all on XAF, all active at launch.
         $countries = [
             ['iso_code' => 'CM', 'name' => 'Cameroon',                 'phone_prefix' => '+237'],
             ['iso_code' => 'CF', 'name' => 'Central African Republic', 'phone_prefix' => '+236'],
@@ -39,7 +38,6 @@ class CountrySeeder extends Seeder
                 ],
             );
 
-            // Pivot: link to XAF, mark default.
             $model->currencies()->syncWithoutDetaching([
                 $xaf->id => ['is_default' => true],
             ]);

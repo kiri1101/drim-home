@@ -6,6 +6,7 @@ namespace App\Http\Controllers\Api\V1\Payment;
 
 use App\Http\Controllers\Controller;
 use App\Services\Payment\PaymentService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Log;
@@ -16,11 +17,7 @@ class PaymentWebhookController extends Controller
         private PaymentService $paymentService,
     ) {}
 
-    /**
-     * Handle a CinetPay payment notification. Signature is verified against
-     * the shared secret before the payload is touched; an invalid signature
-     * is silently rejected (no detail leaked to potential attackers).
-     */
+    #[Endpoint(title: 'Receive a payment notification')]
     public function handle(Request $request): JsonResponse
     {
         if (! $this->verifySignature($request)) {

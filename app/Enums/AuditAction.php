@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
-/**
- * Typo-safe vocabulary for the `action` slug stored on audit_logs.
- * The DB column and API contract stay plain strings (frontend maps copy);
- * this enum just keeps writer call-sites honest. Grows per sub-phase.
- */
 enum AuditAction: string
 {
     case UserSuspended = 'user.suspended';
@@ -23,13 +18,6 @@ enum AuditAction: string
     case SettingUpdated = 'setting.updated';
     case PlanFeatureUpdated = 'plan_feature.updated';
 
-    /*
-     * Account-security events, actor = the account holder rather than an admin.
-     * These are the rows an incident investigation actually reaches for: an email
-     * change is how an account is taken over, and a password reset is how it is
-     * kept. Everything above this line is something staff did; everything below
-     * is something that happened to an account.
-     */
     case EmailChangeRequested = 'account.email_change_requested';
     case EmailChanged = 'account.email_changed';
     case PasswordReset = 'account.password_reset';

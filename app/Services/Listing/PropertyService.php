@@ -13,11 +13,6 @@ use Illuminate\Support\Facades\DB;
 
 class PropertyService
 {
-    /**
-     * Create a property and sync amenities.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function store(User $user, array $data): Property
     {
         return DB::transaction(function () use ($user, $data): Property {
@@ -37,11 +32,6 @@ class PropertyService
         });
     }
 
-    /**
-     * Update a property and sync amenities.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function update(Property $property, array $data): Property
     {
         return DB::transaction(function () use ($property, $data): Property {
@@ -61,20 +51,11 @@ class PropertyService
         });
     }
 
-    /**
-     * Soft-delete a property.
-     */
     public function delete(Property $property): void
     {
         $property->delete();
     }
 
-    /**
-     * Resolve UUID references to internal IDs for database storage.
-     *
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
     private function resolveUuids(array $data): array
     {
         if (isset($data['location_id'])) {

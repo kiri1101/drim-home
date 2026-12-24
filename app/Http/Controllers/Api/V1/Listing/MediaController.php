@@ -10,6 +10,7 @@ use App\Http\Resources\V1\MediaResource;
 use App\Models\Media;
 use App\Models\Property;
 use App\Services\Listing\MediaService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,9 +20,7 @@ class MediaController extends Controller
         private MediaService $mediaService,
     ) {}
 
-    /**
-     * Upload media files for a property.
-     */
+    #[Endpoint(title: 'Upload media files for a property')]
     public function store(StoreMediaRequest $request, Property $property): JsonResponse
     {
         $this->authorize('update', $property);
@@ -37,9 +36,7 @@ class MediaController extends Controller
         ], 201);
     }
 
-    /**
-     * Set a media item as primary.
-     */
+    #[Endpoint(title: 'Set a media item as primary')]
     public function setPrimary(Request $request, Media $medium): JsonResponse
     {
         $this->authorize('update', $medium);
@@ -51,9 +48,7 @@ class MediaController extends Controller
         ]);
     }
 
-    /**
-     * Delete a media item.
-     */
+    #[Endpoint(title: 'Delete a media item')]
     public function destroy(Request $request, Media $medium): JsonResponse
     {
         $this->authorize('delete', $medium);

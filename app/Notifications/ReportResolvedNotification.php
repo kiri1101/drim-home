@@ -5,15 +5,8 @@ declare(strict_types=1);
 namespace App\Notifications;
 
 use App\Enums\ReportStatus;
-use App\Events\Reports\ReportResolved;
 use App\Models\Report;
 
-/**
- * In-app outcome notice for a reviewed report. The reporter always receives one;
- * the reported user receives one only when the report is upheld. The `audience`
- * field ('reporter' | 'target') drives the copy.
- * Dispatched from a listener on {@see ReportResolved}.
- */
 class ReportResolvedNotification extends QueuedNotification
 {
     public function __construct(
@@ -27,9 +20,6 @@ class ReportResolvedNotification extends QueuedNotification
         return 'report_resolved';
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function toArray(object $notifiable): array
     {
         return [

@@ -1,12 +1,3 @@
-# Claude Code notification hook — fires a native Windows 10/11 toast.
-#
-# Triggered from .claude/settings.local.json on the "Notification" event.
-# Uses Windows Runtime APIs directly so no third-party PowerShell module is
-# required. Borrows the system PowerShell shortcut's AUMID so the toast has a
-# registered app identity (toasts from unregistered AUMIDs are silently dropped
-# by Windows). If you'd prefer a Claude-specific icon, register a custom AUMID
-# in HKCU:\Software\Classes\AppUserModelId\... and swap it in below.
-
 [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime]
 [void][Windows.UI.Notifications.ToastNotification, Windows.UI.Notifications, ContentType=WindowsRuntime]
 [void][Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType=WindowsRuntime]

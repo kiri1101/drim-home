@@ -12,28 +12,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $market_activity_id
- * @property int $renter_id
- * @property int $agent_id
- * @property Carbon|null $scheduled_at
- * @property string $visit_fee
- * @property VisitStatus $status
- * @property Carbon|null $renter_confirmed_at
- * @property Carbon|null $agent_confirmed_at
- * @property Carbon|null $auto_released_at
- * @property string|null $renter_latitude
- * @property string|null $renter_longitude
- * @property string|null $agent_latitude
- * @property string|null $agent_longitude
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable([
     'market_activity_id',
     'renter_id',
@@ -53,9 +32,6 @@ class Visit extends Model
 {
     use HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -92,9 +68,6 @@ class Visit extends Model
         return $this->hasOne(Conversation::class);
     }
 
-    /**
-     * Get the review for this visit.
-     */
     public function review(): HasOne
     {
         return $this->hasOne(Review::class);

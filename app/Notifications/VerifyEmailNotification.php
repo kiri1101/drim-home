@@ -4,32 +4,12 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
-use App\Services\Notification\NotificationDispatcher;
 use Illuminate\Notifications\Messages\MailMessage;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\URL;
 
-/**
- * The email-address confirmation link sent at registration.
- *
- * The link targets the **API** route directly rather than a page in the SPA, and
- * that endpoint redirects to the frontend once it has verified. The alternative —
- * linking to the SPA and having it rebuild the API call from its own query string
- * — requires the frontend to reproduce the signed URL byte for byte; any
- * difference in parameter order or trailing slash invalidates the signature. This
- * way the signature is checked against exactly the URL that was signed, and the
- * link works from any inbox on any device without the SPA holding a token.
- *
- * Sent via `$user->notify()` directly rather than through
- * {@see NotificationDispatcher}: the dispatcher applies
- * the user's notification preferences, and nobody should be able to switch off the
- * message that lets them use their own account.
- */
 class VerifyEmailNotification extends QueuedNotification
 {
-    /**
-     * @return array<int, string>
-     */
     public function via(object $notifiable): array
     {
         return ['mail'];
@@ -48,11 +28,6 @@ class VerifyEmailNotification extends QueuedNotification
             ->line(__('notifications.verify_email.outro'));
     }
 
-    /**
-     * A temporary signed URL to the API verification route. The hash binds the
-     * link to the address it was sent to, so a link issued before an address
-     * change cannot verify the new one.
-     */
     private function verificationUrl(object $notifiable): string
     {
         return URL::temporarySignedRoute(

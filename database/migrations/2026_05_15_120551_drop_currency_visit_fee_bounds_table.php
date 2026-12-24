@@ -8,11 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 14 — Pure SaaS pivot. visit_fee is now informational (settled
-     * off-platform between renter and agent), so admin-tunable platform bounds
-     * are no longer enforced.
-     */
     public function up(): void
     {
         Schema::dropIfExists('currency_visit_fee_bounds');

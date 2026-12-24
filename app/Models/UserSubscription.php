@@ -6,7 +6,6 @@ namespace App\Models;
 
 use App\Enums\SubscriptionStatus;
 use App\Models\Concerns\HasUuid;
-use Database\Factories\UserSubscriptionFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,20 +13,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $user_id
- * @property int $plan_id
- * @property SubscriptionStatus $status
- * @property Carbon $started_at
- * @property Carbon $ends_at
- * @property Carbon|null $cancelled_at
- * @property string|null $cinetpay_ref
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable([
     'user_id',
     'plan_id',
@@ -39,12 +24,8 @@ use Illuminate\Support\Carbon;
 ])]
 class UserSubscription extends Model
 {
-    /** @use HasFactory<UserSubscriptionFactory> */
     use HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -65,9 +46,6 @@ class UserSubscription extends Model
         return $this->belongsTo(Plan::class);
     }
 
-    /**
-     * Active = status active AND ends_at in the future.
-     */
     public function isActive(?Carbon $at = null): bool
     {
         $at ??= Carbon::now();

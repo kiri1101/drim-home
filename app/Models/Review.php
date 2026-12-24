@@ -11,24 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $visit_id
- * @property int $reviewer_id
- * @property int $agent_id
- * @property int $listing_accuracy
- * @property int $professionalism
- * @property int $hidden_fees
- * @property string $overall_rating
- * @property string|null $comment
- * @property bool $is_visible
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable([
     'visit_id',
     'reviewer_id',
@@ -44,9 +27,6 @@ class Review extends Model
 {
     use HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -70,9 +50,6 @@ class Review extends Model
         return $this->belongsTo(User::class, 'agent_id');
     }
 
-    /**
-     * Scope to only visible reviews.
-     */
     public function scopeVisible(Builder $query): Builder
     {
         return $query->where('is_visible', true);

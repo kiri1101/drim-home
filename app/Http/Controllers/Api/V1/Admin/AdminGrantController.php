@@ -12,6 +12,7 @@ use App\Models\Plan;
 use App\Models\User;
 use App\Services\Audit\AuditService;
 use App\Services\Subscription\GrantService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Symfony\Component\HttpFoundation\Response;
 
 class AdminGrantController extends Controller
@@ -21,10 +22,7 @@ class AdminGrantController extends Controller
         private AuditService $audit,
     ) {}
 
-    /**
-     * Manually issue a free plan grant to a user (support/comp upgrades). The
-     * reason is mandatory so the audit trail explains the freebie.
-     */
+    #[Endpoint(title: 'Issue a free plan grant to a user')]
     public function store(IssueGrantRequest $request): Response
     {
         $user = User::query()->where('uuid', $request->validated('user'))->firstOrFail();
@@ -46,9 +44,7 @@ class AdminGrantController extends Controller
         ], Response::HTTP_CREATED);
     }
 
-    /**
-     * List a user's grants, newest first.
-     */
+    #[Endpoint(title: 'List a user\'s grants')]
     public function forUser(User $user): Response
     {
         $grants = $user->grants()

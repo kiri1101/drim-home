@@ -25,8 +25,6 @@ beforeEach(function () {
     ]);
 });
 
-// ── Send Messages ───────────────────────────────────────────────
-
 it('sends a text message', function () {
     $response = $this->actingAs($this->sender)->postJson(
         "/api/v1/conversations/{$this->conversation->uuid}/messages",
@@ -83,7 +81,7 @@ it('rejects oversized file upload', function () {
         "/api/v1/conversations/{$this->conversation->uuid}/messages",
         [
             'type' => 'file',
-            'file' => UploadedFile::fake()->create('huge.pdf', 11000), // 11MB > 10MB limit
+            'file' => UploadedFile::fake()->create('huge.pdf', 11000),
         ],
     );
 
@@ -98,8 +96,6 @@ it('cannot send system message type via API', function () {
 
     $response->assertUnprocessable();
 });
-
-// ── List Messages ───────────────────────────────────────────────
 
 it('lists messages with cursor pagination', function () {
     Message::factory()->count(5)->create([
@@ -124,8 +120,6 @@ it('non-participant cannot list messages', function () {
 
     $response->assertForbidden();
 });
-
-// ── Edit Messages ───────────────────────────────────────────────
 
 it('edits own text message', function () {
     $message = Message::factory()->create([
@@ -175,8 +169,6 @@ it('cannot edit non-text message', function () {
         ->assertJsonPath('code', 'MESSAGE_NOT_EDITABLE');
 });
 
-// ── Delete Messages ─────────────────────────────────────────────
-
 it('deletes own message with soft delete', function () {
     $message = Message::factory()->create([
         'conversation_id' => $this->conversation->id,
@@ -186,8 +178,8 @@ it('deletes own message with soft delete', function () {
     $response = $this->actingAs($this->sender)->deleteJson("/api/v1/messages/{$message->uuid}");
 
     $response->assertOk();
-    expect(Message::find($message->id))->toBeNull(); // soft-deleted, not visible via normal query
-    expect(Message::withTrashed()->find($message->id))->not->toBeNull(); // still in DB
+    expect(Message::find($message->id))->toBeNull();
+    expect(Message::withTrashed()->find($message->id))->not->toBeNull();
     $this->assertDatabaseHas('messages', [
         'id' => $message->id,
         'deleted_by' => $this->sender->id,
@@ -219,11 +211,8 @@ it('deleted message not visible in list but exists in database', function () {
 
     $response->assertOk()->assertJsonCount(0, 'data');
 
-    // But the message still exists in the DB (for disputes)
     $this->assertDatabaseHas('messages', ['id' => $message->id]);
 });
-
-// ── Non-participant ─────────────────────────────────────────────
 
 it('non-participant cannot send message', function () {
     $outsider = User::factory()->create();
@@ -235,8 +224,6 @@ it('non-participant cannot send message', function () {
 
     $response->assertForbidden();
 });
-
-// ── System messages ─────────────────────────────────────────────
 
 it('system message has null sender', function () {
     $message = Message::factory()->system()->create([

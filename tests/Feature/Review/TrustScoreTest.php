@@ -12,8 +12,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-// ── Public Endpoint ─────────────────────────────────────────────
-
 it('returns trust score for a user', function () {
     $user = User::factory()->create();
     TrustScore::factory()->trusted()->create(['user_id' => $user->id]);
@@ -42,8 +40,6 @@ it('returns 404 for non-existent user', function () {
     $response->assertNotFound();
 });
 
-// ── Score Computation ───────────────────────────────────────────
-
 it('computes score above 50 for positive reviews', function () {
     $agent = User::factory()->create();
     Review::factory()->fiveStars()->count(3)->create(['agent_id' => $agent->id]);
@@ -70,7 +66,6 @@ it('clamps score to minimum 0', function () {
     $agent = User::factory()->create();
     Review::factory()->oneStar()->count(5)->create(['agent_id' => $agent->id]);
 
-    // Add dispute losses to push score further down
     TrustScore::factory()->create([
         'user_id' => $agent->id,
         'disputes_lost' => 10,
@@ -106,8 +101,6 @@ it('returns default 50 for user with no reviews', function () {
         ->and($trustScore->avg_rating)->toBeNull();
 });
 
-// ── Gate Helpers ─────────────────────────────────────────────────
-
 it('reports isTrusted correctly', function () {
     $trusted = TrustScore::factory()->trusted()->create();
     $low = TrustScore::factory()->lowScore()->create();
@@ -123,8 +116,6 @@ it('reports hasRankPenalty correctly', function () {
     expect($low->hasRankPenalty())->toBeTrue()
         ->and($normal->hasRankPenalty())->toBeFalse();
 });
-
-// ── Integration: Review submission recomputes score ─────────────
 
 it('updates trust score after review via API', function () {
     $renter = User::factory()->create();

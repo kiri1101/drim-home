@@ -8,14 +8,8 @@ use App\Enums\RenterSituation;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<\App\Models\RenterSituation>
- */
 class RenterSituationFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [

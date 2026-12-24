@@ -17,8 +17,6 @@ use Illuminate\Support\Facades\DB;
 
 uses(RefreshDatabase::class);
 
-// --- Map Pins Endpoint ---
-
 it('returns lightweight pin data for map', function () {
     $location = Location::factory()->create(['lat' => 4.05, 'long' => 9.73]);
     $property = Property::factory()->create(['location_id' => $location->id]);
@@ -131,11 +129,6 @@ it('filters map pins by amenities', function () {
         ->assertJsonCount(1, 'data');
 });
 
-/**
- * A listing with a map-visible location, active, ready for media to be attached.
- *
- * @return array{0: Property, 1: MarketActivity}
- */
 function mapListing(): array
 {
     $location = Location::factory()->create(['lat' => 4.05, 'long' => 9.73]);
@@ -145,11 +138,6 @@ function mapListing(): array
     return [$property, $listing];
 }
 
-/**
- * A processed image, so MediaResource has variants to report.
- *
- * @param  array<string, mixed>  $attributes
- */
 function mapImage(Property $property, array $attributes = []): Media
 {
     return Media::factory()->forProperty($property)->create([
@@ -243,7 +231,6 @@ it('does not expose the internal cover id on the pin', function () {
 });
 
 it('runs the same number of queries for 5 listings as for 10', function () {
-    // Measures the uncached build: a cached feed would hide a missing eager load.
     config(['catalogue.cache.ttl' => 0]);
 
     $addListings = function (int $count): void {
@@ -265,7 +252,7 @@ it('runs the same number of queries for 5 listings as for 10', function () {
     };
 
     $addListings(5);
-    $queriesFor(5); // warm-up: first request may resolve one-off lookups
+    $queriesFor(5);
     $five = $queriesFor(5);
 
     $addListings(5);
@@ -304,8 +291,6 @@ it('validates bounds format', function () {
     $response->assertUnprocessable()
         ->assertJsonValidationErrors(['bounds']);
 });
-
-// --- Location Tree ---
 
 it('returns location tree with listing counts', function () {
     $country = Location::factory()->country()->create();
@@ -367,8 +352,6 @@ it('excludes draft listings from tree counts', function () {
     expect($locationNode['listing_count'])->toBe(2);
 });
 
-// --- Pin identity (#170) ---
-
 it('carries the listing uuid as the pin id, not an integer cast of it', function () {
     [, $listing] = mapListing();
     $listing->forceFill(['uuid' => 'abcdef01-0000-4000-8000-000000000001'])->save();
@@ -398,20 +381,12 @@ it('does not leak the internal uuid alias onto the pin', function () {
     $this->getJson('/api/v1/listings/map')->assertJsonMissingPath('data.0.listing_uuid');
 });
 
-// --- Deterministic cap (#173) ---
-
 it('keeps the newest pins when over the cap, newest first with id breaking ties', function () {
     $location = Location::factory()->create(['lat' => 4.05, 'long' => 9.73]);
     $owner = User::factory()->create();
     $propertyType = PropertyType::factory()->create();
     $base = now()->subDays(2)->startOfMinute();
 
-    /*
-     * created_at is a permutation of insertion order (503 is prime, so 7 is
-     * coprime with it): id order and created_at order genuinely disagree, which
-     * is what the demo seeder produces. Listing 100 is forced onto listing 200's
-     * minute so only the id tiebreaker can order that pair, inside the cap.
-     */
     $listings = collect(range(0, 502))->map(function (int $i) use ($location, $owner, $propertyType, $base): MarketActivity {
         $property = Property::factory()->create([
             'owner_id' => $owner->id,
@@ -451,8 +426,6 @@ it('keeps the newest pins when over the cap, newest first with id breaking ties'
     expect($response->json('data'))->toHaveCount(500)
         ->and(collect($response->json('data'))->pluck('id')->all())->toBe($expected);
 });
-
-// --- Morph-map safety (#175) ---
 
 it('finds the cover when Property is registered under a morph alias', function () {
     $previousMap = Relation::morphMap();

@@ -63,15 +63,7 @@ it('returns the subscription state for the authenticated user', function () {
     $response->assertJsonPath('data.effective_plan.slug', 'renter-premium');
 });
 
-// ---- #141: My plan sells nothing the code does not enforce --------------------
-
 it('carries enforced entitlements, not every seeded feature', function () {
-    /*
-     * The same problem as #130, one screen along. Agent Pro is seeded with
-     * listing_analytics, lead_management, a response-time badge and zone
-     * coverage; none of them gate anything, so a My plan screen built from this
-     * payload would list four features the product does not have.
-     */
     $user = User::factory()->create();
     UserGrant::factory()->create([
         'user_id' => $user->id,
@@ -93,8 +85,6 @@ it('carries enforced entitlements, not every seeded feature', function () {
 });
 
 it('leaves the seeded sales copy out of the plan payload', function () {
-    // description is English-only seeder text; the client renders its own,
-    // translated, from the entitlements (#132).
     $user = User::factory()->create();
     UserGrant::factory()->create([
         'user_id' => $user->id,

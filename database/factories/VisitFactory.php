@@ -7,17 +7,10 @@ namespace Database\Factories;
 use App\Enums\VisitStatus;
 use App\Models\MarketActivity;
 use App\Models\User;
-use App\Models\Visit;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<Visit>
- */
 class VisitFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [
@@ -37,10 +30,6 @@ class VisitFactory extends Factory
         ]);
     }
 
-    /**
-     * Accepted by the agent, visit still ahead. Accepting records no
-     * attendance (#129), so neither confirmation is set.
-     */
     public function scheduled(): static
     {
         return $this->state(fn () => [
@@ -49,11 +38,6 @@ class VisitFactory extends Factory
         ]);
     }
 
-    /**
-     * Attendance can only be confirmed once the visit time has passed, so
-     * the confirmed states below put the visit in the past. A confirmation
-     * on a future visit is a state the API can't produce.
-     */
     public function agentConfirmed(): static
     {
         return $this->scheduled()->state(fn () => [

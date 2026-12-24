@@ -12,6 +12,7 @@ use App\Http\Requests\Report\SubmitReportRequest;
 use App\Http\Resources\V1\ReportResource;
 use App\Models\Report;
 use App\Services\Report\ReportService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -21,11 +22,7 @@ class ReportController extends Controller
         private ReportService $reportService,
     ) {}
 
-    /**
-     * Submit a report. Idempotent on (reporter, target) — second submission
-     * returns the existing row rather than creating a duplicate, so the
-     * frontend can safely retry without dedupe logic.
-     */
+    #[Endpoint(title: 'Submit a report')]
     public function store(SubmitReportRequest $request): JsonResponse
     {
         $target = $request->resolveTarget();
@@ -49,9 +46,7 @@ class ReportController extends Controller
         ], Response::HTTP_CREATED);
     }
 
-    /**
-     * Admin: list reports filtered by status (default: pending).
-     */
+    #[Endpoint(title: 'List reports filtered by status (default: pending)')]
     public function index(ListReportsRequest $request): JsonResponse
     {
         $status = $request->validated('status', ReportStatus::PENDING->value);
@@ -68,11 +63,7 @@ class ReportController extends Controller
         );
     }
 
-    /**
-     * Admin: resolve a pending report. Upheld → reports_against++ on the
-     * target user (or listing owner) + recompute. Dismissed → audit row
-     * stamped, no reputation effect.
-     */
+    #[Endpoint(title: 'Resolve a pending report')]
     public function review(ReviewReportRequest $request, Report $report): JsonResponse
     {
         $report = $this->reportService->review(

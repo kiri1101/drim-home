@@ -6,18 +6,11 @@ namespace App\Http\Resources\V1;
 
 use App\Enums\UserRole;
 use App\Enums\VerificationStatus;
-use App\Models\IdentityVerification;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
-/**
- * @mixin IdentityVerification
- */
 class IdentityVerificationResource extends JsonResource
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function toArray(Request $request): array
     {
         return [
@@ -33,12 +26,6 @@ class IdentityVerificationResource extends JsonResource
             ],
             'rejection_reason' => $this->when($this->status === VerificationStatus::REJECTED, $this->rejection_reason),
 
-            /*
-             * Business details for the reviewer, admin-only. An agent's approval is
-             * a judgement about a business, not just a face against a document, so
-             * the reviewer needs what the agent declared at signup in the same view
-             * as the ID images. Absent for renters, who declare none of it.
-             */
             'agent_details' => $this->when(
                 $request->user()?->hasRole(UserRole::Admin->value)
                     && $this->resource->user?->hasRole(UserRole::Agent->value),

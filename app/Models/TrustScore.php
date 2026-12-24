@@ -10,24 +10,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $user_id
- * @property string $score
- * @property int $total_reviews
- * @property string|null $avg_rating
- * @property int $disputes_won
- * @property int $disputes_lost
- * @property int $reports_against
- * @property int $no_show_count
- * @property Carbon|null $last_computed_at
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable([
     'user_id',
     'score',
@@ -43,9 +26,6 @@ class TrustScore extends Model
 {
     use HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [
@@ -60,17 +40,11 @@ class TrustScore extends Model
         return $this->belongsTo(User::class);
     }
 
-    /**
-     * Check if the user has achieved "Trusted" badge status.
-     */
     public function isTrusted(): bool
     {
         return (float) $this->score >= config('trust.gates.trusted_badge');
     }
 
-    /**
-     * Check if listings should rank lower due to low trust.
-     */
     public function hasRankPenalty(): bool
     {
         return (float) $this->score < config('trust.gates.rank_penalty');

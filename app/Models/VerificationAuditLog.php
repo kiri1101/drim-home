@@ -9,18 +9,7 @@ use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $verification_id
- * @property int|null $performed_by
- * @property VerificationAction $action
- * @property string|null $notes
- * @property string|null $ip_address
- * @property Carbon|null $created_at
- */
 #[Fillable([
     'verification_id',
     'performed_by',
@@ -34,9 +23,6 @@ class VerificationAuditLog extends Model
 
     public const UPDATED_AT = null;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [

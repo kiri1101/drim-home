@@ -8,9 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Append-only payment transaction log — no SoftDeletes.
-     */
     public function up(): void
     {
         Schema::create('payment_transactions', function (Blueprint $table) {

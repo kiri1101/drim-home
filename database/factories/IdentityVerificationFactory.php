@@ -6,18 +6,11 @@ namespace Database\Factories;
 
 use App\Enums\DocumentType;
 use App\Enums\VerificationStatus;
-use App\Models\IdentityVerification;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<IdentityVerification>
- */
 class IdentityVerificationFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [

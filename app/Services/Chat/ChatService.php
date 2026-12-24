@@ -28,11 +28,6 @@ use Illuminate\Support\Str;
 
 class ChatService
 {
-    /**
-     * Create a conversation linked to a visit or listing.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function createConversation(User $user, array $data): Conversation
     {
         try {
@@ -44,15 +39,10 @@ class ChatService
                 if (! empty($data['visit_id'])) {
                     $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
 
-                    // Authorize before the duplicate short-circuit below. That branch
-                    // returns the conversation with participants.user + latestMessage
-                    // eager-loaded, so running it first handed the whole envelope to
-                    // anyone holding the visit UUID (audit QUAL-1).
                     if ($user->id !== $visit->renter_id && $user->id !== $visit->agent_id) {
                         throw new AuthorizationException('You are not a party to this visit.');
                     }
 
-                    // Prevent duplicate conversation for same visit
                     $existing = Conversation::where('visit_id', $visit->id)->first();
                     if ($existing) {
                         return $existing->load(['participants.user', 'latestMessage']);
@@ -67,7 +57,6 @@ class ChatService
                         throw new BusinessRuleException('Cannot start a conversation on your own listing.', 'CANNOT_MESSAGE_OWN_LISTING');
                     }
 
-                    // Prevent duplicate conversation for same user + listing
                     $existing = Conversation::where('market_activity_id', $listing->id)
                         ->whereHas('participants', fn ($q) => $q->where('user_id', $user->id))
                         ->first();
@@ -94,9 +83,6 @@ class ChatService
                 return $conversation->load(['participants.user', 'latestMessage']);
             }, attempts: 3);
         } catch (UniqueConstraintViolationException $e) {
-            // Lost a race creating the conversation for this visit — the
-            // conversations.visit_id unique index rejected the duplicate, so
-            // return the conversation the winning request created.
             if (empty($data['visit_id'])) {
                 throw $e;
             }
@@ -109,11 +95,6 @@ class ChatService
         }
     }
 
-    /**
-     * List conversations for a user with latest message and unread count.
-     *
-     * @param  array<string, mixed>  $filters
-     */
     public function listConversations(User $user, array $filters = []): LengthAwarePaginator
     {
         return Conversation::query()
@@ -123,9 +104,6 @@ class ChatService
             ->paginate(min((int) ($filters['per_page'] ?? 20), 100));
     }
 
-    /**
-     * Show a single conversation with participants.
-     */
     public function showConversation(Conversation $conversation, User $user): Conversation
     {
         $this->ensureParticipant($conversation, $user);
@@ -133,9 +111,6 @@ class ChatService
         return $conversation->load(['participants.user', 'visit', 'marketActivity']);
     }
 
-    /**
-     * Mark a conversation as read for the given user.
-     */
     public function markAsRead(Conversation $conversation, User $user): ConversationParticipant
     {
         $participant = $this->ensureParticipant($conversation, $user);
@@ -144,14 +119,6 @@ class ChatService
         return $participant;
     }
 
-    /**
-     * Broadcast a typing indicator to the conversation.
-     *
-     * Lives here rather than in the controller so it passes through the same
-     * ensureParticipant() gate as every other conversation action; firing the
-     * events directly let a non-participant spoof a typing indicator at real
-     * participants and confirm a conversation UUID existed (audit SEC-10/QUAL-15).
-     */
     public function broadcastTyping(Conversation $conversation, User $user, bool $started): void
     {
         $this->ensureParticipant($conversation, $user);
@@ -161,11 +128,6 @@ class ChatService
             : new TypingStopped($conversation, $user));
     }
 
-    /**
-     * List messages in a conversation with cursor pagination.
-     *
-     * @param  array<string, mixed>  $filters
-     */
     public function listMessages(Conversation $conversation, User $user, array $filters = []): CursorPaginator
     {
         $this->ensureParticipant($conversation, $user);
@@ -178,11 +140,6 @@ class ChatService
             );
     }
 
-    /**
-     * Send a message in a conversation.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function sendMessage(Conversation $conversation, User $user, array $data): Message
     {
         $this->ensureParticipant($conversation, $user);
@@ -210,12 +167,6 @@ class ChatService
         return $message;
     }
 
-    /**
-     * Edit a text message. Sender-only authorization is enforced by
-     * MessagePolicy at the controller boundary.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function editMessage(Message $message, array $data): Message
     {
         if ($message->type !== MessageType::TEXT) {
@@ -234,11 +185,6 @@ class ChatService
         return $message;
     }
 
-    /**
-     * Soft-delete a message. Sender-only authorization is enforced by
-     * MessagePolicy at the controller boundary. Retained for dispute
-     * investigation.
-     */
     public function deleteMessage(Message $message, User $user): Message
     {
         $message->update(['deleted_by' => $user->id]);
@@ -249,9 +195,6 @@ class ChatService
         return $message;
     }
 
-    /**
-     * Send a system message (no sender).
-     */
     public function sendSystemMessage(Conversation $conversation, string $body): Message
     {
         $message = $conversation->messages()->create([
@@ -267,9 +210,6 @@ class ChatService
         return $message;
     }
 
-    /**
-     * Verify the user is an active participant in the conversation.
-     */
     private function ensureParticipant(Conversation $conversation, User $user): ConversationParticipant
     {
         $participant = ConversationParticipant::where('conversation_id', $conversation->id)
@@ -284,11 +224,6 @@ class ChatService
         return $participant;
     }
 
-    /**
-     * Store an uploaded file and return file metadata.
-     *
-     * @return array<string, mixed>
-     */
     private function storeFile(Conversation $conversation, UploadedFile $file): array
     {
         $extension = $file->getClientOriginalExtension();

@@ -14,13 +14,6 @@ use App\Services\Payment\Data\PaymentVerification;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
-/**
- * CinetPay, moved behind the provider contract unchanged.
- *
- * The behaviour is exactly what `PaymentService` did before — same endpoints,
- * same status mapping, same `code === '201'` success test. Only its shape moved,
- * so a provider swap is configuration rather than a rewrite.
- */
 class CinetPayProvider implements PaymentProvider
 {
     public function initialize(PaymentIntent $intent): PaymentRedirect
@@ -90,12 +83,6 @@ class CinetPayProvider implements PaymentProvider
         );
     }
 
-    /**
-     * CinetPay signs its callbacks, and that signature is still verified at the
-     * controller before this is reached. The reference is nonetheless all that is
-     * taken from the body: a valid signature proves the sender knew the secret,
-     * not that the transaction succeeded.
-     */
     public function referenceFromCallback(array $payload): ?string
     {
         $reference = $payload['cpm_trans_id'] ?? null;
@@ -103,12 +90,6 @@ class CinetPayProvider implements PaymentProvider
         return is_string($reference) && $reference !== '' ? $reference : null;
     }
 
-    /**
-     * Carried over verbatim from the pre-refactor PaymentService, substring
-     * matching and all: the provider returns free-form labels like "MTN Mobile
-     * Money" or "VISA", and an exact-match table would silently start returning
-     * null the first time one is reworded.
-     */
     private function mapMethod(?string $value): ?PaymentMethod
     {
         if ($value === null || $value === '') {

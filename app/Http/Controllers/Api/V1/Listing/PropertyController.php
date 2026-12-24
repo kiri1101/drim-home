@@ -10,6 +10,7 @@ use App\Http\Requests\Listing\UpdatePropertyRequest;
 use App\Http\Resources\V1\PropertyResource;
 use App\Models\Property;
 use App\Services\Listing\PropertyService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,9 +20,7 @@ class PropertyController extends Controller
         private PropertyService $propertyService,
     ) {}
 
-    /**
-     * List the authenticated agent's properties.
-     */
+    #[Endpoint(title: 'List the authenticated agent\'s properties')]
     public function index(Request $request): JsonResponse
     {
         $properties = $request->user()
@@ -35,9 +34,7 @@ class PropertyController extends Controller
         );
     }
 
-    /**
-     * Create a new property.
-     */
+    #[Endpoint(title: 'Create a new property')]
     public function store(StorePropertyRequest $request): JsonResponse
     {
         $property = $this->propertyService->store(
@@ -50,9 +47,7 @@ class PropertyController extends Controller
         ], 201);
     }
 
-    /**
-     * Show a specific property.
-     */
+    #[Endpoint(title: 'Show a specific property')]
     public function show(Request $request, Property $property): JsonResponse
     {
         $this->authorize('view', $property);
@@ -62,9 +57,7 @@ class PropertyController extends Controller
         ]);
     }
 
-    /**
-     * Update a property.
-     */
+    #[Endpoint(title: 'Update a property')]
     public function update(UpdatePropertyRequest $request, Property $property): JsonResponse
     {
         $this->authorize('update', $property);
@@ -76,9 +69,7 @@ class PropertyController extends Controller
         ]);
     }
 
-    /**
-     * Delete a property.
-     */
+    #[Endpoint(title: 'Delete a property')]
     public function destroy(Request $request, Property $property): JsonResponse
     {
         $this->authorize('delete', $property);

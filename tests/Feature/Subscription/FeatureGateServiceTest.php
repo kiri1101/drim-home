@@ -174,16 +174,16 @@ it('returns the granted plan when the user has only a grant (no subscription)', 
 
 it('picks the higher tier when a grant and a subscription both exist', function () {
     $user = User::factory()->create();
-    subscribeTo($user, 'renter-explorer'); // tier 1
-    grantTo($user, 'renter-premium');      // tier 2 — wins
+    subscribeTo($user, 'renter-explorer');
+    grantTo($user, 'renter-premium');
 
     expect(gate()->effectivePlan($user, PlanAudience::RENTER)?->slug)->toBe('renter-premium');
 });
 
 it('keeps the higher-tier paid plan when the grant is for a lower tier', function () {
     $user = User::factory()->create();
-    subscribeTo($user, 'renter-premium');  // tier 2 — wins
-    grantTo($user, 'renter-explorer');     // tier 1
+    subscribeTo($user, 'renter-premium');
+    grantTo($user, 'renter-explorer');
 
     expect(gate()->effectivePlan($user, PlanAudience::RENTER)?->slug)->toBe('renter-premium');
 });

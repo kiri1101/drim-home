@@ -2,13 +2,6 @@
 
 declare(strict_types=1);
 
-/*
- * The demo photo pool (Phase C1, spec §4). Every photo is credited with its
- * creator, source and licence (CC BY and CC BY-SA require it), every credited
- * photo exists, and every file stays small enough for the repository to
- * carry the set.
- */
-
 $directory = dirname(__DIR__, 3).'/database/seeders/demo-photos';
 
 it('credits every photo in the pool, and pools only photos it credits', function () use ($directory): void {
@@ -49,8 +42,6 @@ it('keeps every photo within 1,600 px and 200 KB, at the size the manifest state
 });
 
 it('pools no photo whose credited title names a memorial, a killing or a war', function () use ($directory): void {
-    // A coarse screen, not a judgement of the pictures: it stops a photo like the
-    // Nazi-murder memorial once used as a window view (#208) coming back unnoticed.
     $manifest = json_decode((string) file_get_contents("{$directory}/manifest.json"), true, flags: JSON_THROW_ON_ERROR);
 
     foreach ($manifest as $key => $photo) {

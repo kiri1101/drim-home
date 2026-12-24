@@ -14,13 +14,9 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('profiles', function (Blueprint $table): void {
-            // Short, URL-safe, non-PII referral code. UUIDs would work but feel
-            // bulky in a shareable URL.
             $table->string('referral_code', 12)->nullable()->unique();
         });
 
-        // Backfill any existing profiles with a generated code so the NOT NULL
-        // flip below succeeds.
         Profile::query()->whereNull('referral_code')->cursor()->each(function (Profile $profile): void {
             $profile->referral_code = static::generateCode();
             $profile->saveQuietly();
@@ -36,10 +32,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Mirror of Profile::generateReferralCode() — duplicated here so the
-     * migration doesn't depend on app code that may evolve.
-     */
     private static function generateCode(): string
     {
         do {

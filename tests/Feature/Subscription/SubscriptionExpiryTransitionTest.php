@@ -38,8 +38,6 @@ function runExpirySweep(): int
     return test()->artisan('subscriptions:expire-lapsed')->run();
 }
 
-// ---- The transition itself -------------------------------------------------
-
 it('flips a subscription past its end date to expired', function () {
     $sub = subscriptionEnding(User::factory()->create(), now()->subDay()->toDateTimeString());
 
@@ -69,8 +67,6 @@ it('is idempotent — a second run changes nothing', function () {
 });
 
 it('never overwrites a cancelled subscription', function () {
-    // Cancellation is a deliberate act with its own timestamp. A lapsed-date sweep
-    // must not rewrite that history into the blander "expired".
     $sub = subscriptionEnding(
         User::factory()->create(),
         now()->subDays(3)->toDateTimeString(),
@@ -82,17 +78,7 @@ it('never overwrites a cancelled subscription', function () {
     expect($sub->fresh()->status)->toBe(SubscriptionStatus::CANCELLED);
 });
 
-// ---- The regression this whole change hinges on ----------------------------
-
 it('does not disturb the grace window when it flips a row', function () {
-    /*
-     * The reason flipping status is safe at all: resolveMostRecentlyExpired()
-     * filters purely on time and never reads `status`. If that ever changes, the
-     * sweep would silently end everyone's grace period early — entitlements
-     * vanishing a week before they should, with nothing in the logs.
-     *
-     * grace_days defaults to 7, so a subscription that ended 2 days ago is inside it.
-     */
     $user = User::factory()->create();
     subscriptionEnding($user, now()->subDays(2)->toDateTimeString());
 
@@ -117,12 +103,7 @@ it('still resolves no plan once grace has closed, expired or not', function () {
     expect(app(FeatureGateService::class)->effectivePlan($user, PlanAudience::AGENT))->toBeNull();
 });
 
-// ---- The metric the dead state was corrupting ------------------------------
-
 it('stops counting lapsed subscriptions as active, without waiting for the sweep', function () {
-    // QUAL-9: the metric counted status=ACTIVE with no date guard, so every
-    // subscription ever sold stayed "active" forever. Making it time-correct means
-    // the number is right between sweeps too, not only after one has run.
     $admin = User::factory()->withRole('admin')->create();
     subscriptionEnding(User::factory()->create(), now()->subDays(10)->toDateTimeString());
     subscriptionEnding(User::factory()->create(), now()->addDays(10)->toDateTimeString());
@@ -132,8 +113,6 @@ it('stops counting lapsed subscriptions as active, without waiting for the sweep
         ->assertOk()
         ->assertJsonPath('data.subscriptions.active', 1);
 });
-
-// ---- The command ------------------------------------------------------------
 
 it('reports how many subscriptions it expired', function () {
     subscriptionEnding(User::factory()->create(), now()->subDay()->toDateTimeString());

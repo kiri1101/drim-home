@@ -60,7 +60,6 @@ it('falls back to the agent profile country when country_iso_code is omitted', f
         'type' => 'rent',
         'price' => 75000,
         'visit_fee' => 3000,
-        // no country_iso_code or currency_iso_code — expect CM/XAF defaults
     ]);
 
     $response->assertCreated()
@@ -78,7 +77,7 @@ it('rejects an inactive currency override', function () {
         'type' => 'rent',
         'price' => 75000,
         'visit_fee' => 3000,
-        'currency_iso_code' => 'USD', // seeded inactive
+        'currency_iso_code' => 'USD',
     ]);
 
     $response->assertUnprocessable()

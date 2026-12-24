@@ -77,13 +77,6 @@ it('dispatches MessageDeleted event when message is deleted', function () {
     });
 });
 
-// ── Typing indicator: audit findings SEC-10 (#20) / QUAL-15 (#21) ──
-//
-// `typing()` used to fire TypingStarted/TypingStopped without any participation
-// check, so a non-participant could spoof a typing indicator at real
-// participants and confirm that a conversation UUID exists. Every other
-// conversation action goes through ChatService::ensureParticipant.
-
 it('dispatches TypingStarted for a participant', function () {
     Event::fake([TypingStarted::class]);
 
@@ -136,7 +129,6 @@ it('does not broadcast a typing-stopped spoof for a non-participant', function (
 it('does not broadcast typing for a participant who left the conversation', function () {
     Event::fake([TypingStarted::class]);
 
-    // ensureParticipant ignores soft-deleted participant rows.
     $this->conversation->participants()->where('user_id', $this->receiver->id)->delete();
 
     $this->actingAs($this->receiver)

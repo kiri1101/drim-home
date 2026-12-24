@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Notification\UpdatePreferenceRequest;
 use App\Models\NotificationType;
 use App\Services\Notification\NotificationPreferenceService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -16,10 +17,7 @@ class NotificationPreferenceController extends Controller
 {
     public function __construct(private NotificationPreferenceService $preferences) {}
 
-    /**
-     * The user's notification preferences: every active type with the user's
-     * current mute state and whether it may be muted at all.
-     */
+    #[Endpoint(title: 'List the user\'s notification preferences')]
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
@@ -48,10 +46,7 @@ class NotificationPreferenceController extends Controller
         return response()->json(['data' => $types]);
     }
 
-    /**
-     * Mute or unmute a notification type for the caller. Critical (security)
-     * types cannot be muted.
-     */
+    #[Endpoint(title: 'Mute or unmute a notification type for the caller')]
     public function update(UpdatePreferenceRequest $request, string $type): JsonResponse
     {
         $notificationType = NotificationType::query()->where('key', $type)->firstOrFail();

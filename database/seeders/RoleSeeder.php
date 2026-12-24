@@ -9,9 +9,6 @@ use Illuminate\Database\Seeder;
 
 class RoleSeeder extends Seeder
 {
-    /**
-     * Seed the roles table with default roles.
-     */
     public function run(): void
     {
         $roles = [
