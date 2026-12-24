@@ -4,6 +4,18 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-24] Valkey replaces Redis
+
+### TL;DR
+
+**No migration and no variable is renamed.** Install Valkey 9.1.5 where the notes below say Redis, and keep the `REDIS_*` settings pointing at it.
+
+- Production still needs two instances: the cache's with `maxmemory` and `allkeys-lru`, the rate limiter's with `noeviction`. `app:verify-production-safety` checks both the same way.
+- Development and CI already run on Valkey 9.1.5 and PostgreSQL 16.16.
+- **Check `FRONTEND_URL` in each server's `.env`:** it must come above `GOOGLE_REDIRECT_URI`, `FACEBOOK_REDIRECT_URI` and `APPLE_REDIRECT_URI`, or social sign-in gets the literal text `${FRONTEND_URL}`.
+
+---
+
 ## [2026-10-22] SECURITY: dependency update (#251)
 
 ### TL;DR
