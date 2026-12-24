@@ -15,18 +15,8 @@ use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
 
-/**
- * Issues promotional grants per the four launch mechanisms (launch_promo,
- * signup_trial, action_earned, referral) plus manual admin grants. All
- * mechanisms go through this service so idempotency and audit semantics
- * live in one place.
- */
 class GrantService
 {
-    /**
-     * Apply every launch_promo and signup_trial campaign currently live.
-     * Called from the registration flow.
-     */
     public function applySignupGrants(User $user): void
     {
         $campaigns = PromotionalCampaign::query()
@@ -43,13 +33,6 @@ class GrantService
         }
     }
 
-    /**
-     * Issue grants for every action_earned campaign matching the given trigger
-     * (one per audience). Idempotent per (user, campaign) so re-firing the
-     * same trigger does not stack grants.
-     *
-     * @return array<int, UserGrant>
-     */
     public function issueForAction(User $user, string $trigger): array
     {
         $campaigns = PromotionalCampaign::query()
@@ -70,14 +53,6 @@ class GrantService
         return $grants;
     }
 
-    /**
-     * Issue both halves of a referral pair (inviter's reward + invitee's reward).
-     * Returns [inviterGrant, inviteeGrant] when newly issued, [null, null] when
-     * the pair has already been issued (idempotent) or no live referral
-     * campaign exists.
-     *
-     * @return array{0: ?UserGrant, 1: ?UserGrant}
-     */
     public function issueReferralPair(User $inviter, User $invitee): array
     {
         if ($inviter->id === $invitee->id) {
@@ -97,7 +72,6 @@ class GrantService
         $daysInviter = (int) ($campaign->config['days_inviter'] ?? 30);
         $daysInvitee = (int) ($campaign->config['days_invitee'] ?? 30);
 
-        // Invitee can only redeem one referral code in their lifetime.
         $existingInvitee = UserGrant::query()
             ->where('user_id', $invitee->id)
             ->where('source', GrantSource::REFERRAL->value)
@@ -107,7 +81,6 @@ class GrantService
             return [null, null];
         }
 
-        // Each (inviter, invitee) pair earns the inviter exactly one reward.
         $existingInviter = UserGrant::query()
             ->where('user_id', $inviter->id)
             ->where('referred_user_id', $invitee->id)
@@ -120,10 +93,6 @@ class GrantService
 
         $now = Carbon::now();
 
-        // The existence checks above are the fast path; the referral partial
-        // unique indexes are the race backstop. If a concurrent delivery of the
-        // same pair beat us here, one of the inserts violates its index — roll
-        // back both halves and report the pair as already issued.
         try {
             return DB::transaction(function () use ($inviter, $invitee, $campaign, $now, $daysInviter, $daysInvitee): array {
                 $inviterGrant = UserGrant::create([
@@ -153,10 +122,6 @@ class GrantService
         }
     }
 
-    /**
-     * Issue an arbitrary admin/support grant. The reason is mandatory so the
-     * audit trail explains why a free upgrade was given.
-     */
     public function issueManual(User $user, Plan $plan, int $days, string $reason, ?User $grantedBy = null): UserGrant
     {
         if ($days <= 0) {
@@ -176,11 +141,6 @@ class GrantService
         ]);
     }
 
-    /**
-     * Idempotently issue (or return) a grant for the given campaign. Returns
-     * the existing grant when one already exists for (user, campaign). Internal
-     * helper — callers go through the public issue* methods above.
-     */
     private function issueForCampaign(User $user, PromotionalCampaign $campaign): UserGrant
     {
         $existing = UserGrant::query()
@@ -196,9 +156,6 @@ class GrantService
         $expiresAt = $this->resolveExpiry($campaign, $now);
         $source = $this->resolveSource($campaign);
 
-        // The existence check above is the fast path; the (user_id, campaign_id)
-        // partial unique index is the race backstop. A concurrent delivery of the
-        // same trigger loses the insert and returns the winning row.
         try {
             return UserGrant::create([
                 'user_id' => $user->id,

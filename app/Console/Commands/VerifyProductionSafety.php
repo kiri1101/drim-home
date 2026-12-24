@@ -11,19 +11,8 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Redis;
 use Throwable;
 
-/**
- * Deployment guard: asserts that nothing which is safe only in development has
- * followed the code into production — dev packages, debug output, placeholder
- * credentials from `.env.example`, or developer origins on the CORS allow-list —
- * that the last migration run did not leave the schema damaged, and that PHP
- * itself has the critical security fixes (#248).
- *
- * Run as part of the deploy pipeline: `php artisan app:verify-production-safety`
- * Returns exit code 1 if any check fails — blocks deployment.
- */
 class VerifyProductionSafety extends Command
 {
-    /** The Reverb secret committed to .env.example — valid for local use only. */
     private const PLACEHOLDER_REVERB_SECRET = 'drim-home-secret';
 
     protected $signature = 'app:verify-production-safety';
@@ -34,7 +23,6 @@ class VerifyProductionSafety extends Command
     {
         $failed = false;
 
-        // Check 1: Scramble must not be installed in production
         if (class_exists(Scramble::class)) {
             $this->error('[FAIL] dedoc/scramble is installed. Run `composer install --no-dev` for production.');
             $failed = true;
@@ -42,7 +30,6 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] dedoc/scramble is not installed.');
         }
 
-        // Check 2: APP_DEBUG must be false
         if (config('app.debug')) {
             $this->error('[FAIL] APP_DEBUG is true. Set APP_DEBUG=false in production.');
             $failed = true;
@@ -50,14 +37,12 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] APP_DEBUG is false.');
         }
 
-        // Check 3: APP_ENV should be production
         if (! app()->environment('production')) {
             $this->warn('[WARN] APP_ENV is "'.app()->environment().'", expected "production".');
         } else {
             $this->info('[PASS] APP_ENV is production.');
         }
 
-        // Check 4: the Reverb secret must not be the value shipped in .env.example
         if ($this->reverbSecretIsUnsafe()) {
             $this->error('[FAIL] REVERB_APP_SECRET is empty or still the .env.example placeholder. Generate a unique secret.');
             $failed = true;
@@ -65,7 +50,6 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] REVERB_APP_SECRET is set to a non-default value.');
         }
 
-        // Check 5: no developer origins on the credentialed CORS allow-list
         $unsafeOrigins = $this->unsafeCorsOrigins();
 
         if ($unsafeOrigins !== []) {
@@ -75,7 +59,6 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] CORS allow-list contains only production origins.');
         }
 
-        // Check 6: FRONTEND_URL must be exactly one absolute origin
         $frontendUrlProblem = $this->frontendUrlProblem();
 
         if ($frontendUrlProblem !== null) {
@@ -85,7 +68,6 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] FRONTEND_URL is a single absolute origin.');
         }
 
-        // Check 7: no index left behind invalid by a failed concurrent build
         $invalidIndexes = $this->invalidIndexes();
 
         if ($invalidIndexes === null) {
@@ -97,7 +79,6 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] No invalid indexes.');
         }
 
-        // Check 8: no demo media, whose rows share stock-photo files (Phase C1)
         $pooledMedia = $this->pooledMediaCount();
 
         if ($pooledMedia === null) {
@@ -109,7 +90,6 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] No demo media rows.');
         }
 
-        // Check 9: the rate limiter never shares the evicting cache (#201)
         $limiterProblem = $this->limiterProblem();
 
         if ($limiterProblem !== null) {
@@ -130,13 +110,11 @@ class VerifyProductionSafety extends Command
             }
         }
 
-        // The cache's instance, by contrast, needs a cap, or distinct searches grow it without bound.
         if ($this->storeDriver((string) config('cache.default')) === 'redis'
             && $this->redisSetting($this->storeConnection((string) config('cache.default')), 'maxmemory') === '0') {
             $this->warn('[WARN] The cache\'s Redis instance has no maxmemory cap: every distinct search adds entries. Set maxmemory with maxmemory-policy allkeys-lru.');
         }
 
-        // Check 10: PHP has the critical security fixes, which only an upgrade brings (#248)
         $phpProblem = $php->problem();
 
         if ($phpProblem !== null) {
@@ -159,11 +137,6 @@ class VerifyProductionSafety extends Command
         return self::SUCCESS;
     }
 
-    /**
-     * The Reverb secret signs broadcast auth responses. `.env.example` ships a
-     * placeholder so local development works out of the box; deployed verbatim
-     * that placeholder is a publicly-known signing key (audit SEC-16).
-     */
     private function reverbSecretIsUnsafe(): bool
     {
         $secret = (string) config('broadcasting.connections.reverb.secret');
@@ -171,23 +144,6 @@ class VerifyProductionSafety extends Command
         return $secret === '' || $secret === self::PLACEHOLDER_REVERB_SECRET;
     }
 
-    /**
-     * Why this is a deploy-blocking check and not a style preference.
-     *
-     * Six call sites read `FRONTEND_URL`. `config/cors.php` splits it on commas;
-     * the other five concatenate it as a string — the email-verification and
-     * email-change redirects, the password-reset link, the OAuth callback URIs,
-     * and the payment open-redirect allow-host. So a comma-separated value passes
-     * the single check a human would exercise in a browser (CORS) while producing
-     * malformed URLs everywhere else, including a reset link that leaves by email
-     * and a `parse_url` host that can never match a legitimate return URL.
-     *
-     * A path component is rejected for the same reason: every caller appends its
-     * own (`/auth/reset-password`, `/subscriptions`), so a base path would be
-     * silently dropped by some and doubled by none.
-     *
-     * @return string|null the problem, phrased to follow "FRONTEND_URL", or null when valid
-     */
     private function frontendUrlProblem(): ?string
     {
         $value = trim((string) config('app.frontend_url', ''));
@@ -221,15 +177,8 @@ class VerifyProductionSafety extends Command
         return null;
     }
 
-    /**
-     * Origins that must never reach a credentialed production CORS allow-list:
-     * a wildcard, or anything resolving to a developer machine (audit SEC-15).
-     *
-     * @return list<string>
-     */
     private function unsafeCorsOrigins(): array
     {
-        /** @var list<string> $origins */
         $origins = (array) config('cors.allowed_origins', []);
 
         return array_values(array_filter($origins, function (string $origin): bool {
@@ -244,22 +193,6 @@ class VerifyProductionSafety extends Command
         }));
     }
 
-    /**
-     * Indexes PostgreSQL has marked invalid.
-     *
-     * `CREATE INDEX CONCURRENTLY` does not clean up after itself: a build that
-     * fails — a duplicate row, a cancelled session, a disk hiccup — leaves the
-     * index in place with `indisvalid = false`. It is the worst of both states,
-     * never used to answer a query but still updated on every insert. Worse, it
-     * remains visible to `CREATE INDEX ... IF NOT EXISTS`, so re-running the
-     * migration reports success and builds nothing.
-     *
-     * Every index migration in this project is concurrent by standing rule
-     * (#90), so this is the failure mode to watch for after any deploy that
-     * migrated.
-     *
-     * @return list<string>|null the invalid index names, or null if the database could not be reached
-     */
     private function invalidIndexes(): ?array
     {
         try {
@@ -279,10 +212,6 @@ class VerifyProductionSafety extends Command
         return array_map(static fn (object $row): string => $row->relname, $rows);
     }
 
-    /**
-     * Media rows pointing at the demo photo pool, or null when the database is
-     * not reachable.
-     */
     private function pooledMediaCount(): ?int
     {
         try {
@@ -292,15 +221,6 @@ class VerifyProductionSafety extends Command
         }
     }
 
-    /**
-     * Why the rate limiter is checked at all (#201).
-     *
-     * Production caps the cache's Redis instance with an eviction policy, or
-     * catalogue entries fill it. Eviction applies to the whole instance, not
-     * per database, so counters kept beside the cache would be evicted too,
-     * and anyone flooding the cache with distinct searches could reset their
-     * own limits. Returns why the limiter is unsafe, or null.
-     */
     private function limiterProblem(): ?string
     {
         $default = (string) config('cache.default');
@@ -321,7 +241,6 @@ class VerifyProductionSafety extends Command
             : null;
     }
 
-    /** The store the framework's RateLimiter is built on: `cache.limiter`, else the default store. */
     private function limiterStore(): string
     {
         return (string) (config('cache.limiter') ?: config('cache.default'));
@@ -337,7 +256,6 @@ class VerifyProductionSafety extends Command
         return (string) config("cache.stores.{$store}.connection", 'default');
     }
 
-    /** host:port of a Redis connection, from its URL when it has one; "localhost" is the loopback address. */
     private function redisEndpoint(string $connection): string
     {
         $config = (array) config("database.redis.{$connection}");
@@ -348,10 +266,6 @@ class VerifyProductionSafety extends Command
         return (strtolower($host) === 'localhost' ? '127.0.0.1' : strtolower($host)).':'.$port;
     }
 
-    /**
-     * One setting from a Redis instance (CONFIG GET), or null when the instance
-     * cannot be reached or refuses the command (some managed services do).
-     */
     private function redisSetting(string $connection, string $setting): ?string
     {
         try {

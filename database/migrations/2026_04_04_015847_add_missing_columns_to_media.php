@@ -8,9 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Add mime_type, size, and alt_text columns to media table.
-     */
     public function up(): void
     {
         Schema::table('media', function (Blueprint $table) {
@@ -20,9 +17,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Reverse the migration.
-     */
     public function down(): void
     {
         Schema::table('media', function (Blueprint $table) {

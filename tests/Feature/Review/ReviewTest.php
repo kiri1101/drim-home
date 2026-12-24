@@ -28,8 +28,6 @@ function createCompletedVisit(User $renter, User $agent): Visit
     ]);
 }
 
-// ── Submission ──────────────────────────────────────────────────
-
 it('submits a review for a completed visit', function () {
     $renter = createVerifiedUser();
     $agent = User::factory()->create();
@@ -111,8 +109,6 @@ it('recomputes trust score after review submission', function () {
     expect((float) $trustScore->score)->toBeGreaterThan(50.0);
 });
 
-// ── Validation ──────────────────────────────────────────────────
-
 it('rejects review with missing required fields', function () {
     $renter = createVerifiedUser();
 
@@ -168,8 +164,6 @@ it('rejects review with invalid visit UUID', function () {
     $response->assertUnprocessable()
         ->assertJsonValidationErrors(['visit_id']);
 });
-
-// ── Guards ──────────────────────────────────────────────────────
 
 it('rejects unauthenticated user', function () {
     $response = $this->postJson('/api/v1/reviews', [
@@ -237,7 +231,6 @@ it('rejects duplicate review for same visit', function () {
     $agent = User::factory()->create();
     $visit = createCompletedVisit($renter, $agent);
 
-    // First review succeeds
     $this->actingAs($renter)->postJson('/api/v1/reviews', [
         'visit_id' => $visit->uuid,
         'listing_accuracy' => 4,
@@ -245,7 +238,6 @@ it('rejects duplicate review for same visit', function () {
         'hidden_fees' => 4,
     ])->assertCreated();
 
-    // Duplicate fails
     $response = $this->actingAs($renter)->postJson('/api/v1/reviews', [
         'visit_id' => $visit->uuid,
         'listing_accuracy' => 5,
@@ -256,8 +248,6 @@ it('rejects duplicate review for same visit', function () {
     $response->assertUnprocessable()
         ->assertJsonPath('code', 'REVIEW_ALREADY_SUBMITTED');
 });
-
-// ── Agent Reviews (Public) ───────────────────────────────���──────
 
 it('lists visible reviews for an agent', function () {
     $agent = User::factory()->create();
@@ -279,8 +269,6 @@ it('returns empty list for agent with no reviews', function () {
     $response->assertOk();
     expect($response->json('data'))->toHaveCount(0);
 });
-
-// ── Show Single Review ──────────────────────────────────────────
 
 it('shows a single review', function () {
     $review = Review::factory()->withComment()->create();
@@ -321,8 +309,6 @@ it('allows the agent to view their own hidden review', function () {
     $response->assertOk()
         ->assertJsonPath('data.id', $review->uuid);
 });
-
-// ── Admin ───────────────────────────────────────────────────────
 
 it('allows admin to list all reviews including hidden', function () {
     $this->seed(RoleSeeder::class);
@@ -376,11 +362,9 @@ it('recomputes trust score when admin toggles visibility', function () {
     $agent = User::factory()->create();
     $review = Review::factory()->fiveStars()->create(['agent_id' => $agent->id]);
 
-    // Initial trust score computed when review was created (not via API, so compute manually)
     app(TrustScoreService::class)->recompute($agent->id);
     $scoreBefore = (float) $agent->trustScore->fresh()->score;
 
-    // Hide the review
     $this->actingAs($admin)->patchJson("/api/v1/admin/reviews/{$review->uuid}/visibility");
 
     $scoreAfter = (float) $agent->trustScore->fresh()->score;

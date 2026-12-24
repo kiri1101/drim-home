@@ -11,12 +11,10 @@ return new class extends Migration
 {
     public function up(): void
     {
-        // Drop the legacy single-wallet-per-user constraint.
         Schema::table('wallets', function (Blueprint $table) {
             $table->dropUnique('wallets_user_id_unique');
         });
 
-        // Flip currency_id to NOT NULL now that backfill ran in the previous migration.
         DB::statement('ALTER TABLE wallets ALTER COLUMN currency_id SET NOT NULL');
 
         Schema::table('wallets', function (Blueprint $table) {

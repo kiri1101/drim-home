@@ -8,23 +8,10 @@ use App\Exceptions\Auth\InvalidOAuthStateException;
 use Illuminate\Support\Facades\Cache;
 use RuntimeException;
 
-/**
- * Issues and validates self-contained, signed OAuth state tokens. The state
- * carries the PKCE code_verifier and a one-time nonce so the callback can be
- * verified without any server-side session storage. The signing key is the
- * application's APP_KEY; replay protection uses the cache to mark consumed
- * nonces for the lifetime of the state TTL.
- */
 class OAuthStateService
 {
     private const VERSION = 1;
 
-    /**
-     * Issue a signed state and return both the state token and the PKCE
-     * code_verifier (callers may need the verifier when building the redirect).
-     *
-     * @return array{state: string, code_verifier: string, code_challenge: string}
-     */
     public function issue(): array
     {
         $codeVerifier = $this->generateCodeVerifier();
@@ -47,12 +34,6 @@ class OAuthStateService
         ];
     }
 
-    /**
-     * Validate a signed state and return the embedded code_verifier. Marks the
-     * nonce as consumed to prevent replay.
-     *
-     * @throws InvalidOAuthStateException
-     */
     public function consume(string $state): string
     {
         $segments = explode('.', $state, 2);
@@ -84,8 +65,6 @@ class OAuthStateService
             throw new InvalidOAuthStateException('OAuth state has expired.');
         }
 
-        // One step, not has() then put() (#237): two concurrent uses of one
-        // state both found it unused before either marked it. add() is atomic.
         $cacheKey = 'oauth.state.consumed.'.$payload['n'];
         if (! Cache::add($cacheKey, true, max(1, $payload['e'] - time()))) {
             throw new InvalidOAuthStateException('OAuth state already used.');
@@ -94,10 +73,6 @@ class OAuthStateService
         return $payload['cv'];
     }
 
-    /**
-     * RFC 7636 §4.1: code_verifier is a high-entropy 43-128 char string from
-     * the unreserved URL alphabet. 64 random bytes → 86 base64url chars.
-     */
     private function generateCodeVerifier(): string
     {
         return $this->base64UrlEncode(random_bytes(64));

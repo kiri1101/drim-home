@@ -30,7 +30,7 @@ function createRenter(): User
 it('lists properties for authenticated agent', function () {
     $agent = createAgent();
     Property::factory()->count(3)->create(['owner_id' => $agent->id]);
-    Property::factory()->count(2)->create(); // other user's properties
+    Property::factory()->count(2)->create();
 
     $response = $this->actingAs($agent)->getJson('/api/v1/properties');
 

@@ -18,8 +18,6 @@ beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });
 
-// ---- The override mechanism -------------------------------------------------
-
 it('falls back to the config default when no override is set', function () {
     expect(platform_setting('subscription.grace_days'))->toBe(config('subscription.grace_days'));
 });
@@ -34,11 +32,9 @@ it('returns the override once set, layered on top of config, and reverts when cl
         ->assertJsonPath('data.is_overridden', true)
         ->assertJsonPath('data.effective_value', 14);
 
-    // The override is a layer on top — config itself is untouched.
     expect(platform_setting('subscription.grace_days'))->toBe(14)
         ->and(config('subscription.grace_days'))->toBe(7);
 
-    // Clearing the override reverts to the config default.
     $this->actingAs($admin)
         ->patchJson('/api/v1/admin/settings/subscription.grace_days', ['value' => null])
         ->assertOk()
@@ -49,15 +45,6 @@ it('returns the override once set, layered on top of config, and reverts when cl
 });
 
 it('resolves settings through the cache store production actually uses (#142)', function () {
-    /*
-     * config/cache.php sets `serializable_classes => false`, so the `database`
-     * store hands any cached object back as __PHP_Incomplete_Class. This suite
-     * runs the `array` store, which never serializes, so caching the settings
-     * as Eloquent models passed every test while every platform_setting() call
-     * after the first threw in production. Only the real store catches it: the
-     * first read below is a cache miss, every later one a hit through
-     * unserialize().
-     */
     config(['cache.default' => 'database']);
     PlatformSetting::query()->where('key', 'visits.max_concurrent_pending')->update(['value' => '5']);
     $settings = app(PlatformSettingService::class);
@@ -71,8 +58,6 @@ it('resolves settings through the cache store production actually uses (#142)', 
 });
 
 it('ignores a settings cache entry left over from before #142', function () {
-    // The old key was cached forever. After a deploy it still holds a payload
-    // that unserializes to __PHP_Incomplete_Class, so the service must not read it.
     config(['cache.default' => 'database']);
     app(PlatformSettingService::class)->flush();
     Cache::forever('platform_settings', 'pre-#142 payload');
@@ -81,8 +66,6 @@ it('ignores a settings cache entry left over from before #142', function () {
 
     Cache::forget('platform_settings');
 });
-
-// ---- Admin registry + authorization -----------------------------------------
 
 it('lists every tunable setting for an admin', function () {
     $admin = User::factory()->withRole('admin')->create();
@@ -111,8 +94,6 @@ it('forbids non-admin callers on read and write', function () {
         ->assertForbidden();
 });
 
-// ---- Validation + audit -----------------------------------------------------
-
 it('rejects a value that violates the declared value_type', function () {
     $admin = User::factory()->withRole('admin')->create();
 
@@ -136,18 +117,15 @@ it('audits a setting override with the before/after', function () {
         ->and($log->metadata['to'])->toBe('5');
 });
 
-// ---- Real enforcement: the override changes behavior at the call site --------
-
 it('enforces an overridden max_concurrent_pending at the booking endpoint', function () {
     $admin = User::factory()->withRole('admin')->create();
 
-    // Tighten the concurrent-pending cap to 1 via the admin API.
     $this->actingAs($admin)
         ->patchJson('/api/v1/admin/settings/visits.max_concurrent_pending', ['value' => 1])
         ->assertOk();
 
     $renter = User::factory()->identityVerified()->create();
-    Visit::factory()->pending()->create(['renter_id' => $renter->id]); // already at the new cap
+    Visit::factory()->pending()->create(['renter_id' => $renter->id]);
     $listing = MarketActivity::factory()->active()->create();
 
     $this->actingAs($renter)

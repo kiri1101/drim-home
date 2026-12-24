@@ -8,11 +8,6 @@ use App\Enums\PlanAudience;
 use App\Models\Plan;
 use App\Models\User;
 
-/**
- * Thin user-scoped facade over FeatureGateService — exists so call sites read as
- * `FeatureGateService::for($user)->can('heatmaps')` instead of passing the user
- * to every method.
- */
 class FeatureGate
 {
     public function __construct(
@@ -39,13 +34,6 @@ class FeatureGate
         return $this->service->limit($this->user, $audience, $featureSlug);
     }
 
-    /**
-     * Most feature checks know which audience they live in (e.g. listing-quota
-     * checks are inherently agent-scoped). When the call site does not specify
-     * one, fall back to whichever audience the user has the highest active tier
-     * in, then renter, then agent — so a user with no subscription still gets
-     * a deterministic answer.
-     */
     private function defaultAudience(): PlanAudience
     {
         $agentPlan = $this->service->effectivePlan($this->user, PlanAudience::AGENT);

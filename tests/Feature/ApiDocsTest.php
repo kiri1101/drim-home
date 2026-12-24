@@ -11,8 +11,6 @@ beforeEach(function () {
     $this->seed(RoleSeeder::class);
 });
 
-// ── Scramble API Docs Access ────────────────────────────────────
-
 it('serves the docs ui page on local environment', function () {
     $this->get('/docs/api')->assertOk();
 });
@@ -30,8 +28,6 @@ it('includes sanctum bearer security scheme in openapi spec', function () {
 
     expect($spec['components']['securitySchemes'] ?? [])->toHaveKey('http');
 });
-
-// ── Production Safety Command ────���──────────────────────────────
 
 it('fails production safety check when scramble is installed', function () {
     $this->artisan('app:verify-production-safety')

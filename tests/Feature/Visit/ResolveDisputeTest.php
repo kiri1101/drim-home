@@ -116,7 +116,6 @@ it('enforces one resolution per visit (unique constraint on visit_id)', function
         ->postJson("/api/v1/admin/visits/{$visit->uuid}/resolve-dispute", ['outcome' => 'upheld'])
         ->assertOk();
 
-    // Visit is now CANCELLED, so resolve() rejects it.
     $this->actingAs($admin)
         ->postJson("/api/v1/admin/visits/{$visit->uuid}/resolve-dispute", ['outcome' => 'dismissed'])
         ->assertUnprocessable()
@@ -168,6 +167,5 @@ it('triggers trust score recompute after the penalty lands', function () {
 
     $score = TrustScore::query()->where('user_id', $visit->agent_id)->firstOrFail();
     expect($score->last_computed_at)->not->toBeNull();
-    // base 50 + disputes_lost weight (-5) = 45
     expect((float) $score->score)->toBe(45.00);
 });

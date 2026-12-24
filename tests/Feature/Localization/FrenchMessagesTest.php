@@ -8,12 +8,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/*
- * Laravel answers in French (#223): the product is French-first, and the
- * client shows Laravel's per-field messages as they are, so an English one
- * reaches the user unchanged.
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });

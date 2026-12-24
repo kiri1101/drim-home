@@ -6,11 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 12.5 — per-user overrides for notification delivery. A row exists
-     * only when a user has expressed a preference (mute or channel override);
-     * absence means "use the type's defaults". Unique on (user, type).
-     */
     public function up(): void
     {
         Schema::create('user_notification_preferences', function (Blueprint $table): void {

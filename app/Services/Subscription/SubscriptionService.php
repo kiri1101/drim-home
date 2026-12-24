@@ -12,26 +12,12 @@ use App\Models\UserSubscription;
 use Illuminate\Support\Carbon;
 use RuntimeException;
 
-/**
- * Orchestrates `user_subscriptions` lifecycle. Today: activates a row when
- * the payment webhook reports a successful charge. Phase 11.6+ will add
- * renewal flows; auto-renew is deferred until tokenized payments land.
- */
 class SubscriptionService
 {
     public function __construct(
         private FeatureGateService $featureGateService,
     ) {}
 
-    /**
-     * Activate a paid subscription from a completed PaymentTransaction.
-     *
-     * Idempotent on `user_subscriptions.cinetpay_ref` (unique-indexed): a
-     * repeat call with the same gateway transaction id returns the existing
-     * row rather than creating a duplicate. Per-user FeatureGateService cache
-     * is flushed so the next `effectivePlan` lookup in the same request sees
-     * the new subscription.
-     */
     public function activateFromPayment(PaymentTransaction $payment): UserSubscription
     {
         if ($payment->status !== PaymentStatus::COMPLETED) {

@@ -44,9 +44,6 @@ class UpdateGeoIpDatabase extends Command
 
             $tarballPath = $tmpDir.DIRECTORY_SEPARATOR.'db.tar.gz';
 
-            // MaxMind's permalink endpoint accepts the license key as a query
-            // parameter; account_id is only used by the geoipupdate binary for
-            // request tracking, not by this download endpoint.
             $response = Http::withOptions(['sink' => $tarballPath])
                 ->connectTimeout(30)
                 ->timeout(180)
@@ -60,8 +57,6 @@ class UpdateGeoIpDatabase extends Command
                 throw new RuntimeException("Download failed: HTTP {$response->status()}");
             }
 
-            // PharData wants a .tar (or .tar.gz) — extract the archive in place,
-            // then walk its contents to find the .mmdb file inside the dated subdir.
             $phar = new PharData($tarballPath);
             $phar->extractTo($tmpDir, null, true);
 
@@ -71,8 +66,6 @@ class UpdateGeoIpDatabase extends Command
                 throw new RuntimeException('No .mmdb file found in the extracted archive.');
             }
 
-            // Atomic swap: rename is atomic on the same filesystem on Linux/macOS.
-            // On Windows, rename over an existing file fails — unlink first.
             if (PHP_OS_FAMILY === 'Windows' && file_exists($finalPath)) {
                 unlink($finalPath);
             }
@@ -117,8 +110,6 @@ class UpdateGeoIpDatabase extends Command
             return;
         }
 
-        // scandir-based recursion. RecursiveDirectoryIterator can hold file handles
-        // on Windows that prevent rmdir from succeeding inside the same process.
         $entries = @scandir($directory) ?: [];
 
         foreach ($entries as $entry) {

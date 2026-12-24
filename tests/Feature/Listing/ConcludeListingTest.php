@@ -14,15 +14,6 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-/*
- * #53 (decision D3): `SOLD` and `RENTED` existed in the enum and nothing ever
- * set them, so the board kept advertising homes that were already taken. The
- * decision was to wire them into a real flow rather than drop them.
- *
- * The outcome comes from the listing's own type — a rental concludes as RENTED,
- * a sale as SOLD — so an agent can't mark a rental "sold".
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
     Storage::fake('local');
@@ -41,8 +32,6 @@ function concludable(User $agent, MarketActivityType $type = MarketActivityType:
         'type' => $type,
     ]);
 }
-
-// ---- Concluding --------------------------------------------------------------
 
 it('marks a rental as rented', function () {
     $agent = concludingAgent();
@@ -96,8 +85,6 @@ it('takes the concluded listing out of the public feed', function () {
 });
 
 it('hides the photos of a concluded listing', function () {
-    // A let home's photos should stop being served, exactly as when it is
-    // archived — the media reference count drops to zero either way (#113).
     $agent = concludingAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
     $media = Media::factory()->forProperty($property)->create(['processed_at' => now()]);
@@ -112,8 +99,6 @@ it('hides the photos of a concluded listing', function () {
 });
 
 it('gives the plan slot back', function () {
-    // The quota counts live listings, so concluding one is the honest way to
-    // free a slot — better than an agent leaving a let home on the board.
     $agent = concludingAgent();
     $listings = collect(range(1, 2))->map(fn () => concludable($agent));
 
@@ -137,8 +122,6 @@ it('can be re-listed when the home comes back on the market', function () {
         ->assertJsonPath('data.status', 'active');
 });
 
-// ---- The transition guards (#53's other half) ---------------------------------
-
 it('refuses to publish a listing that is already live', function () {
     $agent = concludingAgent();
     $listing = concludable($agent);
@@ -160,8 +143,6 @@ it('refuses to archive a listing that is already archived', function () {
 });
 
 it('still publishes an archived listing, which is how editing a live one works', function () {
-    // Unpublish → edit → republish is the only way to change a live listing
-    // (#102). A guard that refused an archived source would break it.
     $agent = concludingAgent();
     $listing = MarketActivity::factory()->archived()->withPhotos()->create(['user_id' => $agent->id]);
 

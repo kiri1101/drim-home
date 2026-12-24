@@ -12,8 +12,6 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-// ── Submission ──────────────────────────────────────────────────
-
 it('submits a verification with valid documents', function () {
     Storage::fake(config('verification.disk'));
 
@@ -65,7 +63,7 @@ it('rejects oversized files', function () {
     $response = $this->actingAs($user)->postJson('/api/v1/verification', [
         'document_type' => 'cni',
         'document_number' => '123456789',
-        'document_file' => UploadedFile::fake()->create('cni.jpg', 6000), // 6MB > 5MB limit
+        'document_file' => UploadedFile::fake()->create('cni.jpg', 6000),
         'selfie_file' => UploadedFile::fake()->image('selfie.jpg', 800, 600),
     ]);
 
@@ -173,7 +171,6 @@ it('blocks submission after max attempts reached', function () {
 
     $user = User::factory()->create();
 
-    // Create max_attempts (3) rejected verifications
     for ($i = 1; $i <= config('verification.max_attempts'); $i++) {
         IdentityVerification::factory()->rejected()->create([
             'user_id' => $user->id,
@@ -260,8 +257,6 @@ it('requires authentication to submit', function () {
     $response->assertUnauthorized();
 });
 
-// ── Status ──────────────────────────────────────────────────────
-
 it('returns latest verification status', function () {
     $user = User::factory()->create();
     IdentityVerification::factory()->pending()->create(['user_id' => $user->id]);
@@ -294,8 +289,6 @@ it('does not expose sensitive fields in response', function () {
         ->not->toHaveKey('document_path')
         ->not->toHaveKey('selfie_path');
 });
-
-// ── Admin Review ────────────────────────────────────────────────
 
 it('admin approves a pending verification', function () {
     $this->seed(RoleSeeder::class);
@@ -379,8 +372,6 @@ it('cannot review a non-pending verification', function () {
         ->assertJsonPath('code', 'VERIFICATION_NOT_PENDING');
 });
 
-// ── Admin Listing + Files ───────────────────────────────────────
-
 it('admin lists pending verifications', function () {
     $this->seed(RoleSeeder::class);
 
@@ -442,8 +433,6 @@ it('admin downloads selfie file', function () {
 
     $response->assertOk();
 });
-
-// ── EnsureIdVerified Middleware ──────────────────────────────────
 
 it('EnsureIdVerified allows verified user', function () {
     Route::middleware(['auth:sanctum', 'verified.id'])->get('/test-verified', fn () => response()->json(['ok' => true]));

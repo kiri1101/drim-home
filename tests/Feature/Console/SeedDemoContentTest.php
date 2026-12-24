@@ -13,14 +13,8 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-/*
- * Every refusal below runs with the reference data present, so that without
- * the command's own check the seeder would succeed — and the test can only
- * pass because the check refused, not because something further down threw.
- */
 beforeEach(function (): void {
     $this->seed([LocationSeeder::class, AmenityCategorySeeder::class, AmenitySeeder::class]);
-    // demo:seed builds the photo pool; keep it off the real disk and skip real encoding.
     Storage::fake('public');
     fakeImageProcessor();
 });

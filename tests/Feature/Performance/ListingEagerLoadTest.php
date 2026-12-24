@@ -16,26 +16,6 @@ beforeEach(function () {
     $this->seed(RoleSeeder::class);
 });
 
-// ── Audit finding HIGH-1 (#29) — currency/country N+1 ─────────────
-//
-// MarketActivityResource reads `currency` and `country` on every item, and
-// both columns are NOT NULL so both relations always exist. None of the five
-// list queries eager-loaded them, so each row lazily fired two extra queries —
-// a 100-row page cost ~200 avoidable round-trips on the busiest public
-// endpoint in the application.
-//
-// These tests assert the *shape* of the cost, not an absolute number: add more
-// rows and the query count must not move. Pinning an exact count would break
-// on every unrelated eager-load change while proving nothing about scaling.
-
-// Every authenticated measurement below acts as `$user->fresh()`. Reusing one
-// User instance across both requests would memoize its `roles` / `profile`
-// relations on the first, so the second request would issue two fewer queries
-// and the comparison would measure model warm-up rather than row count. A
-// fresh instance per request also mirrors production, where each request
-// rehydrates the user from the database.
-
-/** Count the database queries a callback issues. */
 function queryCountFor(Closure $callback): int
 {
     DB::flushQueryLog();
@@ -51,7 +31,6 @@ function queryCountFor(Closure $callback): int
 }
 
 it('does not scale queries with listing count on the public browse', function () {
-    // Measures the uncached build: a cached feed would hide a missing eager load.
     config(['catalogue.cache.ttl' => 0]);
 
     MarketActivity::factory()->active()->count(2)->create();
@@ -134,14 +113,6 @@ it('does not scale queries with saved listing count', function () {
 
     expect($many)->toBe($few);
 });
-
-// ── Contract guard ────────────────────────────────────────────────
-//
-// currency_id and country_id are NOT NULL, so both are part of every listing
-// payload's guaranteed shape — never optional, never conditional on which
-// endpoint served them. This pins that, so a future attempt to fix an N+1 by
-// hiding the fields behind whenLoaded() fails loudly instead of silently
-// dropping documented fields from the API.
 
 it('always exposes currency and country on a listed item', function () {
     MarketActivity::factory()->active()->create();

@@ -15,14 +15,6 @@ uses(RefreshDatabase::class);
 
 beforeEach(fn () => $this->seed(RoleSeeder::class));
 
-/*
- * Contact PII (email, phone, verification timestamps, social provider) must
- * never appear in a payload one user receives about another, nor on any public
- * route. On this platform contact is exchanged in-app via chat. PII lives only
- * on the self endpoints (UserResource) and the admin detail view
- * (AdminUserResource). These tests pin that contract.
- */
-
 it('does not expose the agent contact on a public listing', function () {
     $agent = User::factory()->create(['email' => 'agent@example.com', 'phone' => '699000111']);
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
@@ -42,14 +34,12 @@ it('does not expose either party contact on a visit', function () {
     $agent = User::factory()->create(['email' => 'agent@example.com', 'phone' => '699333444']);
     $visit = Visit::factory()->pending()->create(['renter_id' => $renter->id, 'agent_id' => $agent->id]);
 
-    // Renter views the agent.
     $this->actingAs($renter)->getJson("/api/v1/visits/{$visit->uuid}")
         ->assertOk()
         ->assertJsonPath('data.agent.id', $agent->uuid)
         ->assertJsonMissingPath('data.agent.email')
         ->assertJsonMissingPath('data.agent.phone');
 
-    // Agent views the renter — the trust-signal-enriched shape still omits contact.
     $this->actingAs($agent)->getJson("/api/v1/visits/{$visit->uuid}")
         ->assertOk()
         ->assertJsonPath('data.renter.id', $renter->uuid)

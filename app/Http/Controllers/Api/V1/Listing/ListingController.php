@@ -17,6 +17,7 @@ use App\Services\Country\CountryInferenceService;
 use App\Services\Listing\CatalogueCache;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
@@ -34,13 +35,7 @@ class ListingController extends Controller
         private CatalogueCache $catalogue,
     ) {}
 
-    /**
-     * Lightweight pin data for map rendering (public).
-     *
-     * Cached per filter set and fenced country. The JSON round trip turns the
-     * pins, which carry a resolved MediaResource, into plain arrays: the only
-     * values the cache may hold.
-     */
+    #[Endpoint(title: 'List map pins for active listings')]
     public function map(MapListingRequest $request): JsonResponse
     {
         $filters = $request->validated();
@@ -54,14 +49,7 @@ class ListingController extends Controller
         ));
     }
 
-    /**
-     * Browse active listings (public).
-     *
-     * The first `catalogue.cache.max_page` pages are cached per filter set,
-     * page and fenced country. Deeper pages are rare and stay uncached, which
-     * bounds how many entries one search can create. The page is resolved the
-     * way the paginator resolves it, so `?page=abc` and `?page=1` share an entry.
-     */
+    #[Endpoint(title: 'Browse active listings')]
     public function index(SearchListingRequest $request): JsonResponse
     {
         $filters = $request->validated();
@@ -83,27 +71,7 @@ class ListingController extends Controller
         ));
     }
 
-    /**
-     * Show a single listing (public, must be active).
-     *
-     * Cached per listing. The route binding still loads the row on every
-     * request, so a listing that leaves ACTIVE answers 404 at once, even while
-     * its payload is cached.
-     *
-     * Every collection here is ordered explicitly, because without an ORDER BY
-     * PostgreSQL returns rows in whatever order the plan produces — which can
-     * change with table size, so a gallery or amenity list captured at 50 rows
-     * could reorder at 5,000. Galleries lead with the agent's chosen cover
-     * (`is_primary`), then follow their display position, with `id` as the final
-     * tiebreaker; concealed rows are moderated images and never ship (#113).
-     *
-     * The ordering lives in these load closures rather than on
-     * `Property::media()`: an ordered relation breaks a plain `->count()` on it
-     * under PostgreSQL ("must appear in the GROUP BY clause").
-     *
-     * The agent's profile is loaded so the agent card can show the agency and
-     * avatar; without it PublicUserResource omits `profile` entirely.
-     */
+    #[Endpoint(title: 'Show an active listing')]
     public function show(MarketActivity $listing): JsonResponse
     {
         if ($listing->status !== MarketActivityStatus::ACTIVE) {
@@ -139,9 +107,7 @@ class ListingController extends Controller
         ));
     }
 
-    /**
-     * List the authenticated agent's listings.
-     */
+    #[Endpoint(title: 'List the authenticated agent\'s listings')]
     public function myListings(Request $request): JsonResponse
     {
         $listings = $request->user()
@@ -155,9 +121,7 @@ class ListingController extends Controller
         );
     }
 
-    /**
-     * Create a new listing (draft).
-     */
+    #[Endpoint(title: 'Create a new listing (draft)')]
     public function store(StoreMarketActivityRequest $request): JsonResponse
     {
         $listing = $this->listingService->store(
@@ -170,9 +134,7 @@ class ListingController extends Controller
         ], 201);
     }
 
-    /**
-     * Update a listing.
-     */
+    #[Endpoint(title: 'Update a listing')]
     public function update(UpdateMarketActivityRequest $request, MarketActivity $listing): JsonResponse
     {
         $this->authorize('update', $listing);
@@ -184,9 +146,7 @@ class ListingController extends Controller
         ]);
     }
 
-    /**
-     * Publish a draft listing.
-     */
+    #[Endpoint(title: 'Publish a draft listing')]
     public function publish(Request $request, MarketActivity $listing): JsonResponse
     {
         $this->authorize('publish', $listing);
@@ -198,10 +158,7 @@ class ListingController extends Controller
         ]);
     }
 
-    /**
-     * Mark a live listing rented or sold (#53). Which one follows from the
-     * listing's type, so a rental cannot be marked sold.
-     */
+    #[Endpoint(title: 'Mark a live listing rented or sold')]
     public function conclude(Request $request, MarketActivity $listing): JsonResponse
     {
         $this->authorize('conclude', $listing);
@@ -213,9 +170,7 @@ class ListingController extends Controller
         ]);
     }
 
-    /**
-     * Archive a listing.
-     */
+    #[Endpoint(title: 'Archive a listing')]
     public function archive(Request $request, MarketActivity $listing): JsonResponse
     {
         $this->authorize('archive', $listing);
@@ -225,26 +180,11 @@ class ListingController extends Controller
         return response()->json(array_filter([
             'data' => new MarketActivityResource($listing),
 
-            /*
-             * ⚠️ The warning that stops the ratchet being a trapdoor (#102).
-             *
-             * Changing the free allowance left existing agents above the new limit.
-             * They are grandfathered — nothing sweeps them — but because a live
-             * listing can only be edited by unpublishing it, republishing runs the
-             * quota check and an over-limit agent loses that slot for good.
-             *
-             * That convergence is deliberate and gentle: driven by their own
-             * choices, at their own pace. It stops being either if they find out
-             * afterwards, at which point they experience it as the platform
-             * confiscating a listing.
-             */
             'meta' => $this->republishWarning($listing),
         ]));
     }
 
-    /**
-     * Delete a listing.
-     */
+    #[Endpoint(title: 'Delete a listing')]
     public function destroy(Request $request, MarketActivity $listing): JsonResponse
     {
         $this->authorize('delete', $listing);
@@ -254,14 +194,6 @@ class ListingController extends Controller
         return response()->json(null, 204);
     }
 
-    /**
-     * Whether this agent will be refused if they try to publish again, and why.
-     *
-     * Asked *after* the archive, so the count already reflects the slot just
-     * freed: if they are still at or above the limit, that slot cannot come back.
-     *
-     * @return array{republish_blocked: bool, message: string}|null
-     */
     private function republishWarning(MarketActivity $listing): ?array
     {
         $limit = $this->quota->limitFor($listing->user);

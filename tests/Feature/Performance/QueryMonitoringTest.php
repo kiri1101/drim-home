@@ -19,26 +19,15 @@ use Illuminate\Support\Facades\Route;
 use Monolog\Handler\TestHandler;
 use Monolog\LogRecord;
 
-// Console events reach the event bus only when a test asks; outside tests they
-// always do, and the command a query came from is read from them.
 uses(RefreshDatabase::class, WithConsoleEvents::class);
 
-// ── Slow-query tracking (#229) ────────────────────────────────────
-//
-// Slow queries are made slow for real, with pg_sleep, rather than by firing a
-// QueryExecuted event with an invented duration: the listener under test is
-// the one the framework calls, timed the way the framework times it.
-
 beforeEach(function (): void {
-    // The seeding in tests/Pest.php ran inside this test's unit of work. A
-    // fresh monitor starts the budget from zero, as each request and job does.
     app()->forgetScopedInstances();
 
     config()->set('monitoring.slow_query_ms', 1000);
     config()->set('monitoring.query_budget_ms', 10_000);
 });
 
-/** Routes the slow-queries channel to a handler the test can read. */
 function slowQueryLog(): TestHandler
 {
     config()->set('logging.channels.slow-queries', ['driver' => 'monolog', 'handler' => TestHandler::class]);
@@ -47,9 +36,6 @@ function slowQueryLog(): TestHandler
     return Log::channel('slow-queries')->getLogger()->getHandlers()[0];
 }
 
-/**
- * @return list<array<string, mixed>> the context of every entry with this message
- */
 function slowQueryEntries(TestHandler $log, string $message): array
 {
     return array_values(array_map(
@@ -58,7 +44,6 @@ function slowQueryEntries(TestHandler $log, string $message): array
     ));
 }
 
-/** A job whose only work is a number of 30 ms queries. */
 final class SleepingQueriesJob implements ShouldQueue
 {
     use Queueable;
@@ -77,8 +62,6 @@ final class SleepingQueriesJob implements ShouldQueue
         return "sleeping-queries x{$this->queries}";
     }
 }
-
-// ── Lazy loading ──────────────────────────────────────────────────
 
 it('forbids lazy loading outside production', function () {
     User::factory()->count(2)->create();
@@ -111,8 +94,6 @@ it('resets the lazy-loading handler on every boot, so production logging never l
     expect(fn () => User::query()->get()->each(fn (User $user) => $user->profile))
         ->toThrow(LazyLoadingViolationException::class);
 });
-
-// ── One slow query ────────────────────────────────────────────────
 
 it('logs a query slower than the threshold, without its bindings', function () {
     $log = slowQueryLog();
@@ -179,8 +160,6 @@ it('names the queued job that issued a slow query, then hands the origin back', 
     ]);
 });
 
-// ── A unit of work's total ────────────────────────────────────────
-
 it('reports a unit of work whose queries add up past the budget, once', function () {
     $log = slowQueryLog();
     config()->set('monitoring.query_budget_ms', 50);
@@ -202,14 +181,10 @@ it('gives each queued job a budget of its own', function () {
     $log = slowQueryLog();
     config()->set('monitoring.query_budget_ms', 50);
 
-    // Two jobs under the budget, then one over it. Were the total carried from
-    // job to job, the second job would be blamed for the first one's time.
     dispatch(new SleepingQueriesJob(1))->onConnection('database');
     dispatch(new SleepingQueriesJob(1))->onConnection('database');
     dispatch(new SleepingQueriesJob(2))->onConnection('database');
 
-    // The worker shares the suite's process, which is past the 128 MB default
-    // long before this test runs: the worker would stop after one job (exit 12).
     $this->artisan('queue:work', ['connection' => 'database', '--stop-when-empty' => true, '--memory' => 4096])->assertSuccessful();
 
     expect(array_column(slowQueryEntries($log, 'Query budget exceeded'), 'origin'))

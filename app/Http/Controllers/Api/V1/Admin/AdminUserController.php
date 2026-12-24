@@ -14,35 +14,21 @@ use App\Http\Resources\V1\AdminUserResource;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Admin\UserModerationService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class AdminUserController extends Controller
 {
     public function __construct(private UserModerationService $moderation) {}
 
-    /**
-     * Paginated user directory with search (name/email/phone) and filters by
-     * role, profile status, and identity-verification state.
-     */
+    #[Endpoint(title: 'Search and filter users')]
     public function index(ListUsersRequest $request): JsonResponse
     {
         $perPage = (int) $request->validated('per_page', 15);
 
         $users = User::query()
-            /*
-             * subscriptions.plan and grants.plan are loaded because
-             * AdminUserResource resolves each agent's listing allowance, which
-             * walks the effective-plan chain. withCount saves a second query per
-             * row on top of that (#102).
-             */
             ->with(['roles', 'profile', 'trustScore', 'subscriptions.plan', 'grants.plan'])
             ->withCount(['marketActivities as active_listings_count' => fn ($q) => $q->where('status', MarketActivityStatus::ACTIVE->value)])
-            /*
-             * One concatenated ILIKE rather than four OR'd ones, so the
-             * `users_search_trgm_index` GIN index can serve it (#34). Four
-             * separate leading-wildcard ILIKEs could not use any index and
-             * sequentially scanned the largest table on every keystroke.
-             */
             ->when($request->validated('search'), fn ($query, $search) => $query->search($search))
             ->when($request->validated('role'), fn ($query, $role) => $query->whereHas('roles', fn ($q) => $q->where('name', $role)))
             ->when($request->validated('status'), fn ($query, $status) => $query->whereHas('profile', fn ($q) => $q->where('status', $status)))
@@ -62,9 +48,7 @@ class AdminUserController extends Controller
         );
     }
 
-    /**
-     * Full detail for one user, including trust breakdown and subscriptions.
-     */
+    #[Endpoint(title: 'Show a user with trust breakdown and subscriptions')]
     public function show(User $user): JsonResponse
     {
         $user->load(['roles', 'profile.country', 'trustScore', 'subscriptions.plan']);
@@ -74,6 +58,7 @@ class AdminUserController extends Controller
         ]);
     }
 
+    #[Endpoint(title: 'Suspend a user')]
     public function suspend(SuspendUserRequest $request, User $user): JsonResponse
     {
         $user = $this->moderation->suspend($user, $request->user(), $request->validated('reason'));
@@ -84,6 +69,7 @@ class AdminUserController extends Controller
         ]);
     }
 
+    #[Endpoint(title: 'Reactivate a user')]
     public function reactivate(User $user): JsonResponse
     {
         $user = $this->moderation->reactivate($user, request()->user());
@@ -94,6 +80,7 @@ class AdminUserController extends Controller
         ]);
     }
 
+    #[Endpoint(title: 'Give a user a role')]
     public function assignRole(AssignRoleRequest $request, User $user): JsonResponse
     {
         $role = Role::query()->where('uuid', $request->validated('role'))->firstOrFail();
@@ -105,6 +92,7 @@ class AdminUserController extends Controller
         ]);
     }
 
+    #[Endpoint(title: 'Remove a role from a user')]
     public function stripRole(User $user, Role $role): JsonResponse
     {
         $user = $this->moderation->stripRole($user, $role, request()->user());

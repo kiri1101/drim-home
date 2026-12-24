@@ -13,19 +13,11 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-/*
- * Demo media rows share one set of stock-photo files through `pool_key`
- * (Phase C1, spec §4): about 37,500 rows, 80 photos. Shared files must never
- * be moved or deleted through one row. Concealing or deleting a pooled row
- * changes the row, never the pool.
- */
-
 beforeEach(function (): void {
     Storage::fake('local');
     Storage::fake('public');
 });
 
-/** A processed demo photo pointing at pool photo `kitchen-01`, whose six files exist. */
 function pooledKitchenPhoto(): Media
 {
     $media = Media::factory()->create([
@@ -46,7 +38,6 @@ function pooledKitchenPhoto(): Media
     return $media;
 }
 
-/** @return list<string> */
 function kitchenPoolFiles(): array
 {
     return Storage::disk('public')->allFiles('demo/kitchen-01');
@@ -66,7 +57,6 @@ it('serves a pooled row from the pool, and every other row from its own files', 
 it('conceals a pooled row by its flag alone, leaving the shared files in place', function (): void {
     $media = pooledKitchenPhoto();
 
-    // No live listing on the property, so its photos must be hidden.
     app(MediaVisibilityService::class)->syncForProperty($media->mediable);
 
     expect($media->fresh()->concealed_at)->not->toBeNull()
@@ -75,12 +65,6 @@ it('conceals a pooled row by its flag alone, leaving the shared files in place',
         ->and(Storage::disk('local')->allFiles('concealed'))->toBe([]);
 });
 
-/*
- * Passes before this task too: MediaService::delete() removes only the upload
- * path today. It is the guard the fix for #202 (delete the derivatives of a
- * deleted photo) must keep green, or deleting one demo photo would delete the
- * pool under thousands of rows.
- */
 it('never deletes the pool through one deleted row', function (): void {
     $media = pooledKitchenPhoto();
 

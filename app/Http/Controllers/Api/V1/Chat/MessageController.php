@@ -12,6 +12,7 @@ use App\Http\Resources\V1\MessageResource;
 use App\Models\Conversation;
 use App\Models\Message;
 use App\Services\Chat\ChatService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -22,9 +23,7 @@ class MessageController extends Controller
         private ChatService $chatService,
     ) {}
 
-    /**
-     * List messages in a conversation (cursor-paginated).
-     */
+    #[Endpoint(title: 'List messages in a conversation (cursor-paginated)')]
     public function index(ListMessagesRequest $request, Conversation $conversation): JsonResponse
     {
         $messages = $this->chatService->listMessages($conversation, $request->user(), $request->validated());
@@ -34,9 +33,7 @@ class MessageController extends Controller
         );
     }
 
-    /**
-     * Send a message in a conversation.
-     */
+    #[Endpoint(title: 'Send a message in a conversation')]
     public function store(SendMessageRequest $request, Conversation $conversation): JsonResponse
     {
         $message = $this->chatService->sendMessage($conversation, $request->user(), $request->validated());
@@ -47,9 +44,7 @@ class MessageController extends Controller
         ], 201);
     }
 
-    /**
-     * Edit a message.
-     */
+    #[Endpoint(title: 'Edit a message')]
     public function update(EditMessageRequest $request, Message $message): JsonResponse
     {
         $this->authorize('update', $message);
@@ -62,9 +57,7 @@ class MessageController extends Controller
         ]);
     }
 
-    /**
-     * Delete a message (soft-delete, retained for disputes).
-     */
+    #[Endpoint(title: 'Delete a message (soft-delete, retained for disputes)')]
     public function destroy(Message $message): JsonResponse
     {
         $this->authorize('delete', $message);
@@ -76,16 +69,13 @@ class MessageController extends Controller
         ]);
     }
 
-    /**
-     * Download a file attached to a message.
-     */
+    #[Endpoint(title: 'Download a file attached to a message')]
     public function download(Message $message): StreamedResponse
     {
         if (! $message->file_path) {
             abort(404, 'No file attached to this message.');
         }
 
-        // Verify the requester is a participant
         $user = request()->user();
         $isParticipant = $message->conversation->participants()
             ->where('user_id', $user->id)

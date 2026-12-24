@@ -8,11 +8,6 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Thrown when an admin action violates a safety guard — suspending oneself,
- * self-demotion, or removing the last administrator. Renders as a 422 with a
- * machine-readable code so the admin UI can show the precise reason.
- */
 class AdminGuardException extends Exception
 {
     public function __construct(string $message, public readonly string $errorCode)

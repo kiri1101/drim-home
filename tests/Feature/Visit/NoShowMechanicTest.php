@@ -105,7 +105,6 @@ it('triggers a trust score recompute after the penalty', function () {
     $score = TrustScore::query()->where('user_id', $visit->agent_id)->firstOrFail();
     expect($score->last_computed_at)->not->toBeNull();
 
-    // base 50 + no_show weight (-4) = 46
     expect((float) $score->score)->toBe(46.00);
 });
 
@@ -140,7 +139,6 @@ it('exposes the real no_show_count on VisitResource (agent view)', function () {
     $agent = User::factory()->create();
     $renter = User::factory()->create();
 
-    // Renter has 2 prior no-shows on their trust score.
     TrustScore::factory()->create([
         'user_id' => $renter->id,
         'no_show_count' => 2,
@@ -155,13 +153,6 @@ it('exposes the real no_show_count on VisitResource (agent view)', function () {
 
     expect($response->json('data.renter.no_show_count'))->toBe(2);
 });
-
-// ── #129 (D2) the agent branch, reached through the API ──────────
-//
-// Every test above builds its visit with the factory. Until #129 the agent
-// branch was only reachable that way: accepting a request stamped
-// agent_confirmed_at, so no SCHEDULED visit produced by the API could ever
-// be "confirmed by the renter only". This walks the real path instead.
 
 it('penalises an agent who accepted and never turned up, end to end through the API', function () {
     $agent = User::factory()->create();
@@ -187,14 +178,11 @@ it('penalises an agent who accepted and never turned up, end to end through the 
     expect(TrustScore::query()->where('user_id', $renter->id)->value('no_show_count') ?? 0)->toBe(0);
 });
 
-// ── #50 requests the agent never answered ────────────────────────
-
 it('expires an unanswered request once its time has passed, and leaves future ones pending', function () {
     Event::fake([VisitNoShow::class]);
 
     $lapsed = Visit::factory()->pending()->create(['scheduled_at' => now()->subHour()]);
     $upcoming = Visit::factory()->pending()->create(['scheduled_at' => now()->addHour()]);
-    // Accepted and just held, so still inside its confirmation grace window.
     $accepted = Visit::factory()->scheduled()->create(['scheduled_at' => now()->subHour()]);
 
     $this->artisan('visits:process-confirmations')

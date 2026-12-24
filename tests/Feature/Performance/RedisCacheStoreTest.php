@@ -4,12 +4,6 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Cache;
 
-/*
- * The cache and the rate limiter run on Redis from Phase C1 (spec §2). These
- * tests use the real store, never the array store: only a store that
- * serializes shows what survives the round trip (serializable_classes=false).
- */
-
 beforeEach(function (): void {
     config(['cache.default' => 'redis']);
     Cache::flush();

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\SavedListingResource;
 use App\Models\MarketActivity;
 use App\Services\Listing\ListingService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -17,9 +18,7 @@ class SavedListingController extends Controller
         private ListingService $listingService,
     ) {}
 
-    /**
-     * List the authenticated user's saved listings.
-     */
+    #[Endpoint(title: 'List the authenticated user\'s saved listings')]
     public function index(Request $request): JsonResponse
     {
         $savedListings = $request->user()
@@ -39,9 +38,7 @@ class SavedListingController extends Controller
         );
     }
 
-    /**
-     * Save a listing.
-     */
+    #[Endpoint(title: 'Save a listing')]
     public function store(Request $request, MarketActivity $listing): JsonResponse
     {
         $savedListing = $this->listingService->saveListing($request->user(), $listing);
@@ -51,9 +48,7 @@ class SavedListingController extends Controller
         ], 201);
     }
 
-    /**
-     * Unsave a listing.
-     */
+    #[Endpoint(title: 'Unsave a listing')]
     public function destroy(Request $request, MarketActivity $listing): JsonResponse
     {
         $this->listingService->unsaveListing($request->user(), $listing);

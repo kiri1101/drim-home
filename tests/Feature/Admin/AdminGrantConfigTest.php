@@ -17,8 +17,6 @@ beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });
 
-// ---- Campaigns (edit-only) --------------------------------------------------
-
 it('rejects unauthenticated callers on campaigns', function () {
     $this->getJson('/api/v1/admin/campaigns')->assertUnauthorized();
 });
@@ -88,8 +86,6 @@ it('rejects an ends_at before starts_at', function () {
         ->assertStatus(422)
         ->assertJsonValidationErrors(['ends_at']);
 });
-
-// ---- Manual grants ----------------------------------------------------------
 
 it('issues a manual grant and audits it', function () {
     $admin = User::factory()->withRole('admin')->create();

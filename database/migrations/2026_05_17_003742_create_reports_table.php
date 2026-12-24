@@ -8,13 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 9.3 — User-submitted reports. Polymorphic on the reportable
-     * target so a single table backs reports against users (scam agents,
-     * abusive renters) and reports against listings (fake / duplicate /
-     * misleading). The unique tuple (reporter_id, reportable_*) prevents a
-     * single user from spamming reports on the same target.
-     */
     public function up(): void
     {
         Schema::create('reports', function (Blueprint $table): void {

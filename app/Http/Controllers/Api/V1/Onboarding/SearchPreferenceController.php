@@ -10,6 +10,7 @@ use App\Http\Requests\Onboarding\UpdateSearchPreferenceRequest;
 use App\Http\Resources\V1\SearchPreferenceResource;
 use App\Models\SearchPreference;
 use App\Services\Onboarding\OnboardingService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -19,9 +20,7 @@ class SearchPreferenceController extends Controller
         private OnboardingService $onboardingService,
     ) {}
 
-    /**
-     * List the authenticated user's search preferences.
-     */
+    #[Endpoint(title: 'List the authenticated user\'s search preferences')]
     public function index(Request $request): JsonResponse
     {
         $preferences = $request->user()
@@ -35,9 +34,7 @@ class SearchPreferenceController extends Controller
         ]);
     }
 
-    /**
-     * Create a new search preference.
-     */
+    #[Endpoint(title: 'Create a new search preference')]
     public function store(StoreSearchPreferenceRequest $request): JsonResponse
     {
         $preference = $this->onboardingService->storeSearchPreference(
@@ -50,9 +47,7 @@ class SearchPreferenceController extends Controller
         ], 201);
     }
 
-    /**
-     * Show a specific search preference.
-     */
+    #[Endpoint(title: 'Show a specific search preference')]
     public function show(Request $request, SearchPreference $searchPreference): JsonResponse
     {
         $this->authorize('view', $searchPreference);
@@ -62,9 +57,7 @@ class SearchPreferenceController extends Controller
         ]);
     }
 
-    /**
-     * Update a search preference.
-     */
+    #[Endpoint(title: 'Update a search preference')]
     public function update(UpdateSearchPreferenceRequest $request, SearchPreference $searchPreference): JsonResponse
     {
         $this->authorize('update', $searchPreference);
@@ -79,9 +72,7 @@ class SearchPreferenceController extends Controller
         ]);
     }
 
-    /**
-     * Delete a search preference.
-     */
+    #[Endpoint(title: 'Delete a search preference')]
     public function destroy(Request $request, SearchPreference $searchPreference): JsonResponse
     {
         $this->authorize('delete', $searchPreference);

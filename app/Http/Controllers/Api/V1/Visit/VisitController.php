@@ -13,6 +13,7 @@ use App\Http\Resources\V1\VisitResource;
 use App\Models\Visit;
 use App\Services\Visit\VisitDisputeService;
 use App\Services\Visit\VisitService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class VisitController extends Controller
@@ -22,9 +23,7 @@ class VisitController extends Controller
         private VisitDisputeService $disputeService,
     ) {}
 
-    /**
-     * List visits for the authenticated user.
-     */
+    #[Endpoint(title: 'List visits for the authenticated user')]
     public function index(ListVisitRequest $request): JsonResponse
     {
         $visits = $this->visitService->listForUser($request->user(), $request->validated());
@@ -34,9 +33,7 @@ class VisitController extends Controller
         );
     }
 
-    /**
-     * Book a new visit on a listing. Pure scheduling — no payment flow.
-     */
+    #[Endpoint(title: 'Book a new visit on a listing')]
     public function store(BookVisitRequest $request): JsonResponse
     {
         $visit = $this->visitService->book($request->user(), $request->validated());
@@ -47,9 +44,7 @@ class VisitController extends Controller
         ], 201);
     }
 
-    /**
-     * Show a single visit.
-     */
+    #[Endpoint(title: 'Show a single visit')]
     public function show(Visit $visit): JsonResponse
     {
         $this->authorize('view', $visit);
@@ -65,10 +60,7 @@ class VisitController extends Controller
         ]);
     }
 
-    /**
-     * Agent accepts a visit request. Scheduling only: attendance is recorded
-     * separately through confirm(), once the visit time has passed.
-     */
+    #[Endpoint(title: 'Accept a visit request')]
     public function accept(Visit $visit): JsonResponse
     {
         $this->authorize('accept', $visit);
@@ -81,9 +73,7 @@ class VisitController extends Controller
         ]);
     }
 
-    /**
-     * Confirm attendance at a visit.
-     */
+    #[Endpoint(title: 'Confirm attendance at a visit')]
     public function confirm(ConfirmVisitRequest $request, Visit $visit): JsonResponse
     {
         $this->authorize('confirm', $visit);
@@ -96,9 +86,7 @@ class VisitController extends Controller
         ]);
     }
 
-    /**
-     * Cancel a visit.
-     */
+    #[Endpoint(title: 'Cancel a visit')]
     public function cancel(Visit $visit): JsonResponse
     {
         $this->authorize('cancel', $visit);
@@ -111,9 +99,7 @@ class VisitController extends Controller
         ]);
     }
 
-    /**
-     * Dispute a visit.
-     */
+    #[Endpoint(title: 'Dispute a visit')]
     public function dispute(Visit $visit): JsonResponse
     {
         $this->authorize('dispute', $visit);
@@ -126,10 +112,7 @@ class VisitController extends Controller
         ]);
     }
 
-    /**
-     * Admin: resolve a disputed visit. Symmetric reputation outcomes —
-     * upheld penalises the agent, dismissed penalises the renter.
-     */
+    #[Endpoint(title: 'Resolve a disputed visit')]
     public function resolveDispute(ResolveDisputeRequest $request, Visit $visit): JsonResponse
     {
         $visit = $this->disputeService->resolve(

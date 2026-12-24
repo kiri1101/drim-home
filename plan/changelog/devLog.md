@@ -32,6 +32,28 @@ Laragon was removed from the development PC. Redis moved to restrictive licences
 
 `SearchIndexTest` failed after other tests in the same run and passed alone. Their rolled-back rows shift PostgreSQL's cost estimates until a full sort of 50 rows looks cheaper than the index. The test now also sets `enable_sort = off`, as it already did with sequential scans, so it asks only whether the index can deliver the order. With `created_at` removed from the index it still fails.
 
+## [2026-12-24] Comments removed from the code
+
+**Scope:** every PHP file, plus `phpunit.xml`, `.env.example`, the CI workflow, `.gitignore`, `public/.htaccess`, `.claude/notify.ps1` and the welcome page. No behaviour changes.
+
+### Why
+
+The user's decision: AI models read comments as instructions, so a comment can carry a prompt injection, or let an agent justify breaking a rule. Before removal, a scan of all three repositories for instruction-like phrases, invisible characters and encoded text found nothing suspicious.
+
+### What
+
+- **2,884 PHP comments removed** with PHP's own tokenizer. The remaining code was compared token by token and is identical; Pint then removed the imports only comments used.
+- **The reasons moved to `docs/code-notes/`** (1,683 notes, by area) and `docs/environment.md`. Dropped: fragments under four words, and Laravel's stock configuration texts.
+- **`CLAUDE.md` and `.ai/guidelines`** now forbid comments and docblocks. They used to ask for them.
+- **`NoCommentsInCodeTest`** fails when a PHP comment appears.
+- **Kept:** the Tailwind licence notice in `welcome.blade.php`, which the licence requires.
+
+### What it cost
+
+- The generated API docs took 118 endpoint titles from comments. All 125 endpoints now have a short one through Scramble's `#[Endpoint(title: '...')]` attribute. The long explanations are in `docs/code-notes/app-http.md`.
+- Five of the 82 data shapes are slightly less precise. `documentedResourceModels()` in `AppServiceProvider` keeps the others exact.
+- Editors lose the `@property` types on models.
+
 ---
 
 ## [2026-10-22] Dependency security update: 6 advisories in 5 packages (#251)

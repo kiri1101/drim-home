@@ -9,11 +9,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/**
- * Serialize a media row the way every endpoint does.
- *
- * @return array<string, mixed>
- */
 function serializeMedia(Media $media): array
 {
     return (new MediaResource($media))->resolve();

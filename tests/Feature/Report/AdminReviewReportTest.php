@@ -57,7 +57,6 @@ it('upheld report → target user reports_against++ and recompute fires', functi
 
     $score = TrustScore::query()->where('user_id', $target->id)->firstOrFail();
     expect($score->last_computed_at)->not->toBeNull();
-    // base 50 + reports_against weight (-3) = 47
     expect((float) $score->score)->toBe(47.00);
 
     Event::assertDispatched(ReportResolved::class);
@@ -131,7 +130,6 @@ it('admin-only fields hidden from non-admin viewers — n/a (endpoint is admin-o
     $admin = User::factory()->withRole('admin')->create();
     $report = Report::factory()->upheld()->create(['reviewed_by' => $admin->id, 'resolution_notes' => 'secret']);
 
-    // Admin sees admin-only fields
     $response = $this->actingAs($admin)
         ->getJson('/api/v1/admin/reports?status=upheld')
         ->assertOk();

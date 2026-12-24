@@ -29,8 +29,6 @@ return new class extends Migration
                 ->after('country_id');
         });
 
-        // Defensive backfill — no-op on a fresh DB. Required so we can flip
-        // these columns to NOT NULL.
         DB::statement(
             "UPDATE market_activities SET
                 currency_id = (SELECT id FROM currencies WHERE iso_code = 'XAF'),

@@ -7,17 +7,10 @@ namespace Database\Factories;
 use App\Enums\GrantSource;
 use App\Models\Plan;
 use App\Models\User;
-use App\Models\UserGrant;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<UserGrant>
- */
 class UserGrantFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         $granted = now();

@@ -2,10 +2,6 @@
 
 declare(strict_types=1);
 
-/*
- * Password recovery messages (#223). `sent` is the same whether or not the
- * address has an account, so "forgot password" can't be used to find out.
- */
 return [
 
     'reset' => 'Votre mot de passe a été modifié.',

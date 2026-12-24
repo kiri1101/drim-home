@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Notification;
 
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StorePushSubscriptionRequest extends FormRequest
@@ -14,15 +13,6 @@ class StorePushSubscriptionRequest extends FormRequest
         return true;
     }
 
-    /**
-     * The three values a browser's PushSubscription hands over.
-     *
-     * `endpoint` is unbounded by the spec and issued by the push service, so it
-     * is validated as a URL rather than length-capped — a cap would reject a
-     * legitimate device the day a service lengthened its format.
-     *
-     * @return array<string, array<int, ValidationRule|string>>
-     */
     public function rules(): array
     {
         return [

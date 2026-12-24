@@ -44,7 +44,6 @@ it('issues the identity-verified grant when the event fires', function () {
         ->with('plan')
         ->get();
 
-    // Only the agent campaign is live since #130: renter trials unlock nothing.
     expect($grants->pluck('plan.slug')->all())->toBe(['agent-pro']);
 });
 

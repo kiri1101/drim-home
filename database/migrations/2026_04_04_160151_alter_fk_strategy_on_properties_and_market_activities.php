@@ -6,10 +6,6 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Support\Facades\Schema;
 
-/**
- * Change FK strategy from cascadeOnDelete to restrictOnDelete
- * on properties and market_activities tables per project conventions.
- */
 return new class extends Migration
 {
     public function up(): void

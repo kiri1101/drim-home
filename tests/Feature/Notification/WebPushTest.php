@@ -18,7 +18,6 @@ beforeEach(function (): void {
 
     config([
         'webpush.vapid.subject' => 'mailto:test@drymhome.cm',
-        // Structurally valid test keys; nothing here reaches a real push service.
         'webpush.vapid.public_key' => 'BM1qGrKPTdEC6l1nLKRVBsRTVFcBpBUuGDoBLKgYlLp0F4gRe6b9Y1uK0kMCJcYnq0YlLb5rXBs3wS8p8Zk2Jhs',
         'webpush.vapid.private_key' => 'T9dPGCPYb3rXjPqUlDLpBQNBcVaTKmYCcbfFJ0OXhWo',
     ]);
@@ -42,8 +41,6 @@ function subscribePayload(array $overrides = []): array
         'auth_token' => 'PUgw0hLnJC7VHVrOsLzqPQ',
     ], $overrides);
 }
-
-// ---- Registering a device ---------------------------------------------------
 
 it('registers a subscription for the signed-in user', function () {
     $user = pushUser();
@@ -73,17 +70,10 @@ it('re-registering the same device updates rather than duplicating', function ()
     $this->actingAs($user)->postJson('/api/v1/push-subscriptions', $payload)->assertCreated();
     $this->actingAs($user)->postJson('/api/v1/push-subscriptions', $payload)->assertCreated();
 
-    // A browser re-subscribes on every service worker update. Each one must not
-    // add a row, or a daily user accumulates a duplicate notification per update.
     expect($user->pushSubscriptions()->count())->toBe(1);
 });
 
 it('moves an endpoint to whoever registered it last', function () {
-    /*
-     * A shared phone: one agent signs out, another signs in, the browser reuses
-     * its push subscription. The endpoint must follow the new owner, or the
-     * device keeps delivering the previous user's notifications.
-     */
     $first = pushUser();
     $second = pushUser();
     $payload = subscribePayload();
@@ -94,8 +84,6 @@ it('moves an endpoint to whoever registered it last', function () {
     expect($first->pushSubscriptions()->count())->toBe(0)
         ->and($second->pushSubscriptions()->count())->toBe(1);
 });
-
-// ---- Unregistering ----------------------------------------------------------
 
 it('lets a user remove their own device', function () {
     $user = pushUser();
@@ -116,12 +104,8 @@ it('will not let one user remove another user’s device', function () {
         ->deleteJson('/api/v1/push-subscriptions', ['endpoint' => $subscription->endpoint])
         ->assertNoContent();
 
-    // Silent no-op rather than a 404: telling a caller that an endpoint exists
-    // but is not theirs confirms another user's device to them.
     expect($owner->pushSubscriptions()->count())->toBe(1);
 });
-
-// ---- Delivery ---------------------------------------------------------------
 
 it('sends one message per registered device', function () {
     $user = pushUser();
@@ -143,12 +127,6 @@ it('sends one message per registered device', function () {
 });
 
 it('emits the declarative shape so one payload serves Safari and Chrome', function () {
-    /*
-     * iOS 18.4+ renders `web_push: 8030` payloads with no service worker at all.
-     * Chrome hands the raw JSON to the worker, which reads the same `notification`
-     * object. One payload, both platforms — rather than branching on a user agent
-     * the push service has already discarded.
-     */
     $user = pushUser();
     subscribe($user);
 
@@ -180,8 +158,6 @@ it('does nothing when the user has no devices', function () {
 });
 
 it('does nothing when VAPID is not configured', function () {
-    // An environment without keys must degrade to "no push", never to an
-    // exception that fails the whole notification and takes mail down with it.
     config(['webpush.vapid.public_key' => '', 'webpush.vapid.private_key' => '']);
 
     $user = pushUser();
@@ -189,11 +165,8 @@ it('does nothing when VAPID is not configured', function () {
 
     app(WebPushChannel::class)->send($user, new TestPushNotification);
 
-    // Degraded to silence, and the device is still registered for when keys arrive.
     expect($user->pushSubscriptions()->count())->toBe(1);
 });
-
-// ---- Pruning ----------------------------------------------------------------
 
 it('deletes a subscription the push service says is gone', function () {
     $user = pushUser();
@@ -201,7 +174,6 @@ it('deletes a subscription the push service says is gone', function () {
 
     $this->mock(WebPush::class, function ($mock) use ($subscription): void {
         $mock->shouldReceive('queueNotification')->once();
-        // A Generator, because that is what the library returns.
         $mock->shouldReceive('flush')->once()->andReturnUsing(
             fn () => yield fakeReport($subscription->endpoint, expired: true)
         );
@@ -209,8 +181,6 @@ it('deletes a subscription the push service says is gone', function () {
 
     app(WebPushChannel::class)->send($user, new TestPushNotification);
 
-    // 404/410 means the browser dropped it. Retrying forever would be a growing
-    // pile of guaranteed failures.
     expect(PushSubscription::query()->count())->toBe(0);
 });
 
@@ -227,14 +197,9 @@ it('keeps a subscription that merely failed to deliver', function () {
 
     app(WebPushChannel::class)->send($user, new TestPushNotification);
 
-    // A timeout or a 500 is the push service's problem, not evidence the device
-    // is gone. Deleting on any failure would unsubscribe users during an outage.
     expect(PushSubscription::query()->count())->toBe(1);
 });
 
-/**
- * A stand-in for the library's MessageSentReport.
- */
 function fakeReport(string $endpoint, bool $expired): object
 {
     return new class($endpoint, $expired)
@@ -263,12 +228,8 @@ function fakeReport(string $endpoint, bool $expired): object
     };
 }
 
-/**
- * A notification that opts into push.
- */
 class TestPushNotification extends Notification
 {
-    /** @return array<int, string> */
     public function via(object $notifiable): array
     {
         return [WebPushChannel::class];

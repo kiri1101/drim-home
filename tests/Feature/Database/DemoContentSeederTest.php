@@ -27,9 +27,6 @@ function seedDemoReferenceData(): void
     test()->seed(AmenitySeeder::class);
 }
 
-/**
- * Run the demo seeder at a given size.
- */
 function seedDemoCatalogue(int $count): DemoContentSeeder
 {
     $seeder = new DemoContentSeeder;
@@ -39,11 +36,6 @@ function seedDemoCatalogue(int $count): DemoContentSeeder
     return $seeder;
 }
 
-/**
- * Every listing field a fixture would capture, ordered by uuid so row order cannot hide a diff.
- *
- * @return array<int, array<string, mixed>>
- */
 function demoContentProjection(): array
 {
     return DB::table('market_activities')
@@ -66,13 +58,6 @@ function demoContentProjection(): array
         ->all();
 }
 
-/**
- * Every media field a fixture would capture. Parents are identified through the
- * url, which embeds the property or profile uuid; numeric ids are left out
- * because they keep counting across runs.
- *
- * @return array<int, array<string, mixed>>
- */
 function demoMediaProjection(): array
 {
     return DB::table('media')
@@ -82,11 +67,6 @@ function demoMediaProjection(): array
         ->all();
 }
 
-/**
- * Every agent and profile field a fixture would capture.
- *
- * @return array<int, array<string, mixed>>
- */
 function demoAgentProjection(): array
 {
     return DB::table('users')
@@ -121,9 +101,6 @@ it('reproduces listings, media and agents exactly on repeated runs', function ()
 
     $first = [demoContentProjection(), demoMediaProjection(), demoAgentProjection()];
 
-    // Anchored to the seeder's frozen clock (2026-10-05), not the real one:
-    // faker's own 'now' ignores Carbon, so this fails the moment available_from
-    // is left to faker. Three of the twenty have no date and three are past.
     $availableFrom = collect($first[0])->pluck('available_from');
     $dates = $availableFrom->filter()->map(fn (mixed $date): string => substr((string) $date, 0, 10));
 
@@ -131,15 +108,11 @@ it('reproduces listings, media and agents exactly on repeated runs', function ()
         ->and($dates->min())->toBe('2026-09-15')
         ->and($dates->max())->toBe('2026-10-23');
 
-    // A later day must not move anything: faker's own 'now' is the real clock.
     $this->travelTo(now()->addDays(40));
 
     DB::table('market_activities')->delete();
     DB::table('media')->delete();
     DB::table('properties')->delete();
-    // The agents go too, so the second run creates them again instead of
-    // reusing the first run's rows — otherwise their fields compare equal by
-    // construction.
     $agentIds = DB::table('users')->where('email', 'like', '%@demo.drymhome.test')->pluck('id');
     foreach (['role_user', 'identity_verifications', 'trust_scores'] as $restrictingTable) {
         DB::table($restrictingTable)->whereIn('user_id', $agentIds)->delete();
@@ -218,8 +191,6 @@ it('skews listings towards a few neighbourhoods rather than spreading them evenl
         ->map(fn (mixed $count): int => (int) $count)
         ->all();
 
-    // Uniform data would validate a query plan the real catalogue never
-    // produces, because selectivity is what drives the planner's choice.
     $topFourShare = array_sum(array_slice($perLocation, 0, 4)) / 400;
 
     expect($topFourShare)->toBeGreaterThanOrEqual(0.5);
@@ -249,7 +220,6 @@ it('spreads sale listings across agents and away from recency', function (): voi
 
 it('balances sale listings evenly across property types', function (): void {
     seedDemoReferenceData();
-    // 392 = 8 whole periods of 49, the period of `intdiv($i, 7) % 7 === $i % 7`.
     seedDemoCatalogue(392);
 
     $salesPerType = DB::table('market_activities')
@@ -260,9 +230,6 @@ it('balances sale listings evenly across property types', function (): void {
         ->pluck('sales', 'property_type_id')
         ->all();
 
-    // Property type rotates on `i % 7`; a sale rule that is a function of the
-    // same residue puts every sale on one type, and a lopsided one still touches
-    // all seven, so coverage alone proves nothing: every type gets exactly 8.
     expect($salesPerType)->toHaveCount(7)
         ->and(array_values($salesPerType))->each->toBe(8);
 });
@@ -292,9 +259,6 @@ it('gives every seeded agent the agent role', function (): void {
 });
 
 it('refuses to run in production and writes nothing', function (): void {
-    // Reference data first. Without it the seeder still throws with the guard
-    // deleted — "No neighbourhoods found" — and this test would pass for the
-    // wrong reason. Production has neighbourhoods: LocationSeeder runs there.
     seedDemoReferenceData();
     app()->detectEnvironment(fn (): string => 'production');
 
@@ -322,9 +286,6 @@ it('refuses to reuse demo agents whose profiles were wiped, rather than seed inv
     seedDemoReferenceData();
     $seeder = seedDemoCatalogue(5);
 
-    // How the dev database came to hold 25 agents and no profiles:
-    // profiles.avatar_media_id references media, so clearing the demo listings
-    // with TRUNCATE … CASCADE empties profiles too and leaves the users.
     DB::statement('TRUNCATE market_activities, media, properties CASCADE');
 
     expect(DB::table('profiles')->count())->toBe(0)
@@ -354,7 +315,6 @@ it('entitles seeded agents to every listing they hold', function (): void {
     Notification::fake();
     seedDemoReferenceData();
 
-    // 60 listings over 25 agents: ten agents hold three, above the free plan's two.
     seedDemoCatalogue(60);
 
     expect(app(ListingQuotaService::class)->sweepOverLimitAgents())->toBe(0)
@@ -428,7 +388,6 @@ it('seeds the listing shapes the client has to render', function (): void {
         ->map(fn (mixed $count): int => (int) $count)
         ->unique();
 
-    // Every amenity reachable by a filter, and properties that differ in how many they have.
     expect(DB::table('amenity_property')->distinct()->count('amenity_id'))->toBe(DB::table('amenities')->count())
         ->and($amenitiesPerProperty->count())->toBeGreaterThan(3);
 
@@ -452,7 +411,6 @@ it('writes its copy in French, with typographic apostrophes', function (): void 
         ->merge(DB::table('profiles')->whereNotNull('agency_name')->pluck('agency_name'))
         ->filter();
 
-    // Faker's Latin, and the ASCII apostrophe the copy gate forbids.
     $latin = '/\b(lorem|ipsum|dolor|amet|consectetur|voluptas|voluptatem|quia|sed|aut|eius|nesciunt)\b/iu';
 
     foreach ($copy as $text) {
@@ -494,6 +452,5 @@ it('never repeats a photo in a gallery while its category still has an unused on
         }
     }
 
-    // Every slot of an Industrial listing draws from one 6-photo category: the case a bad step breaks.
     expect($industrialGalleries)->toBeGreaterThan(0);
 });

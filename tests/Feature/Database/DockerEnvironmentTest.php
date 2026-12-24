@@ -4,12 +4,6 @@ declare(strict_types=1);
 
 use Symfony\Component\Yaml\Yaml;
 
-/**
- * A variable set on a container beats phpunit.xml. If a development container
- * set DB_DATABASE, running the suite in it would wipe the development database.
- *
- * @return list<string>
- */
 function variablesPinnedByPhpunit(): array
 {
     $configuration = simplexml_load_file(base_path('phpunit.xml'));

@@ -4,11 +4,6 @@ declare(strict_types=1);
 
 namespace App\Enums;
 
-/**
- * Lightweight categorization for user-submitted reports. Free-text rationale
- * still goes on the report's `details` field; the enum is for filtering /
- * analytics / admin triage.
- */
 enum ReportReason: string
 {
     case SCAM = 'scam';

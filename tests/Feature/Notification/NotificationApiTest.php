@@ -31,7 +31,6 @@ it('lists the user notifications newest first with an unread count', function ()
         ->assertJsonPath('data.0.type', 'identity_verified')
         ->assertJsonPath('data.0.is_read', false);
 
-    // Newest first: the later notification leads.
     $newest = $user->notifications()->latest()->first();
     expect($response->json('data.0.id'))->toBe($newest->id);
 });
@@ -41,7 +40,6 @@ it('filters to unread only when asked', function () {
     $user->notify(new IdentityVerifiedNotification);
     $user->notify(new IdentityVerifiedNotification);
 
-    // Mark one read.
     $user->notifications()->first()->markAsRead();
 
     $this->actingAs($user)

@@ -14,26 +14,11 @@ use Laravel\Sanctum\Sanctum;
 
 uses(RefreshDatabase::class);
 
-/*
- * The public catalogue is cached in Laravel (Phase C1, spec §2). These tests
- * count queries rather than time requests: a count is the same on every
- * machine, while a timing on a CI runner is noise.
- *
- * They run on Redis, the store production uses. The array store keeps PHP
- * objects in memory, so a payload that is not a plain array would pass there
- * and break in production (serializable_classes=false).
- */
-
 beforeEach(function (): void {
     config(['cache.default' => 'redis']);
     Cache::flush();
 });
 
-/**
- * Every SQL statement a request runs.
- *
- * @return list<string>
- */
 function sqlDuring(Closure $request): array
 {
     DB::flushQueryLog();
@@ -45,14 +30,6 @@ function sqlDuring(Closure $request): array
     return array_values($queries);
 }
 
-/**
- * The statements that read the catalogue's own tables. Validation's indexed
- * existence checks on locations, property types and amenities still run on a
- * cache hit, so they are left out.
- *
- * @param  list<string>  $queries
- * @return list<string>
- */
 function catalogueReads(array $queries): array
 {
     return array_values(array_filter(
@@ -91,7 +68,6 @@ it('answers 404 at once for a cached listing that leaves the market', function (
     $listing = MarketActivity::factory()->active()->create();
     $this->getJson("/api/v1/listings/{$listing->uuid}")->assertOk();
 
-    // Raw, so no model event empties the cache: only the binding can notice.
     DB::table('market_activities')->where('id', $listing->id)->update(['status' => MarketActivityStatus::ARCHIVED->value]);
 
     $this->getJson("/api/v1/listings/{$listing->uuid}")->assertNotFound();

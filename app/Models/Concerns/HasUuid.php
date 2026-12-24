@@ -6,11 +6,6 @@ namespace App\Models\Concerns;
 
 use Illuminate\Support\Str;
 
-/**
- * Auto-generates a UUID on model creation and uses it for route model binding.
- *
- * Keeps integer `id` as internal PK for joins/FKs — only `uuid` is exposed externally.
- */
 trait HasUuid
 {
     public static function bootHasUuid(): void
@@ -22,9 +17,6 @@ trait HasUuid
         });
     }
 
-    /**
-     * Use uuid for route model binding instead of id.
-     */
     public function getRouteKeyName(): string
     {
         return 'uuid';

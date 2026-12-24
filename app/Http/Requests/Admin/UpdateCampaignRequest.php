@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Admin;
 
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class UpdateCampaignRequest extends FormRequest
@@ -14,12 +13,6 @@ class UpdateCampaignRequest extends FormRequest
         return true;
     }
 
-    /**
-     * Edit-only: activation, scheduling window, and a config merge-patch. Type,
-     * plan, and slug are intentionally not editable.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [

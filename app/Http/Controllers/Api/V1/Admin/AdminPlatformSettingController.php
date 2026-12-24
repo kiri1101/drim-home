@@ -11,6 +11,7 @@ use App\Http\Resources\V1\PlatformSettingResource;
 use App\Models\PlatformSetting;
 use App\Services\Audit\AuditService;
 use App\Services\Setting\PlatformSettingService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class AdminPlatformSettingController extends Controller
@@ -20,9 +21,7 @@ class AdminPlatformSettingController extends Controller
         private PlatformSettingService $settings,
     ) {}
 
-    /**
-     * List every tunable setting with its effective value and override state.
-     */
+    #[Endpoint(title: 'List every tunable setting with its effective value and override state')]
     public function index(): JsonResponse
     {
         $settings = PlatformSetting::query()->orderBy('key')->get();
@@ -32,10 +31,7 @@ class AdminPlatformSettingController extends Controller
         ]);
     }
 
-    /**
-     * Set or clear a setting's override. A null `value` reverts to the config
-     * default. Busts the read cache and audits the before/after.
-     */
+    #[Endpoint(title: 'Set or clear a setting\'s override')]
     public function update(UpdatePlatformSettingRequest $request, PlatformSetting $platformSetting): JsonResponse
     {
         $input = $request->validated()['value'];

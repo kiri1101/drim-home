@@ -32,13 +32,6 @@ function sweepAgent(): User
     return User::factory()->withRole('agent')->publishingEnabled()->create();
 }
 
-/**
- * Listings sharing one property — MarketActivityFactory otherwise creates a
- * PropertyType per listing from a small faker pool with a unique index on it,
- * which collides at volume (it survived locally and failed in CI once already).
- *
- * @return Collection<int, MarketActivity>
- */
 function sweepListings(User $agent, int $count, string $state = 'active'): Collection
 {
     $property = Property::factory()->create(['owner_id' => $agent->id]);
@@ -69,10 +62,7 @@ function activeCount(User $agent): int
     return $agent->marketActivities()->where('status', MarketActivityStatus::ACTIVE->value)->count();
 }
 
-// ---- The core rule: over the limit loses everything -------------------------
-
 it('returns every active listing to draft when an agent is over the allowance', function () {
-    // Free allowance is 2. Three live listings means all three come down — not one.
     $agent = sweepAgent();
     $listings = sweepListings($agent, 3);
 
@@ -103,7 +93,7 @@ it('leaves an agent under the allowance alone', function () {
 
 it('never sweeps an agent on an unlimited plan', function () {
     $agent = sweepAgent();
-    sweepGrant($agent, 'agent-pro'); // max_active_listings = -1
+    sweepGrant($agent, 'agent-pro');
     sweepListings($agent, 9);
 
     runSweep();
@@ -111,14 +101,11 @@ it('never sweeps an agent on an unlimited plan', function () {
     expect(activeCount($agent))->toBe(9);
 });
 
-// ---- Both causes of the over-limit state -----------------------------------
-
 it('sweeps an agent whose paid plan lapsed and grace closed', function () {
     $agent = sweepAgent();
     sweepGrant($agent, 'agent-pro');
     sweepListings($agent, 6);
 
-    // Day 45: grant expired at 30, grace (7) closed at 37. Falls to the free floor.
     $this->travel(45)->days();
     app(FeatureGateService::class)->flush();
 
@@ -129,7 +116,7 @@ it('sweeps an agent whose paid plan lapsed and grace closed', function () {
 
 it('sweeps an agent after an admin lowers the allowance beneath them', function () {
     $agent = sweepAgent();
-    sweepListings($agent, 2); // exactly at the seeded allowance — safe today
+    sweepListings($agent, 2);
 
     $admin = User::factory()->withRole('admin')->create();
     $plan = Plan::query()->where('slug', 'agent-free')->firstOrFail();
@@ -140,12 +127,8 @@ it('sweeps an agent after an admin lowers the allowance beneath them', function 
 
     runSweep();
 
-    // The condition is "active > current limit", not "plan expired" — which is the
-    // only form that covers an admin moving the line rather than a plan lapsing.
     expect(activeCount($agent))->toBe(0);
 });
-
-// ---- Idempotence, proven rather than assumed -------------------------------
 
 it('does nothing on a second run, because the first left nobody over the limit', function () {
     $agent = sweepAgent();
@@ -160,8 +143,6 @@ it('does nothing on a second run, because the first left nobody over the limit',
     Notification::assertSentToTimes($agent, ListingsUnpublishedNotification::class, 1);
     expect($agent->fresh()->marketActivities()->pluck('updated_at')->all())->toEqual($afterFirst);
 });
-
-// ---- Blast radius ----------------------------------------------------------
 
 it('touches only the over-limit agent, not their neighbours', function () {
     $overLimit = sweepAgent();
@@ -188,8 +169,6 @@ it('leaves drafts and archived listings untouched', function () {
         ->and($archived->every(fn (MarketActivity $l): bool => $l->fresh()->status === MarketActivityStatus::ARCHIVED))->toBeTrue();
 });
 
-// ---- Telling the agent -----------------------------------------------------
-
 it('tells the agent what came down and what they are now allowed', function () {
     $agent = sweepAgent();
     sweepListings($agent, 5);
@@ -198,9 +177,6 @@ it('tells the agent what came down and what they are now allowed', function () {
 
     Notification::assertSentTo($agent, ListingsUnpublishedNotification::class,
         function (ListingsUnpublishedNotification $notification) use ($agent): bool {
-            // Mail-only and unregistered, like AgentPublishingRevokedNotification:
-            // an event that pulls listings off the market must not be silenceable
-            // by a notification preference.
             return $notification->via($agent) === ['mail']
                 && $notification->unpublishedCount() === 5
                 && $notification->allowance() === 2;
@@ -216,8 +192,6 @@ it('notifies nobody when there is nothing to sweep', function () {
     Notification::assertNothingSent();
 });
 
-// ---- The command itself ----------------------------------------------------
-
 it('reports how many agents it swept', function () {
     sweepListings(sweepAgent(), 3);
     sweepListings(sweepAgent(), 4);
@@ -227,13 +201,6 @@ it('reports how many agents it swept', function () {
         ->expectsOutputToContain('2')
         ->assertSuccessful();
 });
-
-// ---- The warning that makes the sweep defensible ---------------------------
-//
-// An agent losing three listings with no notice is harsh. The same agent warned
-// three days earlier, who did nothing, is a different situation entirely. The
-// expiry reminder already reaches the right people at roughly the right time, so
-// it carries the warning rather than a new notification competing with it.
 
 it('warns an expiring agent how many listings they are about to lose', function () {
     $agent = sweepAgent();
@@ -252,14 +219,13 @@ it('warns an expiring agent how many listings they are about to lose', function 
 
     $notification = new SubscriptionExpiringNotification($subscription, 2);
 
-    // 5 live, free allowance 2 — all 5 come down, so that is the number to state.
     expect($notification->toArray($agent)['listings_at_risk'])->toBe(5);
 });
 
 it('omits the risk figure for an agent who would lose nothing', function () {
     $agent = sweepAgent();
     sweepGrant($agent, 'agent-pro');
-    sweepListings($agent, 2); // within the free allowance already
+    sweepListings($agent, 2);
 
     $subscription = UserSubscription::factory()->create([
         'user_id' => $agent->id,
@@ -269,7 +235,6 @@ it('omits the risk figure for an agent who would lose nothing', function () {
         'ends_at' => now()->addDays(2),
     ]);
 
-    // A blanket warning is noise for the majority, who lose nothing.
     expect((new SubscriptionExpiringNotification($subscription, 2))->toArray($agent)['listings_at_risk'])
         ->toBe(0);
 });

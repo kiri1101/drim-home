@@ -10,17 +10,15 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\LocationResource;
 use App\Models\Location;
 use App\Services\Listing\CatalogueCache;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
 
 class LocationController extends Controller
 {
-    /**
-     * List locations, optionally filtered by type or parent.
-     */
+    #[Endpoint(title: 'List locations, optionally filtered by type or parent')]
     public function index(Request $request): JsonResponse
     {
         $validated = $request->validate([
@@ -48,9 +46,7 @@ class LocationController extends Controller
         ]);
     }
 
-    /**
-     * Show a single location with its children.
-     */
+    #[Endpoint(title: 'Show a single location with its children')]
     public function show(Location $location): JsonResponse
     {
         return response()->json([
@@ -58,11 +54,7 @@ class LocationController extends Controller
         ]);
     }
 
-    /**
-     * Full location hierarchy with active listing counts per node (public).
-     * Cached with the listings, because every listing that goes on or off the
-     * market moves a count.
-     */
+    #[Endpoint(title: 'Show the location hierarchy with listing counts')]
     public function tree(CatalogueCache $catalogue): JsonResponse
     {
         return response()->json($catalogue->remember(CatalogueCache::LISTINGS, 'tree', [], function (): array {
@@ -83,13 +75,6 @@ class LocationController extends Controller
         }));
     }
 
-    /**
-     * Recursively build tree with listing counts bubbled up from leaves.
-     *
-     * @param  Collection<int, Location>  $locations
-     * @param  Collection<int, int>  $listingCounts
-     * @return array<int, array<string, mixed>>
-     */
     private function buildTree($locations, ?int $parentId, $listingCounts): array
     {
         $nodes = [];

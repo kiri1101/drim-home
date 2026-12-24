@@ -7,19 +7,10 @@ namespace App\Console\Commands;
 use App\Enums\UserRole;
 use App\Models\Role;
 use App\Models\User;
-use App\Services\Admin\UserModerationService;
 use Illuminate\Console\Command;
 
 use function Laravel\Prompts\confirm;
 
-/**
- * The only way to grant the superadmin role.
- *
- * Deliberately a console command and not an endpoint: holding it should require
- * shell access to the server, which is a different credential from an admin
- * login. See {@see UserModerationService} for the API-side
- * refusal.
- */
 class DesignateSuperAdmin extends Command
 {
     protected $signature = 'superadmin:designate {email : The email address of the account to promote}
@@ -58,12 +49,6 @@ class DesignateSuperAdmin extends Command
             return self::SUCCESS;
         }
 
-        /*
-         * The model is a single owner. Nothing in the schema enforces that — a
-         * unique constraint on a pivot row for one specific role is not
-         * expressible — so this is where it is upheld, and it warns rather than
-         * refuses because a deliberate handover has to be possible.
-         */
         $existing = User::query()
             ->whereHas('roles', fn ($query) => $query->where('name', UserRole::SuperAdmin->value))
             ->get();

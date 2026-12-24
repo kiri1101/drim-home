@@ -10,14 +10,6 @@ use Illuminate\Console\Command;
 use Minishlink\WebPush\VAPID;
 use Throwable;
 
-/**
- * Mint a VAPID keypair for this environment.
- *
- * Prints rather than writes. `.env` is not tracked and differs per environment,
- * and a command that edits it silently is a command that overwrites a working
- * key on a second run — which would disconnect every existing subscriber with
- * no error and no way to tell what happened.
- */
 #[Signature('webpush:vapid')]
 #[Description('Generate a VAPID keypair for Web Push and print the env lines to add.')]
 class GenerateVapidKeys extends Command

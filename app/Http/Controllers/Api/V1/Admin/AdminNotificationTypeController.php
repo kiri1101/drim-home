@@ -11,6 +11,7 @@ use App\Http\Resources\V1\NotificationTypeResource;
 use App\Models\NotificationType;
 use App\Services\Audit\AuditService;
 use App\Services\Notification\NotificationTypeRegistry;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class AdminNotificationTypeController extends Controller
@@ -20,9 +21,7 @@ class AdminNotificationTypeController extends Controller
         private NotificationTypeRegistry $registry,
     ) {}
 
-    /**
-     * List every notification type (active and disabled).
-     */
+    #[Endpoint(title: 'List every notification type (active and disabled)')]
     public function index(): JsonResponse
     {
         $types = NotificationType::query()->orderBy('category')->get();
@@ -32,17 +31,12 @@ class AdminNotificationTypeController extends Controller
         ]);
     }
 
-    /**
-     * Edit a type's copy, category, or global on/off state. Disabling a type
-     * suppresses it for every user (the delivery gate checks is_active).
-     */
+    #[Endpoint(title: 'Edit a type\'s copy, category, or global on/off state')]
     public function update(UpdateNotificationTypeRequest $request, NotificationType $notificationType): JsonResponse
     {
         $changes = $request->validated();
         $notificationType->fill($changes)->save();
 
-        // The registry memoizes per request; drop it so anything sending a
-        // notification later in this same request sees the new channels.
         $this->registry->forget();
 
         $this->audit->record(

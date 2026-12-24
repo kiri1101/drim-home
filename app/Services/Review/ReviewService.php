@@ -21,11 +21,6 @@ class ReviewService
         private TrustScoreService $trustScoreService,
     ) {}
 
-    /**
-     * Submit a review for a completed visit.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function submit(User $renter, array $data): Review
     {
         $visit = Visit::where('uuid', $data['visit_id'])->firstOrFail();
@@ -51,12 +46,6 @@ class ReviewService
             2,
         );
 
-        /*
-         * The exists() check above reads before this insert writes, so a double
-         * submit passes it twice. `reviews.visit_id` is unique, and the second
-         * insert gets the answer the check would have given rather than a 500
-         * (#237). Its own transaction, so a caller's survives the violation.
-         */
         try {
             $review = DB::transaction(fn (): Review => Review::create([
                 'visit_id' => $visit->id,
@@ -84,11 +73,6 @@ class ReviewService
         return $review->load(['visit', 'reviewer', 'agent']);
     }
 
-    /**
-     * Get visible reviews for an agent.
-     *
-     * @param  array<string, mixed>  $filters
-     */
     public function getAgentReviews(User $agent, array $filters = []): LengthAwarePaginator
     {
         $perPage = min((int) ($filters['per_page'] ?? 15), 100);
@@ -100,19 +84,11 @@ class ReviewService
             ->paginate($perPage);
     }
 
-    /**
-     * Get a single review with relationships.
-     */
     public function show(Review $review): Review
     {
         return $review->load(['visit', 'reviewer', 'agent']);
     }
 
-    /**
-     * List all reviews for admin (including hidden).
-     *
-     * @param  array<string, mixed>  $filters
-     */
     public function adminIndex(array $filters = []): LengthAwarePaginator
     {
         $perPage = min((int) ($filters['per_page'] ?? 15), 100);
@@ -133,9 +109,6 @@ class ReviewService
         return $query->latest()->paginate($perPage);
     }
 
-    /**
-     * Toggle a review's visibility (admin action).
-     */
     public function toggleVisibility(Review $review): Review
     {
         $review->update([

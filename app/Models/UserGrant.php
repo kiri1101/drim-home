@@ -6,7 +6,6 @@ namespace App\Models;
 
 use App\Enums\GrantSource;
 use App\Models\Concerns\HasUuid;
-use Database\Factories\UserGrantFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
@@ -14,23 +13,6 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $user_id
- * @property int $plan_id
- * @property int|null $campaign_id
- * @property GrantSource $source
- * @property Carbon $granted_at
- * @property Carbon $expires_at
- * @property string|null $reason
- * @property int|null $granted_by
- * @property int|null $inviter_id
- * @property int|null $referred_user_id
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable([
     'user_id',
     'plan_id',
@@ -45,12 +27,8 @@ use Illuminate\Support\Carbon;
 ])]
 class UserGrant extends Model
 {
-    /** @use HasFactory<UserGrantFactory> */
     use HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [

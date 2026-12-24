@@ -25,22 +25,10 @@ use Illuminate\Validation\ValidationException;
 
 uses(RefreshDatabase::class);
 
-/*
- * The 2026-10 race-condition inventory (#239), medium findings.
- *
- * A race is reproduced by running the competing write at the moment it would
- * land: a row changed behind a model already loaded, or a second request
- * started from inside the first. Where safety comes from lock ordering, which
- * one connection cannot contend with itself, the test pins the order instead.
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });
 
-/**
- * The code of the BusinessRuleException a call throws, or null.
- */
 function businessRuleCode(Closure $call): ?string
 {
     try {
@@ -52,7 +40,6 @@ function businessRuleCode(Closure $call): ?string
     return null;
 }
 
-/** @return list<string> the SQL a callback issued, in order */
 function statementsIssuedBy(Closure $callback): array
 {
     DB::flushQueryLog();
@@ -67,18 +54,14 @@ function statementsIssuedBy(Closure $callback): array
     return $statements;
 }
 
-// ── #233 login lockout vs a parallel burst ────────────────────────
-
 it('counts a login attempt before checking the password, so a parallel burst cannot outrun the lockout', function () {
     User::factory()->create(['email' => 'burst@example.com', 'password' => 'the-right-one']);
     $auth = app(AuthService::class);
 
-    // Nine failures: one guess left before the account locks.
     foreach (range(1, 9) as $attempt) {
         rescue(fn () => $auth->login('burst@example.com', 'wrong'), report: false);
     }
 
-    // A second guess arrives while the first is still being checked.
     $real = Hash::getFacadeRoot();
     $concurrentStatus = null;
     Hash::swap(new class($real, function () use ($auth, &$concurrentStatus): void {
@@ -111,11 +94,8 @@ it('counts a login attempt before checking the password, so a parallel burst can
 
     rescue(fn () => $auth->login('burst@example.com', 'wrong-again'), report: false);
 
-    // The tenth attempt was the one in flight; the eleventh is refused unchecked.
     expect($concurrentStatus)->toBe(429);
 });
-
-// ── #234 visit cancel / dispute re-check after the lock ───────────
 
 it('refuses to cancel a visit that was disputed after the model was loaded', function () {
     $visit = Visit::factory()->pending()->create();
@@ -136,8 +116,6 @@ it('refuses to dispute a visit that was completed after the model was loaded', f
     expect(businessRuleCode(fn () => app(VisitService::class)->dispute($visit)))->toBe('VISIT_NOT_DISPUTABLE')
         ->and(Visit::find($visit->id)->status)->toBe(VisitStatus::COMPLETED);
 });
-
-// ── #235 identity review: one admin's decision, not both ──────────
 
 it('refuses to reject a verification another admin approved after the model was loaded', function () {
     Notification::fake();
@@ -168,8 +146,6 @@ it('refuses to approve a verification another admin rejected after the model was
 
     Event::assertNotDispatched(IdentityVerified::class);
 });
-
-// ── #236 publish quota under the agent's lock ─────────────────────
 
 it('locks the agent before counting their live listings, so two publishes cannot both pass the quota', function () {
     $agent = User::factory()->withRole('agent')->publishingEnabled()->create();

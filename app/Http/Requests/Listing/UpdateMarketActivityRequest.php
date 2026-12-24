@@ -7,7 +7,6 @@ namespace App\Http\Requests\Listing;
 use App\Enums\MarketActivityType;
 use App\Models\Country;
 use App\Models\Currency;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -18,9 +17,6 @@ class UpdateMarketActivityRequest extends FormRequest
         return true;
     }
 
-    /**
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [
@@ -39,12 +35,6 @@ class UpdateMarketActivityRequest extends FormRequest
         ];
     }
 
-    /**
-     * Resolve ISO codes to internal IDs. Called by the controller after
-     * validation passes.
-     *
-     * @return array<string, mixed>
-     */
     public function resolved(): array
     {
         $data = $this->validated();

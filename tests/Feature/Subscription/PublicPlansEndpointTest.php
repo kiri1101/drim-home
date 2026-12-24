@@ -10,17 +10,7 @@ use Illuminate\Support\Facades\Http;
 
 uses(RefreshDatabase::class);
 
-/*
- * #132 (decision D3): the client can't discover what to subscribe to.
- * `POST /subscriptions/{plan:uuid}/subscribe` takes a plan UUID, and the only
- * plan listing was admin-only. The Plans page is visible to guests, and it sells
- * only what the code enforces (#130), so the public shape carries enforced
- * entitlements and nothing else.
- */
-
 it('lists the plans on sale to a guest, grouped by audience in tier order', function () {
-    // Inserted after the seeded renter plans, so only real sorting puts it
-    // before them: insertion order alone would list it last.
     Plan::factory()->forAgents(7)->create(['slug' => 'agent-late']);
 
     $this->getJson('/api/v1/plans')
@@ -51,8 +41,6 @@ it('describes a plan with its price, currency, period and enforced entitlements'
 });
 
 it('leaves out seeded features that no code enforces', function () {
-    // Agent Pro is seeded with listing_analytics, lead_management and more;
-    // none of them gate anything, so pricing must not sell them (#130).
     $pro = collect($this->getJson('/api/v1/plans')->json('data'))->firstWhere('slug', 'agent-pro');
 
     expect(array_keys($pro['entitlements']))->toBe(['max_active_listings']);
@@ -69,8 +57,6 @@ it('reflects an allowance an admin changed', function () {
 });
 
 it('returns entitlements as a JSON object even when a plan has none', function () {
-    // An empty PHP array serialises as [], which a client reading
-    // entitlements.max_active_listings would have to special-case.
     $body = $this->getJson('/api/v1/plans?audience=renter')->assertOk()->getContent();
 
     expect($body)->toContain('"entitlements":{}');
@@ -91,8 +77,6 @@ it('rejects an unknown audience', function () {
 });
 
 it('returns an id the subscribe endpoint accepts', function () {
-    // The point of the endpoint: a client can go from the pricing page to
-    // checkout without knowing a UUID in advance.
     Http::fake([
         '*/payment' => Http::response([
             'code' => '201',

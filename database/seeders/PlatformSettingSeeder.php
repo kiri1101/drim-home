@@ -8,17 +8,6 @@ use App\Enums\SettingValueType;
 use App\Models\PlatformSetting;
 use Illuminate\Database\Seeder;
 
-/**
- * Registers the operational knobs that are admin-tunable at runtime (Phase
- * 12.6; `media.min_photos_to_publish` added in #131). Each row is seeded with `value = null`, meaning "no override — use the
- * config default"; an admin PATCH sets the override, and clearing it back to
- * null reverts to config. `key` mirrors the config dot-path so the
- * platform_setting() helper's fallback is a plain config($key) read.
- *
- * Deliberately excluded: trust weights (interdependent + need a recompute to
- * apply) and verification secrets/disk (security/infra). Those stay in config.
- * Idempotent (updateOrCreate on key) and never clobbers an existing override.
- */
 class PlatformSettingSeeder extends Seeder
 {
     public function run(): void

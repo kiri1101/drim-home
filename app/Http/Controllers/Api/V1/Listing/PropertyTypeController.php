@@ -8,13 +8,12 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\PropertyTypeResource;
 use App\Models\PropertyType;
 use App\Services\Listing\CatalogueCache;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class PropertyTypeController extends Controller
 {
-    /**
-     * List all property types.
-     */
+    #[Endpoint(title: 'List all property types')]
     public function index(CatalogueCache $catalogue): JsonResponse
     {
         return response()->json($catalogue->remember(

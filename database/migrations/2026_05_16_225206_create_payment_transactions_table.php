@@ -8,18 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 11.5 — Greenfield payment_transactions table shaped for
-     * subscription charges (the pre-pivot table was dropped in Phase 14).
-     *
-     * Differences from the historical schema:
-     *   - No `wallet_id` (no wallet exists anymore).
-     *   - No `visit_id` (visits no longer transact money).
-     *   - `plan_id` instead — every subscription_charge points at the plan
-     *     it pays for; nullable so future purposes can leave it null.
-     *   - `purpose` is a string-backed PHP enum, currently
-     *     `subscription_charge` only; future values slot in here.
-     */
     public function up(): void
     {
         Schema::create('payment_transactions', function (Blueprint $table): void {

@@ -9,14 +9,12 @@ use App\Http\Requests\Admin\ListAuditLogsRequest;
 use App\Http\Resources\V1\AuditLogResource;
 use App\Models\AuditLog;
 use App\Models\User;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class AuditLogController extends Controller
 {
-    /**
-     * Admin: the mutating-action audit trail, newest first. Optional filters by
-     * action slug and by the acting admin's uuid.
-     */
+    #[Endpoint(title: 'List the admin audit trail')]
     public function index(ListAuditLogsRequest $request): JsonResponse
     {
         $perPage = (int) $request->validated('per_page', 15);

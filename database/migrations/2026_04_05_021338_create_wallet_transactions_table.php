@@ -8,9 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Append-only wallet transaction ledger — no SoftDeletes.
-     */
     public function up(): void
     {
         Schema::create('wallet_transactions', function (Blueprint $table) {

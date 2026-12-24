@@ -9,15 +9,6 @@ use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
-/*
- * Guests are limited per device, behind a per-IP ceiling (Phase C1, spec §1).
- * A LAN or a carrier-grade NAT puts many people behind one address, and one
- * busy device must not lock the rest out. The device id is sent by the Nuxt
- * server as X-Device-Id and believed only from a trusted proxy.
- *
- * Budgets are shrunk per test so a limit is reached in a handful of requests.
- */
-
 beforeEach(function (): void {
     config([
         'trustedproxy.proxies' => '127.0.0.1',
@@ -27,7 +18,6 @@ beforeEach(function (): void {
     ]);
 });
 
-/** One public read, sent the way the Nuxt server sends it. */
 function publicReadAs(string $deviceId, string $remoteAddr = '127.0.0.1'): TestResponse
 {
     return test()

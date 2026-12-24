@@ -10,14 +10,6 @@ use Exception;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Thrown when no active payment gateway is configured for the
- * (country, currency) tuple a caller is trying to transact in.
- *
- * Active triples are seeded into `country_currency_gateway`. A miss
- * here is either a misconfigured environment, an inactive currency,
- * or a country we have not yet enabled.
- */
 class NoGatewayConfiguredException extends Exception
 {
     public function __construct(

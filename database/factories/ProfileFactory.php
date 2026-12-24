@@ -7,20 +7,11 @@ namespace Database\Factories;
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
 use App\Models\Country;
-use App\Models\Profile;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<Profile>
- */
 class ProfileFactory extends Factory
 {
-    /**
-     * Define the model's default state.
-     *
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [

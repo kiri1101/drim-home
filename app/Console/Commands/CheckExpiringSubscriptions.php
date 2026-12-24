@@ -18,7 +18,6 @@ use Illuminate\Support\Carbon;
 #[Description('Find active subscriptions ending inside the reminder window and dispatch SubscriptionExpiring events. Phase 10 will turn these into user notifications.')]
 class CheckExpiringSubscriptions extends Command
 {
-    /** Rows read per scan iteration. Bounds peak memory on a wide window. */
     private const SCAN_CHUNK_SIZE = 200;
 
     public function handle(): int
@@ -36,16 +35,6 @@ class CheckExpiringSubscriptions extends Command
 
         $dispatched = 0;
 
-        /*
-         * Chunked rather than ->get() (audit MED-3). user_subscriptions is a
-         * core growing table and the window widens with --days, so a single
-         * read is unbounded in principle. Unlike the overdue-visit scan these
-         * rows stay in the result set — chunkById is still the right choice,
-         * since an id cursor is stable regardless.
-         *
-         * `user` is eager-loaded per chunk: the listener notifies each
-         * subscription's user, which was otherwise one query per row (#230).
-         */
         UserSubscription::query()
             ->with('user')
             ->where('status', SubscriptionStatus::ACTIVE)

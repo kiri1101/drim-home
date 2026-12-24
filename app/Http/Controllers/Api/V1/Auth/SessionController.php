@@ -6,19 +6,15 @@ namespace App\Http\Controllers\Api\V1\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\SessionResource;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Laravel\Sanctum\PersonalAccessToken;
 use Symfony\Component\HttpFoundation\Response;
 
-/**
- * Manages active Sanctum sessions (personal_access_tokens) for the authenticated user.
- */
 class SessionController extends Controller
 {
-    /**
-     * List the user's active sessions.
-     */
+    #[Endpoint(title: 'List the user\'s active sessions')]
     public function index(Request $request): JsonResponse
     {
         $tokens = $request->user()->tokens()->orderByDesc('last_used_at')->get();
@@ -28,10 +24,7 @@ class SessionController extends Controller
         ]);
     }
 
-    /**
-     * Revoke a specific session by its token id. Revoking the current token is
-     * permitted — it is equivalent to logging out from this device.
-     */
+    #[Endpoint(title: 'Revoke a specific session by its token id')]
     public function destroy(Request $request, int $id): JsonResponse
     {
         $token = $request->user()->tokens()->find($id);
@@ -45,9 +38,7 @@ class SessionController extends Controller
         return response()->json(null, Response::HTTP_NO_CONTENT);
     }
 
-    /**
-     * Revoke every session for the authenticated user, including the current one.
-     */
+    #[Endpoint(title: 'Revoke every session for the authenticated user, including the current one')]
     public function logoutEverywhere(Request $request): JsonResponse
     {
         $request->user()->tokens()->delete();

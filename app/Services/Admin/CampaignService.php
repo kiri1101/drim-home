@@ -9,20 +9,10 @@ use App\Models\PromotionalCampaign;
 use App\Models\User;
 use App\Services\Audit\AuditService;
 
-/**
- * Edit-only management of the seeded promotional campaigns. Type, plan, and
- * slug are immutable here — those define the campaign's grant contract and are
- * only introduced via seeders/migrations. Admins flip activation, schedule the
- * window, and tune the duration config (a merge-patch; GrantService falls back
- * to sane defaults for any key, so a partial config can never break a campaign).
- */
 class CampaignService
 {
     public function __construct(private AuditService $audit) {}
 
-    /**
-     * @param  array<string, mixed>  $attributes  validated subset of is_active/starts_at/ends_at/config
-     */
     public function update(PromotionalCampaign $campaign, array $attributes, User $admin): PromotionalCampaign
     {
         $changes = [];

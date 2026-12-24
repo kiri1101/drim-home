@@ -14,25 +14,12 @@ use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
 
-/*
- * #131 (decision D5): a listing needs at least three photos to publish.
- *
- * In the weighted photo feed a listing with no photos is an empty tile, and a
- * rental decision needs more than one room. The minimum is admin-tunable
- * (`media.min_photos_to_publish`), and independent of the photo quality gates.
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
     Storage::fake('local');
     Storage::fake('public');
 });
 
-/**
- * A draft listing whose property carries the given photos. The media factory's
- * default is an image the pipeline hasn't processed yet, which the quality
- * gates skip, so only the count is under test here.
- */
 function minPhotosDraft(User $agent, int $images, int $videos = 0): MarketActivity
 {
     $property = Property::factory()->create(['owner_id' => $agent->id]);
@@ -69,8 +56,6 @@ it('refuses a listing with too few photos and says how many are missing', functi
 });
 
 it('publishes with exactly the minimum, counting photos the pipeline has not processed yet', function () {
-    // Counting only processed photos would make a slow queue look like a
-    // rejected listing, which the quality gates already refuse to do.
     $agent = minPhotosAgent();
     $listing = minPhotosDraft($agent, 3);
 
@@ -97,8 +82,6 @@ it('counts photos on the listing as well as on its property', function () {
 });
 
 it('applies even with the photo quality gates switched off', function () {
-    // The gates switch disables the quality heuristics; the minimum is a
-    // product rule and stays on.
     config(['media.gates.enabled' => false]);
     $agent = minPhotosAgent();
     $listing = minPhotosDraft($agent, 2);

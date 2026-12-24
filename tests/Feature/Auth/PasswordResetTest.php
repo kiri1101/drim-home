@@ -17,8 +17,6 @@ beforeEach(function () {
     $this->seed(RoleSeeder::class);
 });
 
-// --- Requesting a link ---
-
 it('sends a reset link', function () {
     Notification::fake();
     $user = User::factory()->create();
@@ -29,8 +27,6 @@ it('sends a reset link', function () {
 });
 
 it('answers identically for an address with no account', function () {
-    // Otherwise this endpoint is a free account-existence oracle for anyone with
-    // a list of emails — the same leak the login timing fix closed (SEC-9).
     Notification::fake();
     $user = User::factory()->create();
 
@@ -42,8 +38,6 @@ it('answers identically for an address with no account', function () {
 
     Notification::assertSentTimes(ResetPasswordNotification::class, 1);
 });
-
-// --- Completing a reset ---
 
 it('resets the password with a valid token', function () {
     $user = User::factory()->create();
@@ -60,8 +54,6 @@ it('resets the password with a valid token', function () {
 });
 
 it('consumes the token so a reset link cannot be replayed', function () {
-    // The property that makes this flow different from the signed links used for
-    // email verification: those are idempotent, this one grants account control.
     $user = User::factory()->create();
     $token = Password::createToken($user);
 
@@ -114,8 +106,6 @@ it('signs every session out and warns the owner', function () {
     Notification::assertSentTo($user, PasswordChangedNotification::class);
 });
 
-// --- Setting a first password ---
-
 it('lets a social account set its first password', function () {
     Notification::fake();
     $user = User::factory()->social()->create();
@@ -132,8 +122,6 @@ it('lets a social account set its first password', function () {
 });
 
 it('refuses to overwrite an existing password', function () {
-    // Without this the endpoint is a password change with no re-authentication —
-    // a takeover primitive for anyone holding a stolen session.
     $this->actingAs(User::factory()->create())
         ->postJson('/api/v1/auth/password/set', [
             'password' => 'a-brand-new-password',
@@ -143,13 +131,10 @@ it('refuses to overwrite an existing password', function () {
         ->assertJsonPath('code', 'PASSWORD_ALREADY_SET');
 });
 
-// --- The gap this closes for #78 ---
-
 it('unblocks an email change for a social account once it has a password', function () {
     Notification::fake();
     $user = User::factory()->social()->create();
 
-    // Refused while there is nothing to re-authenticate against.
     $this->actingAs($user)
         ->postJson('/api/v1/auth/email/change', ['email' => 'new@example.test'])
         ->assertUnprocessable()

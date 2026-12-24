@@ -5,13 +5,6 @@ declare(strict_types=1);
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
-/*
- * Laravel believes X-Forwarded-For only from the addresses in TRUSTED_PROXIES
- * (Phase C1, spec §1). The backend stays publicly reachable for webhooks,
- * social callbacks and the admin app; trusting every caller would let anyone
- * choose the IP that the rate limits and the guest country fence key on.
- */
-
 beforeEach(function (): void {
     Route::get('/__probe/ip', fn (Request $request): array => ['ip' => $request->ip()]);
 });

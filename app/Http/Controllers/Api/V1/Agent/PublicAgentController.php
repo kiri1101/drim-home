@@ -13,15 +13,10 @@ use App\Http\Resources\V1\PublicAgentResource;
 use App\Models\User;
 use App\Services\Country\CountryInferenceService;
 use App\Services\Listing\ListingService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
-/**
- * The agent profile a renter reaches from a listing (#134).
- *
- * Public, and therefore built on PublicUserResource: contact is exchanged in
- * chat and never surfaced cross-user.
- */
 class PublicAgentController extends Controller
 {
     use ResolvesGeoFence;
@@ -31,10 +26,7 @@ class PublicAgentController extends Controller
         private CountryInferenceService $countryInference,
     ) {}
 
-    /**
-     * An agent's public profile: who they are, their trust score, and how many
-     * listings they have live.
-     */
+    #[Endpoint(title: 'Show an agent\'s public profile')]
     public function show(User $user): JsonResponse
     {
         $this->assertPubliclyVisible($user);
@@ -47,9 +39,7 @@ class PublicAgentController extends Controller
         ]);
     }
 
-    /**
-     * That agent's live listings, geo-fenced exactly like browsing.
-     */
+    #[Endpoint(title: 'List an agent\'s live listings')]
     public function listings(Request $request, User $user): JsonResponse
     {
         $this->assertPubliclyVisible($user);
@@ -65,14 +55,6 @@ class PublicAgentController extends Controller
         );
     }
 
-    /**
-     * 404 for anyone without a public profile — someone who is not an agent, or
-     * an agent not cleared to publish (awaiting identity approval, or revoked).
-     *
-     * A 404 rather than a 403: a distinguishable refusal would turn this route
-     * into a way to ask whether an account exists. It also keeps the profile in
-     * step with the listings, which are already gone in both cases.
-     */
     private function assertPubliclyVisible(User $user): void
     {
         if ($user->publishingStatus() !== PublishingStatus::ENABLED) {

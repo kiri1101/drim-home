@@ -40,7 +40,6 @@ it('seeds amenities under existing categories without touching admin-owned flags
     expect($amenity)->not->toBeNull()
         ->and($amenity->amenity_category_id)->not->toBeNull();
 
-    // An admin disabled it; re-seeding must not switch it back on (#105).
     $amenity->update(['is_active' => false]);
     $this->seed(AmenitySeeder::class);
 
@@ -52,7 +51,6 @@ it('is idempotent: seeding twice creates no duplicates', function (): void {
     $this->seed(LocationSeeder::class);
     $this->seed(AmenitySeeder::class);
 
-    // The reviewed Douala list (#167), plus Cameroon and Douala themselves.
     $doualaNeighbourhoods = count(file(database_path('seeders/data/douala-neighbourhoods.csv'), FILE_SKIP_EMPTY_LINES)) - 1;
 
     expect(Location::count())->toBe($doualaNeighbourhoods + 2);
@@ -113,7 +111,6 @@ it('gives every reference row the uuid of its natural key, so a fresh seed repro
     expect($cameroon->uuid)->toBe(ReferenceUuid::for('locations', 'Cameroon'))
         ->and($douala->uuid)->toBe(ReferenceUuid::for('locations', 'Cameroon/Douala'));
 
-    // A neighbourhood the review renamed keeps the uuid of its old name (#167).
     Location::query()->where('parent_id', $douala->id)->get()->each(fn (Location $hood) => expect($hood->uuid)
         ->toBe(ReferenceUuid::for('locations', 'Cameroon/Douala/'.(LocationSeeder::PINNED_AS[$hood->name] ?? $hood->name))));
 });

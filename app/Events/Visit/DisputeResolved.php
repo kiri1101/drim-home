@@ -10,11 +10,6 @@ use App\Models\Visit;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
 
-/**
- * Fired after an admin resolves a disputed visit. Phase 10 (Notifications)
- * will register the listener that surfaces the outcome to both parties;
- * for now this is a recorded event without an externalised side effect.
- */
 class DisputeResolved
 {
     use Dispatchable, SerializesModels;

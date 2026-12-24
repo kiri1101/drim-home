@@ -8,7 +8,6 @@ use App\Enums\MarketActivityType;
 use App\Models\Country;
 use App\Models\Currency;
 use App\Models\Property;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -19,11 +18,6 @@ class StoreMarketActivityRequest extends FormRequest
         return true;
     }
 
-    /**
-     * Pre-fill country/currency defaults from the authenticated agent's profile
-     * when the client didn't supply them. This keeps the API ergonomic in the
-     * single-currency CEMAC launch while still validating overrides.
-     */
     protected function prepareForValidation(): void
     {
         $user = $this->user();
@@ -47,9 +41,6 @@ class StoreMarketActivityRequest extends FormRequest
         }
     }
 
-    /**
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [
@@ -79,12 +70,6 @@ class StoreMarketActivityRequest extends FormRequest
         ];
     }
 
-    /**
-     * Resolve ISO codes to internal IDs. Called by the controller/service
-     * after validation passes, so domain code never sees raw ISO codes.
-     *
-     * @return array<string, mixed>
-     */
     public function resolved(): array
     {
         $data = $this->validated();

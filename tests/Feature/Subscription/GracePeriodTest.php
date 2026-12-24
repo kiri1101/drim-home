@@ -94,7 +94,6 @@ it('prefers active plan over grace plan when both exist', function () {
     config()->set('subscription.grace_days', 7);
     $user = User::factory()->create();
 
-    // Expired grant within grace — would otherwise resolve as grace.
     UserGrant::factory()->create([
         'user_id' => $user->id,
         'plan_id' => planId('renter-premium'),
@@ -103,7 +102,6 @@ it('prefers active plan over grace plan when both exist', function () {
         'expires_at' => now()->subDay(),
     ]);
 
-    // Active lower-tier subscription — wins because it is currently live.
     UserSubscription::factory()->create([
         'user_id' => $user->id,
         'plan_id' => planId('renter-explorer'),
@@ -120,7 +118,6 @@ it('picks the most recently expired record when multiple fall in the grace windo
     config()->set('subscription.grace_days', 7);
     $user = User::factory()->create();
 
-    // Higher-tier grant, expired earlier.
     UserGrant::factory()->create([
         'user_id' => $user->id,
         'plan_id' => planId('renter-premium'),
@@ -129,7 +126,6 @@ it('picks the most recently expired record when multiple fall in the grace windo
         'expires_at' => now()->subDays(5),
     ]);
 
-    // Lower-tier grant, expired more recently — wins.
     UserGrant::factory()->create([
         'user_id' => $user->id,
         'plan_id' => planId('renter-explorer'),
@@ -153,7 +149,6 @@ it('respects a custom grace_days value from config', function () {
         'expires_at' => now()->subDays(3),
     ]);
 
-    // 3 days expired with only 2 days grace → locked.
     expect(gateForGrace()->effectivePlan($user, PlanAudience::RENTER))->toBeNull();
 });
 

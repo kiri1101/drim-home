@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Chat;
 
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 
 class CreateConversationRequest extends FormRequest
@@ -14,9 +13,6 @@ class CreateConversationRequest extends FormRequest
         return true;
     }
 
-    /**
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [

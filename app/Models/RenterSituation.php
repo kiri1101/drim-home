@@ -11,25 +11,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
-use Illuminate\Support\Carbon;
 
-/**
- * @property int $id
- * @property string $uuid
- * @property int $user_id
- * @property RenterSituationEnum $situation
- * @property string|null $searching_for
- * @property string|null $current_city
- * @property string|null $current_neighborhood
- * @property string|null $current_property_type
- * @property string|null $current_rent
- * @property string $current_rent_currency
- * @property array<string, mixed>|null $extra_data
- * @property Carbon|null $completed_at
- * @property Carbon|null $created_at
- * @property Carbon|null $updated_at
- * @property Carbon|null $deleted_at
- */
 #[Fillable([
     'situation',
     'searching_for',
@@ -45,9 +27,6 @@ class RenterSituation extends Model
 {
     use HasFactory, HasUuid, SoftDeletes;
 
-    /**
-     * @return array<string, string>
-     */
     protected function casts(): array
     {
         return [

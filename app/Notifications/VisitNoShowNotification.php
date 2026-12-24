@@ -4,15 +4,8 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
-use App\Events\Visit\VisitNoShow;
 use App\Models\Visit;
 
-/**
- * In-app notice to the party penalised for a no-show: their scheduled visit
- * aged past the confirmation window, so it was expired and their trust score
- * took a no-show hit. Dispatched from a listener on
- * {@see VisitNoShow}.
- */
 class VisitNoShowNotification extends QueuedNotification
 {
     public function __construct(private readonly Visit $visit) {}
@@ -22,9 +15,6 @@ class VisitNoShowNotification extends QueuedNotification
         return 'visit_no_show';
     }
 
-    /**
-     * @return array<string, mixed>
-     */
     public function toArray(object $notifiable): array
     {
         return [

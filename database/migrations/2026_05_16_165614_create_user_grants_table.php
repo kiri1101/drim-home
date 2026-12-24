@@ -22,10 +22,6 @@ return new class extends Migration
             $table->string('reason')->nullable();
             $table->foreignId('granted_by')->nullable()->constrained('users')->nullOnDelete();
 
-            // Referral mechanism uses two roles. For the invitee's grant, `inviter_id` points
-            // to whose code was used. For the inviter's reward grant, `referred_user_id` points
-            // to the newly-signed-up user that earned them the reward. Both columns are null
-            // for non-referral grants.
             $table->foreignId('inviter_id')->nullable()->constrained('users')->nullOnDelete();
             $table->foreignId('referred_user_id')->nullable()->constrained('users')->nullOnDelete();
 

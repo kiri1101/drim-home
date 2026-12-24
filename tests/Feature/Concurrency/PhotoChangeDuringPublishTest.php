@@ -19,23 +19,12 @@ use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
 
-/*
- * #243, from the race-condition inventory (epic #239): a photo change racing a
- * publish. The #102 freeze is checked by the policy before the write; a publish
- * committing in between used to let the change land on a live listing, past the
- * publish gates. Photo writes and publishes now take the property's row lock,
- * and the photo writes check the freeze again under it.
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
     Storage::fake('public');
     Storage::fake('local');
 });
 
-/**
- * @return array{0: User, 1: Property, 2: MarketActivity}
- */
 function draftOnItsProperty(): array
 {
     $agent = User::factory()->withRole('agent')->publishingEnabled()->create();
@@ -56,10 +45,6 @@ function photoOn(Property $property, bool $primary = false): Media
     ]);
 }
 
-/**
- * Makes the listing live straight after the policy's freeze check passes: the
- * moment a publish committing between that check and the write lands in.
- */
 function publishRightAfterTheFreezeCheck(MarketActivity $listing): void
 {
     $done = false;
@@ -74,7 +59,6 @@ function publishRightAfterTheFreezeCheck(MarketActivity $listing): void
     });
 }
 
-/** @return list<string> the SQL a callback issued, in order */
 function statementsDuring(Closure $callback): array
 {
     DB::flushQueryLog();
@@ -93,8 +77,6 @@ function propertyLockIn(array $statements): ?int
 {
     return array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'select * from "properties"') && str_ends_with($sql, 'for update'));
 }
-
-// ── The freeze, checked again under the lock ──────────────────────
 
 it('refuses a photo delete whose listing went live after the freeze check, and keeps the file', function () {
     [$agent, $property, $listing] = draftOnItsProperty();
@@ -143,8 +125,6 @@ it('refuses an upload whose listing went live after the freeze check, and stores
     expect($property->media()->count())->toBe(0)
         ->and(Storage::disk('public')->allFiles())->toBe([]);
 });
-
-// ── The lock, taken before the read or the write ──────────────────
 
 it('locks the property before the publish reads its photos', function () {
     $agent = User::factory()->withRole('agent')->publishingEnabled()->create();

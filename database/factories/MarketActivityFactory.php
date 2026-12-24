@@ -14,14 +14,8 @@ use App\Models\Property;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<MarketActivity>
- */
 class MarketActivityFactory extends Factory
 {
-    /**
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [
@@ -94,11 +88,6 @@ class MarketActivityFactory extends Factory
         ]);
     }
 
-    /**
-     * Enough photos on the listing's property to publish (#131 requires 3 by
-     * default). The images are unprocessed, so the photo quality gates skip
-     * them and only the count applies.
-     */
     public function withPhotos(int $count = 3): static
     {
         return $this->afterCreating(function (MarketActivity $listing) use ($count): void {

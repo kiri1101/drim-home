@@ -6,7 +6,6 @@ namespace App\Http\Requests\Profile;
 
 use App\Enums\ProfileActiveName;
 use App\Rules\NeighbourhoodReference;
-use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -17,14 +16,6 @@ class UpdateProfileRequest extends FormRequest
         return true;
     }
 
-    /**
-     * Partial-update semantics: every field is `sometimes`, so a client may
-     * PATCH any subset. status, country_id and referral_code are deliberately
-     * absent — status is admin-only (moderation), country drives the listing
-     * geo-fence, and the referral code is immutable.
-     *
-     * @return array<string, ValidationRule|array<mixed>|string>
-     */
     public function rules(): array
     {
         return [

@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\V1\TrustScoreResource;
 use App\Models\User;
 use App\Services\Review\TrustScoreService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
 class TrustScoreController extends Controller
@@ -16,9 +17,7 @@ class TrustScoreController extends Controller
         private TrustScoreService $trustScoreService,
     ) {}
 
-    /**
-     * Get the trust score for a user (public).
-     */
+    #[Endpoint(title: 'Get the trust score for a user')]
     public function show(User $user): JsonResponse
     {
         $trustScore = $this->trustScoreService->getScore($user);

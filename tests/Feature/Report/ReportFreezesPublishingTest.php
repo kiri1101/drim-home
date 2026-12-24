@@ -34,8 +34,6 @@ function reviewReport(User $admin, Report $report, array $payload)
         ->postJson("/api/v1/admin/reports/{$report->uuid}/review", $payload);
 }
 
-// ---- The enforcement itself ------------------------------------------------
-
 it('freezes publishing when an upheld report carries the flag', function () {
     Notification::fake();
     $agent = publishingAgent();
@@ -81,8 +79,6 @@ it('resolves a report against a listing to the listing owner', function () {
     expect($agent->fresh()->profile->publishing_enabled_at)->toBeNull();
 });
 
-// ---- Incoherent input is refused, not silently ignored ---------------------
-
 it('refuses to freeze on a dismissed report', function () {
     $agent = publishingAgent();
     $report = Report::factory()->forUser($agent)->create();
@@ -108,11 +104,8 @@ it('refuses to freeze a target who is not an agent', function () {
         ->assertStatus(422)
         ->assertJsonValidationErrors('freeze_publishing');
 
-    // The report is untouched — a refused freeze must not half-resolve it.
     expect($report->fresh()->status->value)->toBe('pending');
 });
-
-// ---- The trail ------------------------------------------------------------
 
 it('links the publishing freeze back to the report that caused it', function () {
     Notification::fake();
@@ -159,11 +152,8 @@ it('falls back to a stated reason when the admin left no notes', function () {
 
     $log = AuditLog::query()->where('action', 'agent.publishing_revoked')->sole();
 
-    // An empty reason would reach the agent's mail as a blank line.
     expect($log->metadata['reason'])->not->toBeEmpty();
 });
-
-// ---- What it deliberately does not do --------------------------------------
 
 it('leaves live listings visible — taking them down stays a separate decision', function () {
     Notification::fake();
@@ -195,7 +185,5 @@ it('never freezes automatically, however many reports are upheld', function () {
         reviewReport(reviewingAdmin(), $report, ['status' => 'upheld'])->assertOk();
     }
 
-    // A threshold would hand anyone who can file three reports the power to stop
-    // a competitor trading. Enforcement stays a human decision, every time.
     expect($agent->fresh()->profile->publishing_enabled_at)->not->toBeNull();
 });

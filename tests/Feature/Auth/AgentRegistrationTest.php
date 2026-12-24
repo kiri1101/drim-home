@@ -29,7 +29,6 @@ function agentPayload(array $overrides = []): array
         'password' => 'password123',
         'password_confirmation' => 'password123',
         'agency_name' => 'Nguema Immobilier',
-        // Picked from the reviewed list, so references, not names (#167).
         'zone_coverage' => [doualaNeighbourhoodUuid('Bonanjo'), doualaNeighbourhoodUuid('Akwa')],
     ], $overrides);
 }
@@ -38,8 +37,6 @@ function doualaNeighbourhoodUuid(string $name): string
 {
     return Location::query()->where('type', LocationType::Neighborhood)->where('name', $name)->valueOrFail('uuid');
 }
-
-// --- The hole #25 described ---
 
 it('no longer lets the public register endpoint mint an agent', function () {
     $this->postJson('/api/v1/auth/register', [
@@ -56,8 +53,6 @@ it('no longer lets the public register endpoint mint an agent', function () {
     expect($user->hasRole(UserRole::Agent->value))->toBeFalse()
         ->and($user->hasRole(UserRole::Renter->value))->toBeTrue();
 });
-
-// --- Agent signup ---
 
 it('registers an agent with their business details', function () {
     $this->postJson('/api/v1/auth/register/agent', agentPayload())->assertCreated();
@@ -95,11 +90,7 @@ it('ignores a role field on the agent route too', function () {
         ->and($user->hasRole(UserRole::Agent->value))->toBeTrue();
 });
 
-// --- The gate ---
-
 it('lets an unapproved agent build inventory', function () {
-    // The whole point of gating the capability rather than the role: onboarding
-    // continues while the identity sits in the review queue.
     $agent = User::factory()->withRole('agent')->create();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
@@ -134,9 +125,6 @@ it('lets an approved agent publish', function () {
 });
 
 it('keeps the clearance check in the policy, not only the middleware', function () {
-    // Defence in depth: the middleware gives the caller a usable error code, but
-    // the policy is what any future call site inherits. #25 happened because a
-    // route group looked sufficient and was not.
     $agent = User::factory()->withRole('agent')->create();
     $listing = MarketActivity::factory()->draft()->create(['user_id' => $agent->id]);
 

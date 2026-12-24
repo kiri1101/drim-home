@@ -32,22 +32,10 @@ use Laravel\Socialite\Facades\Socialite;
 
 uses(RefreshDatabase::class);
 
-/*
- * The 2026-10 race-condition inventory (#239): the low findings (#237) and
- * the scheduler's locks (#231).
- *
- * The competing request is played by a query listener. It lands straight after
- * the read the race exploits and before the write that collides, outside any
- * savepoint the code under test opens: the order two real requests interleave in.
- */
-
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
 });
 
-/**
- * Runs $competitor once, straight after the first query whose SQL contains $sql.
- */
 function competeAfter(string $sql, Closure $competitor): void
 {
     $done = false;
@@ -62,9 +50,6 @@ function competeAfter(string $sql, Closure $competitor): void
     });
 }
 
-/**
- * @return list<string> the SQL a callback issued, in order
- */
 function sqlIssuedBy(Closure $callback): array
 {
     DB::flushQueryLog();
@@ -78,8 +63,6 @@ function sqlIssuedBy(Closure $callback): array
 
     return $statements;
 }
-
-// ── Identity submit: one pending verification per user ────────────
 
 it('keeps one pending verification per user when two submissions race', function () {
     Storage::fake(config('verification.disk'));
@@ -101,8 +84,6 @@ it('keeps one pending verification per user when two submissions race', function
         ->and(Storage::disk(config('verification.disk'))->allFiles())->toBe([]);
 });
 
-// ── Review submit ─────────────────────────────────────────────────
-
 it('answers a review that lost to a concurrent one with REVIEW_ALREADY_SUBMITTED, not a 500', function () {
     $renter = User::factory()->identityVerified()->create();
     $visit = Visit::factory()->bothConfirmed()->create(['renter_id' => $renter->id]);
@@ -123,8 +104,6 @@ it('answers a review that lost to a concurrent one with REVIEW_ALREADY_SUBMITTED
     expect(Review::query()->where('visit_id', $visit->id)->count())->toBe(1);
 });
 
-// ── First uploads to a property ───────────────────────────────────
-
 it('locks the property before counting its photos, so two first uploads cannot both be primary', function () {
     Storage::fake('public');
     Queue::fake();
@@ -140,8 +119,6 @@ it('locks the property before counting its photos, so two first uploads cannot b
         ->and($lock)->toBeLessThan($count);
 });
 
-// ── First social sign-in ──────────────────────────────────────────
-
 it('signs in the account a concurrent first social sign-in created, instead of failing', function () {
     $socialUser = Mockery::mock(SocialiteUser::class);
     $socialUser->shouldReceive('getId')->andReturn('google-race');
@@ -154,7 +131,6 @@ it('signs in the account a concurrent first social sign-in created, instead of f
     $driver->shouldReceive('user')->andReturn($socialUser);
     Socialite::shouldReceive('driver')->with('google')->andReturn($driver);
 
-    // The other callback creates the account after this one looked by email.
     competeAfter('from "users" where "email"', fn () => User::factory()->social(SocialProvider::Google)->create([
         'email' => 'race@example.com',
         'social_provider_id' => 'google-race',
@@ -168,17 +144,12 @@ it('signs in the account a concurrent first social sign-in created, instead of f
         ->and(User::query()->where('email', 'race@example.com')->count())->toBe(1);
 });
 
-// ── OAuth state replay ────────────────────────────────────────────
-
 it('lets one of two concurrent uses of an OAuth state through, never both', function () {
-    // Redis, as in production: the array store has no atomic add.
     config()->set('cache.default', 'redis');
     $states = app(OAuthStateService::class);
     $state = $states->issue()['state'];
     $use = fn (): string => rescue(fn (): string => $states->consume($state) !== '' ? 'accepted' : 'refused', fn (InvalidOAuthStateException $refused): string => 'refused', report: false);
 
-    // Where consume() reads before it writes, the second use runs in that gap.
-    // An atomic add leaves no gap, so the second use then simply comes after.
     $second = null;
     Event::listen(CacheMissed::class, function (CacheMissed $missed) use (&$second, $use): void {
         if ($second === null && str_contains($missed->key, 'oauth.state.consumed')) {
@@ -192,8 +163,6 @@ it('lets one of two concurrent uses of an OAuth state through, never both', func
 
     expect([$first, $second])->toBe(['accepted', 'refused']);
 });
-
-// ── #231 scheduler locks ──────────────────────────────────────────
 
 it('keeps the scheduler’s overlap locks on the store that never evicts', function () {
     $this->artisan('schedule:list')->assertSuccessful();

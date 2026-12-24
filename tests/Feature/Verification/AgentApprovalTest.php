@@ -30,8 +30,6 @@ function submitPayload(array $overrides = []): array
     ], $overrides);
 }
 
-// --- Third document image ---
-
 it('stores the reverse of the document', function () {
     $user = User::factory()->create();
 
@@ -69,8 +67,6 @@ it('accepts a passport without a reverse', function () {
     expect(IdentityVerification::firstOrFail()->document_back_path)->toBeNull();
 });
 
-// --- Approval grants publishing ---
-
 it('clears an agent to publish when their identity is approved', function () {
     $agent = User::factory()->withRole('agent')->create();
     $verification = IdentityVerification::factory()->pending()->create(['user_id' => $agent->id]);
@@ -85,9 +81,6 @@ it('clears an agent to publish when their identity is approved', function () {
 });
 
 it('does not hand publishing rights to a verified renter', function () {
-    // Renters verify their identity too — it gates booking a visit — and most
-    // verifications will be theirs. Granting on approval alone would hand the
-    // capability to exactly the people the gate exists to keep it from.
     $renter = User::factory()->withRole('renter')->create();
     $verification = IdentityVerification::factory()->pending()->create(['user_id' => $renter->id]);
 
@@ -112,8 +105,6 @@ it('does not move the clearance timestamp on a later approval', function () {
     expect($agent->fresh()->profile->publishing_enabled_at->timestamp)->toBe($granted->timestamp);
 });
 
-// --- Rejection reaches the user ---
-
 it('emails the rejection reason, which was previously persisted and never sent', function () {
     Notification::fake();
     $user = User::factory()->create();
@@ -128,8 +119,6 @@ it('emails the rejection reason, which was previously persisted and never sent',
 
     Notification::assertSentTo($user, IdentityRejectedNotification::class);
 });
-
-// --- Admin review context ---
 
 it('shows the reviewer the agent business details alongside the documents', function () {
     $agent = User::factory()->withRole('agent')->create();

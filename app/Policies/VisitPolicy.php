@@ -7,13 +7,6 @@ namespace App\Policies;
 use App\Models\User;
 use App\Models\Visit;
 
-/**
- * A visit is a two-party record (renter + agent). Either party may view,
- * cancel, or confirm attendance; only the agent accepts a request (#129), and
- * disputes are renter-only, mirroring the off-platform settlement model where
- * only the paying renter can escalate. Admin dispute resolution is gated by
- * the `role:admin` middleware, not this policy.
- */
 class VisitPolicy
 {
     public function view(User $user, Visit $visit): bool

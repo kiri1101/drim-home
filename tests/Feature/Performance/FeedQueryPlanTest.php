@@ -14,19 +14,12 @@ use Illuminate\Support\Str;
 
 uses(RefreshDatabase::class);
 
-/**
- * The planner needs real statistics to have a real opinion. Against an empty
- * table every candidate index costs within a rounding error of every other and
- * the winner is decided by cost-model noise — which is how an earlier version of
- * this assertion went red on CI and green locally for no reason that mattered.
- */
 function seedFeedRowsForPlanner(): void
 {
     $user = User::factory()->create();
     $property = Property::factory()->create(['owner_id' => $user->id]);
     $currencyId = Currency::query()->firstWhere('iso_code', 'XAF')?->id;
 
-    /** @var list<int> $countryIds */
     $countryIds = Country::query()->orderBy('id')->limit(4)->pluck('id')->all();
 
     $rows = [];
@@ -68,10 +61,6 @@ it('carries no duplicate index on media mediable lookups', function (): void {
             && ! str_contains($definition, 'WHERE'),
     ));
 
-    // Two identical indexes cost a write on every media insert and buy nothing.
-    // The survivor is named because the 2026_08_27 migration's down() drops the
-    // other one by name: dropping the wrong one would leave that rollback
-    // removing the only lookup index media has.
     expect($mediableIndexes)->toHaveCount(1)
         ->and($mediableIndexes[0])->toContain('INDEX media_mediable_type_mediable_id_index ON');
 });
@@ -88,7 +77,5 @@ it('serves the available_from sort and its tiebreaker from an index without sort
          LIMIT 15"
     ))->pluck('QUERY PLAN')->implode("\n");
 
-    // "Sort Key" also catches an Incremental Sort, which is what an index on
-    // available_from alone produces for the tiebreaker.
     expect($plan)->not->toContain('Sort Key');
 });

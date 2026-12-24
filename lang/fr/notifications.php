@@ -2,11 +2,6 @@
 
 declare(strict_types=1);
 
-/*
- * The account emails (#223), the first messages a new renter or agent gets.
- * Wording avoids gendered agreements ("toutes vos sessions ont été fermées",
- * never "vous avez été déconnecté"), because the reader's gender is unknown.
- */
 return [
 
     'greeting' => 'Bonjour :name,',

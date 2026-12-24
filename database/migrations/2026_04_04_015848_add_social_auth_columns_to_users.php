@@ -9,9 +9,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Add social auth columns and make password nullable on users table.
-     */
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
@@ -22,13 +19,9 @@ return new class extends Migration
             $table->unique(['social_provider', 'social_provider_id']);
         });
 
-        // Make password nullable for social-only users
         DB::statement('ALTER TABLE users ALTER COLUMN password DROP NOT NULL');
     }
 
-    /**
-     * Reverse the migration.
-     */
     public function down(): void
     {
         DB::statement('ALTER TABLE users ALTER COLUMN password SET NOT NULL');

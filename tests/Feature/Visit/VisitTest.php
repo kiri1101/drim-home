@@ -13,8 +13,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-// ── Booking ──────────────────────────────────────────────────────
-
 it('books a visit on an active listing', function () {
     $agent = User::factory()->create();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
@@ -101,8 +99,6 @@ it('rejects booking when renter and listing are in different countries', functio
         ->assertJsonPath('code', 'CROSS_COUNTRY_BOOKING');
 });
 
-// ── KYC gate (Phase 14) ─────────────────────────────────────────
-
 it('rejects booking from a renter who is not identity-verified', function () {
     $agent = User::factory()->create();
     $listing = MarketActivity::factory()->active()->create(['user_id' => $agent->id]);
@@ -129,8 +125,6 @@ it('rejects booking from a renter whose verification is only pending', function 
     ])->assertForbidden()
         ->assertJsonPath('code', 'IDENTITY_VERIFICATION_REQUIRED');
 });
-
-// ── Cancellation ─────────────────────────────────────────────────
 
 it('allows renter to cancel a pending visit', function () {
     $renter = User::factory()->create();
@@ -166,8 +160,6 @@ it('rejects cancellation of completed visit', function () {
         ->assertUnprocessable()
         ->assertJsonPath('code', 'VISIT_NOT_CANCELLABLE');
 });
-
-// ── Confirmation ─────────────────────────────────────────────────
 
 it('allows renter to confirm a visit with GPS coordinates', function () {
     $renter = User::factory()->create();
@@ -216,8 +208,6 @@ it('rejects confirmation from unauthorized user', function () {
     $this->actingAs($stranger)->postJson("/api/v1/visits/{$visit->uuid}/confirm")
         ->assertForbidden();
 });
-
-// ── #129 (D2) accepting a request is not attending the visit ─────
 
 it('lets the agent accept a pending visit without recording attendance', function () {
     $agent = User::factory()->create();
@@ -323,8 +313,6 @@ it('requires a visit time at booking', function () {
     expect(Visit::query()->count())->toBe(0);
 });
 
-// ── Dispute ──────────────────────────────────────────────────────
-
 it('allows renter to dispute a scheduled visit', function () {
     $renter = User::factory()->create();
     $visit = Visit::factory()->scheduled()->create(['renter_id' => $renter->id]);
@@ -341,8 +329,6 @@ it('rejects dispute from agent', function () {
     $this->actingAs($agent)->postJson("/api/v1/visits/{$visit->uuid}/dispute")
         ->assertForbidden();
 });
-
-// ── Listing visits ───────────────────────────────────────────────
 
 it('lists visits for authenticated user', function () {
     $renter = User::factory()->create();
@@ -390,17 +376,13 @@ it('forbids a third party from viewing a visit', function () {
         ->assertForbidden();
 });
 
-// ── Concurrent-booking throttle (Phase 14) ─────────────────────
-
 it('allows up to max_concurrent_pending pending visits per renter', function () {
     config()->set('visits.max_concurrent_pending', 3);
 
     $renter = User::factory()->identityVerified()->create();
 
-    // Pre-seed 2 pending visits — same renter, different listings.
     Visit::factory()->pending()->count(2)->create(['renter_id' => $renter->id]);
 
-    // 3rd booking succeeds (at the limit).
     $listing = MarketActivity::factory()->active()->create();
 
     $this->actingAs($renter)->postJson('/api/v1/visits', [
@@ -450,7 +432,6 @@ it('reopens a slot when a pending visit is cancelled', function () {
     $stale = Visit::factory()->pending()->create(['renter_id' => $renter->id]);
     Visit::factory()->pending()->count(2)->create(['renter_id' => $renter->id]);
 
-    // At the limit: 4th would 429
     $this->actingAs($renter)->postJson("/api/v1/visits/{$stale->uuid}/cancel")
         ->assertOk();
 
@@ -471,7 +452,6 @@ it('reopens a slot when a visit is completed', function () {
 
     $listing = MarketActivity::factory()->active()->create();
 
-    // 3 visits total, but only 2 are pending/scheduled — booking 4th total/3rd pending is OK.
     $this->actingAs($renter)->postJson('/api/v1/visits', [
         'market_activity_id' => $listing->uuid,
         'scheduled_at' => now()->addDays(3)->toISOString(),
@@ -493,14 +473,11 @@ it('throttle is scoped per renter — another renter is pendings do not count', 
     ])->assertCreated();
 });
 
-// ── Trust signals on agent's view (Phase 14) ────────────────────
-
 it('exposes renter trust signals when the agent fetches the visit', function () {
     $agent = User::factory()->create();
     $renter = User::factory()->identityVerified()->create();
     TrustScore::factory()->create(['user_id' => $renter->id, 'score' => 72.50]);
 
-    // Past completed visits inflate the count
     Visit::factory()->bothConfirmed()->count(2)->create(['renter_id' => $renter->id]);
 
     $visit = Visit::factory()->pending()->create([
@@ -525,14 +502,11 @@ it('shows the renter their own trust score but not the agent-only signals', func
     $response = $this->actingAs($renter)->getJson("/api/v1/visits/{$visit->uuid}")
         ->assertOk();
 
-    // Deliberate: the score is already public through GET /trust-scores/{user},
-    // so showing renters their own reveals nothing new.
     $renterPayload = $response->json('data.renter');
     expect($renterPayload)->toBeArray()
         ->toHaveKey('trust')
         ->and($response->json('data.renter.trust.score'))->toBe('72.50');
 
-    // The enriched shape stays agent-only.
     expect($renterPayload)
         ->not->toHaveKey('trust_score')
         ->not->toHaveKey('completed_visits_count')
@@ -571,8 +545,6 @@ it('returns null trust_score when the renter has no trust record yet', function 
         ->assertJsonPath('data.renter.completed_visits_count', 0)
         ->assertJsonPath('data.renter.identity_verified', true);
 });
-
-// ── Validation ───────────────────────────────────────────────────
 
 it('rejects scheduled_at beyond the max booking window', function () {
     $agent = User::factory()->create();

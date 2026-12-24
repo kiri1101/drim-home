@@ -12,11 +12,6 @@ use App\Models\User;
 
 class OnboardingService
 {
-    /**
-     * Create or update the user's renter situation.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function storeRenterSituation(User $user, array $data): RenterSituation
     {
         return $user->renterSituation()->updateOrCreate(
@@ -25,11 +20,6 @@ class OnboardingService
         );
     }
 
-    /**
-     * Update the user's renter situation.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function updateRenterSituation(RenterSituation $renterSituation, array $data): RenterSituation
     {
         $renterSituation->update($data);
@@ -37,9 +27,6 @@ class OnboardingService
         return $renterSituation->fresh();
     }
 
-    /**
-     * Mark the renter situation as completed.
-     */
     public function completeRenterSituation(RenterSituation $renterSituation): RenterSituation
     {
         $renterSituation->update(['completed_at' => now()]);
@@ -47,11 +34,6 @@ class OnboardingService
         return $renterSituation->fresh();
     }
 
-    /**
-     * Create a search preference for the user.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function storeSearchPreference(User $user, array $data): SearchPreference
     {
         $data = $this->resolveUuids($data);
@@ -59,11 +41,6 @@ class OnboardingService
         return $user->searchPreferences()->create($data);
     }
 
-    /**
-     * Update a search preference.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function updateSearchPreference(SearchPreference $searchPreference, array $data): SearchPreference
     {
         $data = $this->resolveUuids($data);
@@ -73,20 +50,11 @@ class OnboardingService
         return $searchPreference->fresh();
     }
 
-    /**
-     * Soft-delete a search preference.
-     */
     public function deleteSearchPreference(SearchPreference $searchPreference): void
     {
         $searchPreference->delete();
     }
 
-    /**
-     * Resolve UUID references to internal IDs for database storage.
-     *
-     * @param  array<string, mixed>  $data
-     * @return array<string, mixed>
-     */
     private function resolveUuids(array $data): array
     {
         if (isset($data['property_type_id'])) {

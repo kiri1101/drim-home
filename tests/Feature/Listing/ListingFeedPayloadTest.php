@@ -16,12 +16,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/**
- * Create an active listing whose property carries visible and concealed media.
- *
- * Concealed rows are created first when requested, so they hold the lowest ids
- * and would be returned by an unfiltered limit(3) — the filter has to earn it.
- */
 function activeListingWithMedia(int $mediaCount, int $concealed = 0, ?User $agent = null): MarketActivity
 {
     $agent ??= User::factory()->create();
@@ -127,17 +121,6 @@ it('still returns amenities and all media on the detail endpoint', function (): 
         ->and($response->json('data.property.media'))->toHaveCount(12);
 });
 
-/**
- * Five photos on a listing's property with `order` 0..4 in upload order, the
- * last of them chosen as the cover.
- *
- * The cover is deliberately the fifth upload with the highest `order`: it then
- * sits outside the lowest three ids (so limit-then-sort drops it) and last by
- * position (so sorting `order` before `is_primary` puts it last). Only the
- * correct precedence, applied inside the per-parent window, leads with it.
- *
- * @return Collection<int, Media>
- */
 function photosWithLateCover(MarketActivity $listing): Collection
 {
     $media = Media::factory()
@@ -207,7 +190,6 @@ it('lists amenities on the detail by name, whatever order they were attached in'
     $listing = activeListingWithMedia(1);
     $category = AmenityCategory::factory()->create();
 
-    // Ids ascend while names descend, so neither insertion nor id order is alphabetical.
     foreach (['Piscine', 'Gardien', 'Balcon'] as $name) {
         $amenity = Amenity::factory()->create(['name' => $name, 'amenity_category_id' => $category->id]);
         $listing->property->amenities()->attach($amenity->id);

@@ -8,11 +8,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Phase 9.2 — Audit table for admin dispute resolutions. One row per
-     * resolved dispute, enforced by the unique constraint on `visit_id`.
-     * Append-only: a single resolution is final, no edits or re-decisions.
-     */
     public function up(): void
     {
         Schema::create('visit_dispute_resolutions', function (Blueprint $table): void {

@@ -9,13 +9,6 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 
 uses(RefreshDatabase::class);
 
-/**
- * Three active listings at 50k / 100k / 150k with 1 / 2 / 3 bedrooms. Every
- * bound below splits them, so a bound that is ignored — rather than rejected
- * — fails these tests too.
- *
- * @return list<MarketActivity>
- */
 function upperBoundListings(): array
 {
     $location = Location::factory()->create(['lat' => 4.05, 'long' => 9.73]);

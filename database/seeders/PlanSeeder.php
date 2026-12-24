@@ -14,17 +14,6 @@ use RuntimeException;
 
 class PlanSeeder extends Seeder
 {
-    /**
-     * Tentative launch pricing — confirmed in plan/context.md (Agent: Free/Pro/Premium,
-     * Renter: Free/Explorer/Premium). All values stored as DB records so they can be
-     * adjusted from the admin dashboard without code changes.
-     *
-     * Only plans whose entitlements the code enforces are on sale (#130, decision
-     * D4). Today that is `max_active_listings` alone, so Agent Premium (which buys
-     * nothing Pro doesn't) and both renter paid tiers (which buy nothing) ship
-     * with `is_active` false. They stay seeded so a real feature can put them back
-     * on sale, and so existing grants and subscriptions keep resolving.
-     */
     public function run(): void
     {
         $xaf = Currency::query()->where('iso_code', 'XAF')->first();
@@ -34,7 +23,6 @@ class PlanSeeder extends Seeder
         }
 
         $plans = [
-            // Agents
             [
                 'slug' => 'agent-free',
                 'name' => 'Agent Free',
@@ -56,7 +44,7 @@ class PlanSeeder extends Seeder
                 'description' => 'Unlimited live listings, with visits, chat and reviews.',
                 'is_active' => true,
                 'features' => [
-                    'max_active_listings' => -1, // -1 = unlimited
+                    'max_active_listings' => -1,
                     'listing_analytics' => true,
                     'lead_management' => true,
                     'response_time_badge' => true,
@@ -83,7 +71,6 @@ class PlanSeeder extends Seeder
                 ],
             ],
 
-            // Renters
             [
                 'slug' => 'renter-free',
                 'name' => 'Renter Free',
@@ -135,13 +122,6 @@ class PlanSeeder extends Seeder
             $isActive = $row['is_active'];
             unset($row['features'], $row['is_active']);
 
-            /*
-             * `is_active` is written on create only. It used to be forced to true
-             * on every run, so taking a plan off sale lasted until the next deploy
-             * that seeded: the #105 bug class. Whether a plan is on sale is decided
-             * by a migration or an operator, never as a side effect of seeding.
-             * Everything else here is seeder-owned: no admin endpoint edits it.
-             */
             $plan = Plan::query()->firstOrNew(['slug' => $row['slug']]);
             $plan->fill([
                 ...$row,
@@ -155,18 +135,6 @@ class PlanSeeder extends Seeder
 
             $plan->save();
 
-            /*
-             * Create-only, deliberately. This was `sync($sync)`, which rewrote
-             * every pivot row on every run — harmless while feature values were
-             * seed-only, and a live bug the moment #101 let an admin edit them:
-             * any deploy that seeded would silently revert their configuration.
-             * A seeder must not write a column an admin can edit.
-             *
-             * The cost of the split is that a feature *removed* from the array
-             * above no longer detaches on the next run. That is the right trade:
-             * un-granting an entitlement is a deliberate act that should be a
-             * migration or an admin action, not a side effect of seeding.
-             */
             $existing = $plan->features()->pluck('features.id')->all();
 
             foreach ($features as $featureSlug => $value) {

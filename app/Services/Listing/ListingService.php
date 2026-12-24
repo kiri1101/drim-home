@@ -31,11 +31,6 @@ class ListingService
         private ListingMediaGate $mediaGate,
     ) {}
 
-    /**
-     * Create a new market activity (listing) in draft status.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function store(User $user, array $data): MarketActivity
     {
         $data['status'] = MarketActivityStatus::DRAFT->value;
@@ -49,11 +44,6 @@ class ListingService
         return $listing->load(['property.propertyType', 'property.location', 'property.amenities']);
     }
 
-    /**
-     * Update a market activity.
-     *
-     * @param  array<string, mixed>  $data
-     */
     public function update(MarketActivity $listing, array $data): MarketActivity
     {
         $listing->update($data);
@@ -61,41 +51,14 @@ class ListingService
         return $listing->fresh(['property.propertyType', 'property.location', 'property.amenities', 'media']);
     }
 
-    /**
-     * Publish a draft listing (set to active).
-     *
-     * The plan's live-listing allowance is checked here rather than in the
-     * controller, so it holds for every route into publishing — the same reasoning
-     * that put the clearance check in the policy as well as the middleware (#25).
-     *
-     * Drafting stays unlimited: the quota is on what renters can see, not on what
-     * an agent may prepare.
-     */
     public function publish(MarketActivity $listing): MarketActivity
     {
         DB::transaction(function () use ($listing): void {
-            /*
-             * One publish per agent at a time (#236). Two drafts published
-             * together would otherwise both pass a quota that only one of them
-             * fits, and the nightly sweep then takes every listing down. With
-             * the agent's row locked, the count and the status change are one
-             * step, and the listing is re-read so a publish that waited sees
-             * the one before it.
-             */
             User::query()->whereKey($listing->user_id)->lockForUpdate()->first();
 
-            // And the property, which photo changes lock too (#243), so a photo
-            // deleted or swapped mid-publish waits instead of slipping past the
-            // gates below. Users before properties, on every path.
             Property::query()->whereKey($listing->property_id)->lockForUpdate()->first();
             $listing->refresh();
 
-            /*
-             * The only refused source is "already live" (#53). Publishing from
-             * ARCHIVED is not a defect to close: unpublish → edit → republish is the
-             * only way to change a live listing (#102), and re-listing a home that
-             * was let or sold is the normal end of the cycle.
-             */
             if ($listing->status === MarketActivityStatus::ACTIVE) {
                 throw new BusinessRuleException('This listing is already live.', 'LISTING_ALREADY_ACTIVE');
             }
@@ -106,22 +69,11 @@ class ListingService
             $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
         });
 
-        // Photos come back with the listing (#113).
         $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
 
         return $listing->fresh();
     }
 
-    /**
-     * The home found its taker: a rental becomes RENTED, a sale SOLD (#53).
-     *
-     * The outcome is read from the listing's own type rather than asked for, so
-     * a rental cannot be marked "sold". It is not terminal — publish() takes a
-     * concluded listing live again when the home comes back on the market — and
-     * because the quota counts live listings only, concluding one hands the
-     * agent their slot back. That is the incentive that keeps the board honest:
-     * leaving a let home published costs them a slot.
-     */
     public function conclude(MarketActivity $listing): MarketActivity
     {
         if ($listing->status !== MarketActivityStatus::ACTIVE) {
@@ -134,16 +86,11 @@ class ListingService
 
         $listing->update(['status' => $concluded->value]);
 
-        // Nothing links to the photos any more, so they come off the public
-        // disk exactly as they would on archive (#113).
         $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
 
         return $listing->fresh();
     }
 
-    /**
-     * Archive a listing.
-     */
     public function archive(MarketActivity $listing): MarketActivity
     {
         if ($listing->status === MarketActivityStatus::ARCHIVED) {
@@ -157,29 +104,11 @@ class ListingService
         return $listing->fresh();
     }
 
-    /**
-     * Soft-delete a listing.
-     */
     public function delete(MarketActivity $listing): void
     {
         $listing->delete();
     }
 
-    /**
-     * Eager loads for listing tiles (feed and agent profile): at most three
-     * non-concealed images plus a count, and no amenities, which no tile renders.
-     *
-     * The count sits on the property's own eager load because `withCount` on
-     * the market activity would count the wrong relation.
-     *
-     * Images only, in both the load and the count. Uploads accept video, and the
-     * first upload becomes the cover whatever its type, so without the filter a
-     * listing whose first upload was a video would lead its tile with a video
-     * that has no variants, and `media_count` — which drives "N photos" and the
-     * tile's shape — would count it as a photo.
-     *
-     * @return array<int|string, mixed>
-     */
     private function tileEagerLoads(): array
     {
         return [
@@ -198,15 +127,6 @@ class ListingService
         ];
     }
 
-    /**
-     * One agent's live listings, for their public profile (#134).
-     *
-     * Geo-fenced exactly like browsing: `$countryId` non-null restricts to that
-     * country, null (admin) shows every one. Scoping this loosely would make
-     * the agent profile a way around the fence that `search()` applies.
-     *
-     * `id` breaks ties in `created_at` for the reason given on `search()`.
-     */
     public function forAgent(User $agent, ?int $countryId = null, int $perPage = 15): LengthAwarePaginator
     {
         $query = MarketActivity::query()
@@ -221,15 +141,6 @@ class ListingService
         return $query->latest()->orderBy('id', 'desc')->paginate(min($perPage, 100));
     }
 
-    /**
-     * Search and filter active listings.
-     *
-     * `$countryId` is the geo-fence boundary: if non-null, only listings in
-     * that country are returned. Pass null to see every active listing
-     * (admin-only — controllers must enforce that).
-     *
-     * @param  array<string, mixed>  $filters
-     */
     public function search(array $filters, ?int $countryId = null): LengthAwarePaginator
     {
         $filters = $this->resolveFilterUuids($filters);
@@ -254,12 +165,6 @@ class ListingService
             $query->where('price', '<=', $filters['max_price']);
         }
 
-        /*
-         * One correlated subquery, not six. Each whereHas emits its own
-         * EXISTS (SELECT … FROM properties …); null values (a present but
-         * empty query-string key) are dropped so they never produce an
-         * empty EXISTS. `false` and `0` are real values and survive.
-         */
         $propertyFilters = array_filter(
             array_intersect_key($filters, array_flip([
                 'location_id', 'property_type_id', 'min_bedrooms', 'max_bedrooms', 'is_furnished', 'amenity_ids',
@@ -301,13 +206,6 @@ class ListingService
             });
         }
 
-        /*
-         * `id` is the tiebreaker, in the same direction as the sort so a
-         * (sort column, id) index serves both. `available_from` is a DATE and
-         * prices repeat, so without it rows that tie have no defined order and
-         * OFFSET pagination can repeat or skip them between pages — a tile seen
-         * twice, or never, in infinite scroll.
-         */
         $allowedSorts = ['created_at', 'price', 'available_from'];
         $sortBy = in_array($filters['sort_by'] ?? null, $allowedSorts, true) ? $filters['sort_by'] : 'created_at';
         $sortDirection = ($filters['sort_direction'] ?? 'desc') === 'asc' ? 'asc' : 'desc';
@@ -318,15 +216,6 @@ class ListingService
         return $query->paginate($perPage);
     }
 
-    /**
-     * Fetch lightweight pin data for the map viewport.
-     *
-     * `$countryId` mirrors the geo-fence behavior of search(): non-null
-     * restricts pins to that country, null (admin) shows everything.
-     *
-     * @param  array<string, mixed>  $filters
-     * @return array{data: array<int, array<string, mixed>>, meta: array{total: int, bounds_limited: bool}}
-     */
     public function mapPins(array $filters, ?int $countryId = null): array
     {
         $filters = $this->resolveFilterUuids($filters);
@@ -405,22 +294,12 @@ class ListingService
         $total = $query->count();
         $boundsLimited = $total > $pinCap;
 
-        /*
-         * Newest first with `id` as the tiebreaker, matching the feed's default
-         * sort. Without it the cap keeps whichever 500 rows the plan happens to
-         * reach first. Page query only: ordering a COUNT is wasted work.
-         */
         $pins = $query
             ->orderByDesc('market_activities.created_at')
             ->orderByDesc('market_activities.id')
             ->limit($pinCap)
             ->get();
 
-        /*
-         * One query for every cover, however many pins there are. The cover id
-         * was chosen per row in SQL; the rows themselves are loaded together so
-         * MediaResource can build the variant URLs the feed tiles carry.
-         */
         $covers = Media::query()
             ->whereIn('id', $pins->pluck('cover_media_id')->filter()->all())
             ->get()
@@ -448,14 +327,6 @@ class ListingService
         ];
     }
 
-    /**
-     * Correlated subquery yielding the id of a listing's cover image.
-     *
-     * Chooses exactly as {@see self::tileEagerLoads()} does — images only, not
-     * concealed, primary first, then `order`, then `id` — so a pin and a tile
-     * never show different photos of the same listing. At most one row per
-     * property, so it cannot multiply pins the way a join would.
-     */
     private function coverMediaIdSubquery(): Builder
     {
         return Media::query()
@@ -470,9 +341,6 @@ class ListingService
             ->limit(1);
     }
 
-    /**
-     * Abbreviate a price for map pin display (e.g. 75000 → "75K", 1200000 → "1.2M").
-     */
     private function abbreviatePrice(float $price): string
     {
         if ($price >= 1_000_000) {
@@ -490,9 +358,6 @@ class ListingService
         return (string) (int) $price;
     }
 
-    /**
-     * Save a listing for a user.
-     */
     public function saveListing(User $user, MarketActivity $listing): SavedListing
     {
         return $user->savedListings()->firstOrCreate([
@@ -500,9 +365,6 @@ class ListingService
         ]);
     }
 
-    /**
-     * Unsave a listing for a user.
-     */
     public function unsaveListing(User $user, MarketActivity $listing): void
     {
         $user->savedListings()
@@ -510,12 +372,6 @@ class ListingService
             ->delete();
     }
 
-    /**
-     * Resolve UUID-based filter values to internal IDs for database queries.
-     *
-     * @param  array<string, mixed>  $filters
-     * @return array<string, mixed>
-     */
     private function resolveFilterUuids(array $filters): array
     {
         if (isset($filters['location_id'])) {

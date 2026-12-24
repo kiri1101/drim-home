@@ -10,6 +10,7 @@ use App\Http\Requests\Subscription\SubscribeRequest;
 use App\Http\Resources\V1\SubscriptionResource;
 use App\Models\Plan;
 use App\Services\Payment\PaymentService;
+use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -19,11 +20,7 @@ class SubscriptionController extends Controller
         private PaymentService $paymentService,
     ) {}
 
-    /**
-     * Return the authenticated user's effective subscription state for the
-     * requested audience — covers the soft paywall by surfacing
-     * `is_in_grace_period` + `grace_until` alongside the active plan.
-     */
+    #[Endpoint(title: 'Show the user\'s current subscription')]
     public function current(ShowCurrentSubscriptionRequest $request): JsonResponse
     {
         $resource = new SubscriptionResource($request->user(), $request->audience());
@@ -33,15 +30,7 @@ class SubscriptionController extends Controller
         ]);
     }
 
-    /**
-     * Start a CinetPay subscription charge for the given plan. Returns the
-     * gateway redirect URL the frontend should open in-window; on success the
-     * webhook will activate `user_subscriptions` idempotently.
-     *
-     * Plans that are inactive or priced at zero are rejected: free plans
-     * exist as the resolver's null-state baseline, not as something a user
-     * can deliberately pay for.
-     */
+    #[Endpoint(title: 'Start a subscription payment')]
     public function subscribe(SubscribeRequest $request, Plan $plan): JsonResponse
     {
         if (! $plan->is_active) {

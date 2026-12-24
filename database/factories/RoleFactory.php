@@ -4,19 +4,10 @@ declare(strict_types=1);
 
 namespace Database\Factories;
 
-use App\Models\Role;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
-/**
- * @extends Factory<Role>
- */
 class RoleFactory extends Factory
 {
-    /**
-     * Define the model's default state.
-     *
-     * @return array<string, mixed>
-     */
     public function definition(): array
     {
         return [
@@ -26,9 +17,6 @@ class RoleFactory extends Factory
         ];
     }
 
-    /**
-     * Create a renter role.
-     */
     public function renter(): static
     {
         return $this->state([
@@ -38,9 +26,6 @@ class RoleFactory extends Factory
         ]);
     }
 
-    /**
-     * Create an agent role.
-     */
     public function agent(): static
     {
         return $this->state([
@@ -50,9 +35,6 @@ class RoleFactory extends Factory
         ]);
     }
 
-    /**
-     * Create an admin role.
-     */
     public function admin(): static
     {
         return $this->state([

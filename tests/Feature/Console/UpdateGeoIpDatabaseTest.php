@@ -66,10 +66,6 @@ it('fails cleanly on a non-200 response from MaxMind', function () {
         ->and(file_exists($this->dbPath))->toBeFalse();
 });
 
-/**
- * Build an in-memory .tar.gz containing a stub .mmdb file, return its raw bytes.
- * Simulates the structure MaxMind ships: GeoLite2-Country_YYYYMMDD/GeoLite2-Country.mmdb.
- */
 function makeFixtureTarball(string $workDir): string
 {
     $tarPath = $workDir.'/fixture.tar';

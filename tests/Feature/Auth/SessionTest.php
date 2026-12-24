@@ -66,9 +66,6 @@ it('logout-everywhere revokes every session including the current one', function
 
     expect($user->tokens()->count())->toBe(0);
 
-    // The Auth manager caches resolved guards across HTTP requests inside the
-    // shared test container; reset it so the next bearer-auth call hits the DB
-    // instead of returning the previously cached user.
     Auth::forgetGuards();
 
     $this->withHeader('Authorization', 'Bearer '.$current)

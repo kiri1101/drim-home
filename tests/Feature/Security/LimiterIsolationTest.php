@@ -4,20 +4,6 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Redis;
 
-/*
- * #201: the rate limiter must never share the evicting cache. Eviction is per
- * Redis instance, so if the limiter's counters lived beside the catalogue
- * cache, anyone could flood the cache with distinct searches, push their own
- * counters out and reset their limits. The limiter gets its own store and its
- * own non-evicting instance; the deploy guard refuses anything else.
- *
- * phpunit.xml keeps the suite's counters in the array store (CACHE_LIMITER_STORE),
- * so the shipped default is read from the config file itself. The deploy guard
- * exits non-zero in this suite whatever happens (Scramble is installed), so each
- * test pins its own line.
- */
-
-/** A Redis connection whose CONFIG GET answers like an instance configured with $settings. */
 function redisConfiguredWith(array $settings): object
 {
     return new class($settings)
@@ -33,7 +19,6 @@ function redisConfiguredWith(array $settings): object
     };
 }
 
-/** Points Redis::connection() at fakes, by connection name; a missing name throws, like an unreachable instance. */
 function fakeRedisConnections(array $connections): void
 {
     Redis::shouldReceive('connection')->andReturnUsing(
@@ -41,7 +26,6 @@ function fakeRedisConnections(array $connections): void
     );
 }
 
-/** The default store on Redis, the limiter on its own connection to another instance. */
 function limiterOnItsOwnInstance(): void
 {
     config([
