@@ -23,6 +23,7 @@ class SocialAuthService
     public function __construct(
         private OAuthStateService $stateService,
         private GrantService $grantService,
+        private AccessTokenIssuer $tokenIssuer,
     ) {}
 
     public function generateRedirectUrl(SocialProvider $provider): array
@@ -48,6 +49,7 @@ class SocialAuthService
         string $state,
         ?string $deviceName = null,
         ?string $userAgent = null,
+        ?string $deviceId = null,
     ): array {
         $codeVerifier = $this->stateService->consume($state);
 
@@ -56,10 +58,10 @@ class SocialAuthService
             ->with(['code_verifier' => $codeVerifier])
             ->user();
 
-        return DB::transaction(function () use ($provider, $socialUser, $deviceName, $userAgent): array {
+        return DB::transaction(function () use ($provider, $socialUser, $deviceName, $userAgent, $deviceId): array {
             [$user, $isNew] = $this->resolveUser($provider, $socialUser);
 
-            $token = $this->issueToken($user, $deviceName, $userAgent);
+            $token = $this->tokenIssuer->issue($user, $deviceName, $userAgent, $deviceId);
 
             return [
                 'user' => $user->load(['roles', 'profile.country']),
@@ -150,25 +152,6 @@ class SocialAuthService
         }
 
         return $country;
-    }
-
-    private function issueToken(User $user, ?string $deviceName, ?string $userAgent): string
-    {
-        $name = trim((string) ($deviceName ?? ''));
-
-        if ($name === '') {
-            $name = trim((string) ($userAgent ?? ''));
-        }
-
-        if ($name === '') {
-            $name = 'unknown-device';
-        }
-
-        $name = mb_substr($name, 0, 255);
-
-        $user->tokens()->where('name', $name)->delete();
-
-        return $user->createToken($name, ['*'])->plainTextToken;
     }
 
     private function parseFullName(string $fullName): array

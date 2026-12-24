@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\Auth\SocialCallbackRequest;
 use App\Http\Resources\V1\UserResource;
 use App\Services\Auth\SocialAuthService;
+use App\Services\Auth\TrustedDevice;
 use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 
@@ -35,6 +36,7 @@ class SocialAuthController extends Controller
             $request->validated('state'),
             $request->validated('device_name'),
             $request->userAgent(),
+            TrustedDevice::idFrom($request),
         );
 
         return response()->json([

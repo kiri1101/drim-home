@@ -11,6 +11,7 @@ use App\Http\Requests\Auth\RegisterAgentRequest;
 use App\Http\Requests\Auth\RegisterRequest;
 use App\Http\Resources\V1\UserResource;
 use App\Services\Auth\AuthService;
+use App\Services\Auth\TrustedDevice;
 use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -28,6 +29,7 @@ class AuthController extends Controller
             $request->validated(),
             $request->userAgent(),
             $request->ip(),
+            deviceId: TrustedDevice::idFrom($request),
         );
 
         return response()->json([
@@ -53,6 +55,7 @@ class AuthController extends Controller
                 'zone_coverage' => $validated['zone_coverage'] ?? [],
                 'zone_proposals' => $validated['zone_proposals'] ?? [],
             ],
+            TrustedDevice::idFrom($request),
         );
 
         return response()->json([
@@ -71,6 +74,7 @@ class AuthController extends Controller
             $request->validated('password'),
             $request->validated('device_name'),
             $request->userAgent(),
+            TrustedDevice::idFrom($request),
         );
 
         return response()->json([

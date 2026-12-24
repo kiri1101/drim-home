@@ -4,6 +4,22 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-24] A device is its id, not its name (#272)
+
+**Scope:** `AccessTokenIssuer` and `TrustedDevice` (new), both sign-in services, their controllers, `personal_access_tokens.device_id`.
+
+### Why
+
+A sign-in deleted every token with the same device name. The client names devices "Chrome · Android", so two such phones signed each other out, and an intruder with the same kind of browser raised no new-device alert.
+
+### What
+
+- A token stores the trusted `X-Device-Id`. A new sign-in replaces only that device's token.
+- Without a device id, the name still decides, but only among tokens without one.
+- Password and social sign-in now share one class for issuing tokens. They each had a copy.
+
+---
+
 ## [2026-12-24] The API documentation no longer promises escrow (#268)
 
 **Scope:** `config/scramble.php` and the test that reads its title, text only.

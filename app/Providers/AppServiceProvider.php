@@ -16,6 +16,7 @@ use App\Models\Plan;
 use App\Models\PromotionalCampaign;
 use App\Models\User;
 use App\Models\UserGrant;
+use App\Services\Auth\TrustedDevice;
 use App\Services\Listing\CatalogueCache;
 use App\Services\Media\ImageProcessor;
 use App\Services\Media\InterventionImageProcessor;
@@ -140,13 +141,9 @@ class AppServiceProvider extends ServiceProvider
             return 'user:'.$user->getAuthIdentifier();
         }
 
-        $device = $request->header('X-Device-Id');
+        $device = TrustedDevice::idFrom($request);
 
-        if ($request->isFromTrustedProxy() && is_string($device) && Str::isUuid($device)) {
-            return 'device:'.Str::lower($device);
-        }
-
-        return 'guest:'.$request->ip();
+        return $device !== null ? "device:{$device}" : 'guest:'.$request->ip();
     }
 
     private function assertVerificationPepperConfigured(): void
