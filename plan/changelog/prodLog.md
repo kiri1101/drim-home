@@ -12,6 +12,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 - `TRUSTED_PROXIES` must contain the Nuxt server's address, as the rate limits already require. Without it, devices are told apart by name, as before.
 - Nobody is signed out by the release. Older tokens keep working until they expire.
+- Older tokens have no device id. Each person's next password sign-in through the client therefore raises one new-device alert, and their old session stays in the sessions list until it expires (30 days at most) or they end it.
 
 ---
 
