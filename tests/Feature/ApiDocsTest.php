@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Process;
 
 uses(RefreshDatabase::class);
 
@@ -40,3 +41,18 @@ it('reports app debug status', function () {
         ->expectsOutputToContain('APP_DEBUG')
         ->assertFailed();
 });
+
+it('registers the docs routes everywhere except in production', function (string $environment, bool $registered) {
+    $result = Process::path(base_path())
+        ->env(['APP_ENV' => $environment, 'VERIFICATION_HASH_PEPPER' => 'pepper', 'MAXMIND_LICENSE_KEY' => 'key'])
+        ->run([PHP_BINARY, 'artisan', 'route:list', '--json']);
+
+    $uris = collect(json_decode($result->throw()->output(), true))->pluck('uri');
+
+    expect($uris)->toContain('api/v1/listings')
+        ->and($uris->contains('docs/api'))->toBe($registered)
+        ->and($uris->contains('docs/api.json'))->toBe($registered);
+})->with([
+    'local' => ['local', true],
+    'production' => ['production', false],
+]);
