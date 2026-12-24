@@ -12,11 +12,11 @@ return [
     'info' => [
         'version' => env('API_VERSION', '1.0.0'),
 
-        'description' => 'Drim Home — trustworthy apartment search platform for Cameroon. Escrow-protected visits, verified agents, and real-time chat.',
+        'description' => 'DrymHome — trustworthy apartment search platform for Cameroon. Verified agents, visit requests, and real-time chat.',
     ],
 
     'ui' => [
-        'title' => 'Drim Home API',
+        'title' => 'DrymHome API',
 
         'theme' => 'light',
 

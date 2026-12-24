@@ -341,7 +341,7 @@ If you need to change this behavior, you can add your custom routes resolver usi
 
 Customize Stoplight Elements UI
 
-**`'title' => 'Drim Home API',`**
+**`'title' => 'DrymHome API',`**
 
 Define the title of the documentation's website. App name is used when this config is `null`.
 
