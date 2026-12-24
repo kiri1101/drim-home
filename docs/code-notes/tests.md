@@ -2606,8 +2606,9 @@ that middleware were ever bypassed, the model would not accept the key.
 **`runningPhp()`**
 
 php2shell (#248): CVE-2026-109618 and CVE-2026-109619 let anyone run code on
-a PHP server without signing in. Only PHP 8.5.12, 8.4.27, 8.3.36 and later
-fix them, so the deploy guard refuses an older build of each minor version.
+a PHP server without signing in. The guard now requires the releases of
+17 December 2026 (8.5.14, 8.4.29, 8.3.38) and refuses an older build of each
+minor version, including the ones that only have the php2shell fix (#263).
 The command exits non-zero in this suite whatever happens (Scramble is
 installed), so each test pins its own line, and runs as the PHP it names
 rather than whichever one runs the suite.

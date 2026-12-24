@@ -2136,10 +2136,11 @@ Get the trust score for a user, creating a default one if it doesn't exist.
 
 Whether the PHP running the app has the critical security fixes it needs (#248).
 
-On 2026-10-21 PHP fixed CVE-2026-109618 and CVE-2026-109619 ("php2shell"),
-which let anyone run code on a PHP server without signing in. The PHP
-project lists no complete mitigation, only upgrading, so the deploy guard
-refuses any build older than the first fixed release of its minor version.
+It started with CVE-2026-109618 and CVE-2026-109619 ("php2shell", fixed on
+2026-10-21), which let anyone run code on a PHP server without signing in.
+Since 2026-12-24 it requires the releases of 17 December 2026: 8.4.28 and
+8.4.29 together fix 29 more CVEs (#263). The deploy guard refuses any build
+older than the listed release of its minor version.
 
 A minor version missing from the table fails too: a new PHP version is
 added deliberately, once someone has checked it carries the fixes. The next
@@ -2149,7 +2150,7 @@ PHP security release is one line in FIXED_RELEASES, with REASON updated.
 
 The first release of each minor version that has every fix in REASON.
 
-**`public const REASON = 'CVE-2026-109618 and CVE-2026-109619 (unauthenticated remote code e…`**
+**`public const REASON = 'the PHP security releases of 17 December 2026';`**
 
 What the releases above fix, as the guard names it.
 
@@ -2163,8 +2164,8 @@ Why this PHP must not serve the app, or null when it has the fixes.
 
 The whole version string is compared, which version_compare() gets right
 on both counts that matter. A distribution's build tag starts with a
-digit (`8.4.27-1+ubuntu24.04.1+deb.sury.org+1`) and ranks above the bare
-release. A pre-release (`8.4.27RC1`, `8.4.27-dev`) ranks below it, and
+digit (`8.4.29-1+ubuntu24.04.1+deb.sury.org+1`) and ranks above the bare
+release. A pre-release (`8.4.29RC1`, `8.4.29-dev`) ranks below it, and
 rightly fails: a release candidate may predate an embargoed fix.
 
 ## `app/Services/Setting/PlatformSettingService.php`

@@ -4,6 +4,19 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-24] SECURITY: PHP 8.4.29 and package updates (#263)
+
+### TL;DR
+
+**Upgrade PHP to 8.4.29 first, then run `composer install --no-dev`.** No migration, no environment change.
+
+1. Upgrade PHP to 8.4.29, or 8.5.14 on the 8.5 line. Composer refuses every 8.3 release.
+2. Run `composer install --no-dev`. Laravel goes from 13.38 to **13.49**, Symfony from 8.1 to **8.2** and Reverb from 1.10 to **1.15**.
+3. Run `php artisan app:verify-production-safety`.
+4. Restart PHP-FPM, the queue workers and Reverb, so none keeps the old code in memory.
+
+---
+
 ## [2026-12-24] Valkey replaces Redis
 
 ### TL;DR
