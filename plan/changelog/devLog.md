@@ -4,6 +4,41 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-24] Security updates: Composer packages and the PHP floor (#263)
+
+**Scope:** `composer.json`, `composer.lock`, `PhpSecurityFloor`, its test and its notes.
+
+### Why
+
+`composer audit` reported 164 advisories in 23 locked packages, two of them critical. PHP 8.4.28 and 8.4.29 fixed 29 CVEs since the last floor of 8.4.27.
+
+### What
+
+- **59 packages updated, 5 added, 1 removed,** all inside the constraints in `composer.json`. `composer audit` now reports none.
+
+| Package | Was | Now |
+|---|---|---|
+| laravel/framework | v13.38.0 | v13.49.0 |
+| laravel/reverb | v1.10.2 | v1.15.0 |
+| phpseclib/phpseclib | 3.0.57 | 3.0.60 |
+| spomky-labs/pki-framework | 1.6.0 | 1.7.0 |
+| web-token/jwt-library | 4.2.0 | 4.4.0 |
+| symfony/http-foundation | v8.1.9 | v8.2.2 |
+| symfony/mime | v8.1.7 | v8.2.2 |
+| guzzlehttp/guzzle | 7.16.0 | 7.19.1 |
+| league/commonmark | 2.10.4 | 2.11.4 |
+| brick/math | 0.19.1 | 1.0.0 |
+
+- **The critical ones are indirect:** `phpseclib` comes from Socialite, and `pki-framework` from the web push library.
+- **Added:** `composer/semver`, `orchestra/sidekick`, `symfony/polyfill-deepclone`, `web-token/jwt-rsa15`, `web-token/jwt-unsecured`. **Removed:** `symfony/polyfill-uuid`.
+- **The PHP floor** is now 8.4.29 in `composer.json`. The deploy guard requires 8.3.38, 8.4.29 or 8.5.14, checked on php.net. PHP 8.6 still fails on purpose, until someone has checked the app on it.
+
+### Not here
+
+The two Nuxt apps have npm advisories of their own. #253, running the audit in CI, is still open.
+
+---
+
 ## [2026-12-24] Local development moves to Docker, and Redis to Valkey
 
 **Scope:** `compose.yaml`, `docker/`, `.dockerignore`, the CI workflow, `.env.example`, README, `CLAUDE.md`, one test. No application code.

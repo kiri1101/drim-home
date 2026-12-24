@@ -7,12 +7,12 @@ namespace App\Services\Security;
 final class PhpSecurityFloor
 {
     public const FIXED_RELEASES = [
-        '8.3' => '8.3.36',
-        '8.4' => '8.4.27',
-        '8.5' => '8.5.12',
+        '8.3' => '8.3.38',
+        '8.4' => '8.4.29',
+        '8.5' => '8.5.14',
     ];
 
-    public const REASON = 'CVE-2026-109618 and CVE-2026-109619 (unauthenticated remote code execution)';
+    public const REASON = 'the PHP security releases of 17 December 2026';
 
     public function __construct(public readonly string $running = PHP_VERSION) {}
 

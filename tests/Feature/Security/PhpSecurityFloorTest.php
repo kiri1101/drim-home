@@ -9,19 +9,19 @@ function runningPhp(string $version): void
     app()->instance(PhpSecurityFloor::class, new PhpSecurityFloor($version));
 }
 
-it('fails on a php build without the php2shell fixes', function (string $version, string $fixed): void {
+it('fails on a php build without the latest security fixes', function (string $version, string $fixed): void {
     runningPhp($version);
 
     $this->artisan('app:verify-production-safety')
-        ->expectsOutputToContain("[FAIL] PHP {$version} lacks the fixes for CVE-2026-109618 and CVE-2026-109619 (unauthenticated remote code execution): upgrade to {$fixed} or later")
+        ->expectsOutputToContain("[FAIL] PHP {$version} lacks the fixes for the PHP security releases of 17 December 2026: upgrade to {$fixed} or later")
         ->assertFailed();
 })->with([
-    'the last 8.4 before the fix' => ['8.4.26', '8.4.27'],
-    'the dev PC on 2026-10-22' => ['8.4.19', '8.4.27'],
-    'the last 8.3 before the fix' => ['8.3.35', '8.3.36'],
-    'the last 8.5 before the fix' => ['8.5.11', '8.5.12'],
-    'a release candidate of the fixed 8.4, which may predate the fix' => ['8.4.27RC1', '8.4.27'],
-    'a distribution build of a vulnerable 8.4' => ['8.4.26-1+ubuntu24.04.1+deb.sury.org+1', '8.4.27'],
+    'the last 8.4 before the fix' => ['8.4.28', '8.4.29'],
+    'the php2shell fix of October 2026' => ['8.4.27', '8.4.29'],
+    'the last 8.3 before the fix' => ['8.3.37', '8.3.38'],
+    'the last 8.5 before the fix' => ['8.5.13', '8.5.14'],
+    'a release candidate of the fixed 8.4, which may predate the fix' => ['8.4.29RC1', '8.4.29'],
+    'a distribution build of a vulnerable 8.4' => ['8.4.28-1+ubuntu24.04.1+deb.sury.org+1', '8.4.29'],
 ]);
 
 it('passes the php check on a build with the fixes', function (string $version): void {
@@ -30,11 +30,11 @@ it('passes the php check on a build with the fixes', function (string $version):
     $this->artisan('app:verify-production-safety')
         ->expectsOutputToContain("[PASS] PHP {$version} has the security fixes this guard knows of.");
 })->with([
-    'the fixed 8.4' => '8.4.27',
+    'the fixed 8.4' => '8.4.29',
     'a later 8.4' => '8.4.30',
-    'the fixed 8.3' => '8.3.36',
-    'the fixed 8.5' => '8.5.12',
-    'a distribution build of the fixed 8.4' => '8.4.27-1+ubuntu24.04.1+deb.sury.org+1',
+    'the fixed 8.3' => '8.3.38',
+    'the fixed 8.5' => '8.5.14',
+    'a distribution build of the fixed 8.4' => '8.4.29-1+ubuntu24.04.1+deb.sury.org+1',
 ]);
 
 it('fails on a php version it knows no fixed release for', function (string $version): void {
