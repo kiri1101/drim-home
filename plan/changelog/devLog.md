@@ -4,6 +4,23 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-24] A home page for the API, and Swagger really closed in production (#269)
+
+**Scope:** `/`, `HomeController`, `lang/fr/home.php`, `resources/home/`, `public/home/`, `AppServiceProvider`, two test files.
+
+### Why
+
+`/` still showed Laravel's welcome page. The owner approved a page that shows the API as a house: a phone sends a request, the door opens and one of six rooms does the work.
+
+### What
+
+- **The page** lists 18 operations in plain French and links to the client app. The Swagger link appears only for visitors who may open it.
+- **three.js 0.188.0 and esbuild 0.28.2** are development packages of `resources/home/` only. The built file is about 160 KB compressed.
+- **Fixed:** `Scramble::ignoreDefaultRoutes()` ran too late, so a production app that had Scramble installed still registered the Swagger routes. It now runs in `register()`.
+- The test container and `.gitignore` skip `node_modules` in every folder.
+
+---
+
 ## [2026-12-24] Security updates: Composer packages and the PHP floor (#263)
 
 **Scope:** `composer.json`, `composer.lock`, `PhpSecurityFloor`, its test and its notes.

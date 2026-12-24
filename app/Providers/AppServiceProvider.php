@@ -42,6 +42,8 @@ class AppServiceProvider extends ServiceProvider
 {
     public function register(): void
     {
+        $this->closeApiDocsInProduction();
+
         $this->app->singleton(FeatureGateService::class);
 
         $this->app->singleton(CatalogueCache::class);
@@ -169,6 +171,13 @@ class AppServiceProvider extends ServiceProvider
         }
     }
 
+    private function closeApiDocsInProduction(): void
+    {
+        if ($this->app->environment('production') && class_exists(Scramble::class)) {
+            Scramble::ignoreDefaultRoutes();
+        }
+    }
+
     private function configureApiDocs(): void
     {
         if (! class_exists(Scramble::class)) {
@@ -176,8 +185,6 @@ class AppServiceProvider extends ServiceProvider
         }
 
         if ($this->app->environment('production')) {
-            Scramble::ignoreDefaultRoutes();
-
             return;
         }
 

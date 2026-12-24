@@ -42,3 +42,9 @@ NeighbourhoodReference (#167): the value isn't a neighbourhood of the list.
 
 The fields as people know them, so a message reads "le champ prénom",
 never "le champ first_name".
+
+## `lang/fr/home.php`
+
+The six rooms of the home page. The order is the order of the rooms in
+`resources/home/house.js`, and `HomePageTest` checks that every listed operation
+exists. When a route is renamed or removed, change it here too.

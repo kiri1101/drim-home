@@ -4,6 +4,17 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-24] API home page (#269)
+
+### TL;DR
+
+**No migration, no new variable, no Node on the server.** `/` shows the new page, and its files are in `public/home/`.
+
+- The page's main button goes to `FRONTEND_URL`.
+- Swagger stays closed: keep installing with `composer install --no-dev`. The production setting now closes its routes too, as a second protection.
+
+---
+
 ## [2026-12-24] SECURITY: PHP 8.4.29 and package updates (#263)
 
 ### TL;DR

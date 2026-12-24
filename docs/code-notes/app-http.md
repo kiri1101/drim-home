@@ -1,5 +1,23 @@
 # Notes: app/http
 
+## `app/Http/Controllers/HomeController.php`
+
+The home page of the API. `resources/home/README.md` covers its figure.
+
+**`$mayReadDocs = Route::has('scramble.docs.ui') && Gate::allows('viewApiDocs');`**
+
+Both checks are needed. The route is missing in production, where `route()`
+would throw. On a test server the route exists but only an admin may open it,
+so other visitors would follow the link to an error.
+
+**`trans('home.rooms', [], 'fr')`**
+
+The page is in French whatever `APP_LOCALE` says, as the rest of the page is.
+
+**`'scriptVersion' => filemtime(...)`**
+
+Changes the script's address after each build, so browsers don't keep an old one.
+
 ## `app/Http/Controllers/Api/V1/Admin/AdminAgentPublishingController.php`
 
 **`revoke()`**

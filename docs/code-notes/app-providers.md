@@ -152,9 +152,11 @@ Security layers:
 3. Gate: local/testing = open, test/staging VPS = admin only, production = denied
 4. Middleware in config/scramble.php: RestrictedDocsAccess enforces the gate
 
-**`if ($this->app->environment('production')) {`**
+**`closeApiDocsInProduction()`**
 
-Layer 2: suppress default routes in production
+Layer 2: suppress default routes in production. It is called from `register()`
+because Scramble queues its routes in its own `boot()`, and package providers
+boot before ours. Called from our `boot()`, it came too late and did nothing (#269).
 
 **`Scramble::afterOpenApiGenerated(function (OpenApi $openApi) {`**
 

@@ -11,7 +11,7 @@ esac
 
 cd /src
 tar -cf - \
-    --exclude=./.git --exclude=./.env --exclude=./vendor --exclude=./node_modules \
+    --exclude=./.git --exclude=./.env --exclude=./vendor --exclude=node_modules \
     --exclude=./storage --exclude=./plan --exclude=./.superpowers --exclude=./public/storage \
     --exclude='./bootstrap/cache/*' \
     . | tar -xf - -C /srv/tests
