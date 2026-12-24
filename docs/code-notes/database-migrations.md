@@ -1164,3 +1164,8 @@ nothing.
 
 Back to names: each reference becomes its neighbourhood's name, and the
 proposals rejoin the list they came from.
+
+## `database/migrations/2026_12_24_222608_add_device_id_to_personal_access_tokens_table.php`
+
+Nullable, because older tokens and direct API clients have no device id. No
+index: a lookup always names the user, and one user has few tokens.

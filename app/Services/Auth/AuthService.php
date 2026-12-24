@@ -7,7 +7,6 @@ namespace App\Services\Auth;
 use App\Enums\ProfileActiveName;
 use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
-use App\Events\Auth\LoginFromNewDevice;
 use App\Models\Profile;
 use App\Models\User;
 use App\Services\Country\CountryInferenceResult;
@@ -31,6 +30,7 @@ class AuthService
     public function __construct(
         private CountryInferenceService $countryInference,
         private GrantService $grantService,
+        private AccessTokenIssuer $tokenIssuer,
     ) {}
 
     private static function failedLoginKey(string $email): string
@@ -44,6 +44,7 @@ class AuthService
         ?string $ip = null,
         UserRole $role = UserRole::Renter,
         array $profileAttributes = [],
+        ?string $deviceId = null,
     ): array {
         $inference = $this->countryInference->infer(
             $data['country_iso_code'] ?? null,
@@ -53,7 +54,7 @@ class AuthService
         );
 
         try {
-            return $this->createAccount($data, $userAgent, $inference, $role, $profileAttributes);
+            return $this->createAccount($data, $userAgent, $inference, $role, $profileAttributes, $deviceId);
         } catch (UniqueConstraintViolationException $violation) {
             if (! str_contains($violation->getMessage(), 'users_email_unique')) {
                 throw $violation;
@@ -65,9 +66,9 @@ class AuthService
         }
     }
 
-    private function createAccount(array $data, ?string $userAgent, CountryInferenceResult $inference, UserRole $role, array $profileAttributes): array
+    private function createAccount(array $data, ?string $userAgent, CountryInferenceResult $inference, UserRole $role, array $profileAttributes, ?string $deviceId): array
     {
-        return DB::transaction(function () use ($data, $userAgent, $inference, $role, $profileAttributes): array {
+        return DB::transaction(function () use ($data, $userAgent, $inference, $role, $profileAttributes, $deviceId): array {
             $user = User::create([
                 'first_name' => $data['first_name'],
                 'last_name' => $data['last_name'],
@@ -100,7 +101,7 @@ class AuthService
             $user->sendEmailVerificationNotification();
 
             $user->load(['roles', 'profile.country']);
-            $token = $this->issueToken($user, $data['device_name'] ?? null, $userAgent);
+            $token = $this->tokenIssuer->issue($user, $data['device_name'] ?? null, $userAgent, $deviceId);
 
             return [
                 'user' => $user,
@@ -110,7 +111,7 @@ class AuthService
         });
     }
 
-    public function login(string $email, string $password, ?string $deviceName = null, ?string $userAgent = null): array
+    public function login(string $email, string $password, ?string $deviceName = null, ?string $userAgent = null, ?string $deviceId = null): array
     {
         $failureKey = self::failedLoginKey($email);
 
@@ -133,7 +134,7 @@ class AuthService
 
         RateLimiter::clear($failureKey);
 
-        $token = $this->issueToken($user, $deviceName, $userAgent, detectNewDevice: true);
+        $token = $this->tokenIssuer->issue($user, $deviceName, $userAgent, $deviceId, detectNewDevice: true);
 
         return [
             'user' => $user->load(['roles', 'profile.country']),
@@ -146,37 +147,5 @@ class AuthService
         $token = $user->currentAccessToken();
 
         $token?->delete();
-    }
-
-    private function issueToken(User $user, ?string $deviceName, ?string $userAgent, bool $detectNewDevice = false): string
-    {
-        $name = $this->resolveDeviceName($deviceName, $userAgent);
-
-        $isNewDevice = $detectNewDevice && ! $user->tokens()->where('name', $name)->exists();
-
-        $user->tokens()->where('name', $name)->delete();
-
-        $token = $user->createToken($name, ['*'])->plainTextToken;
-
-        if ($isNewDevice) {
-            LoginFromNewDevice::dispatch($user, $name);
-        }
-
-        return $token;
-    }
-
-    private function resolveDeviceName(?string $deviceName, ?string $userAgent): string
-    {
-        $candidate = $deviceName !== null ? trim($deviceName) : '';
-
-        if ($candidate === '') {
-            $candidate = $userAgent !== null ? trim($userAgent) : '';
-        }
-
-        if ($candidate === '') {
-            $candidate = 'unknown-device';
-        }
-
-        return mb_substr($candidate, 0, 255);
     }
 }

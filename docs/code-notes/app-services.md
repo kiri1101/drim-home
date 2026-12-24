@@ -275,6 +275,48 @@ Append an audit row.
 - `$target`: the entity the action was performed against
 - `$metadata`: reason / before-after / any context
 
+## `app/Services/Auth/AccessTokenIssuer.php`
+
+The only place that issues a sign-in token, for passwords and social sign-in.
+
+**`$sameDevice = $deviceId !== null`**
+
+Which earlier token this sign-in replaces. A device is its `X-Device-Id`,
+never its name: "Chrome · Android" describes millions of phones, and matching
+on it signed one phone out when another signed in, and hid the new-device
+alert from the owner (#272).
+
+Without a device id (a client that doesn't come through our Nuxt server) the
+name is all there is, so the old rule stays, but only among tokens that have
+no device id either. Such a client can't sign out an identified device.
+
+**`forceFill(['device_id' => $deviceId])`**
+
+Sanctum's token model doesn't accept `device_id` in mass assignment.
+
+**`if ($detectNewDevice && ! $isKnownDevice) {`**
+
+Sign-in only: at registration every device is new. Detection rides on live
+tokens, so signing out and in again on one device alerts again: an accepted
+launch trade-off that errs toward more security signals. Someone who clears
+their cookies gets a new device id, so they are alerted too.
+
+**`$token = $user->createToken($name, ['*']);`**
+
+Abilities are explicit rather than left to Sanctum's default (audit
+SEC-14). These are first-party SPA tokens: the client legitimately
+needs the account's whole capability set, and authorization is
+enforced by policies and middleware, not by abilities. Narrow this
+list the day a restricted or integration token exists, and gate the
+affected routes with Sanctum's `abilities:` middleware.
+
+Tokens also carry the `sanctum.token_prefix` so a leaked one is
+recognisable to secret scanners.
+
+**`resolveDeviceName()`**
+
+Prefer the client's device_name; otherwise the User-Agent, then a placeholder.
+
 ## `app/Services/Auth/AuthService.php`
 
 **`AuthService`**
@@ -349,8 +391,8 @@ it describes is committed.
 Authenticate a user by email and password.
 
 Multi-session: existing tokens are NOT revoked on login. Each login issues
-a new per-device token. If the same device_name reconnects, the prior
-token for that device is revoked first to keep the sessions list tidy.
+a new per-device token. If the same device reconnects, its prior token is
+revoked first to keep the sessions list tidy (see `AccessTokenIssuer`).
 
 **`if (RateLimiter::increment($failureKey, self::FAILED_LOGIN_DECAY_SECONDS) > self::MAX_FAI…`**
 
@@ -374,39 +416,6 @@ password_verify() rejects an empty hash without doing any work.
 **`logout()`**
 
 Revoke the current access token for the given user.
-
-**`issueToken()`**
-
-Issue a Sanctum token for $user, replacing any previous token with the
-same device_name so the sessions list does not accumulate stale entries
-for the same physical device.
-
-When $detectNewDevice is set (login only — never registration, where every
-device is trivially new), a {@see LoginFromNewDevice} event fires if the
-account has no live token under the resolved device name. Detection rides
-on active tokens rather than a persistent device registry, so a full
-logout then re-login on the same device re-notifies — an accepted launch
-trade-off that errs toward more security signals. A durable device history
-can land in Phase 12 if the noise warrants it.
-
-**`$token = $user->createToken($name, ['*'])->plainTextToken;`**
-
-Abilities are explicit rather than left to Sanctum's default (audit
-SEC-14). These are first-party SPA tokens: the client legitimately
-needs the account's whole capability set, and authorization is
-enforced by policies and middleware, not by abilities. Narrow this
-list the day a restricted or integration token exists, and gate the
-affected routes with Sanctum's `abilities:` middleware — a scoped
-ability with nothing checking it buys nothing.
-
-Tokens also carry the `sanctum.token_prefix` so a leaked one is
-recognisable to secret scanners.
-
-**`resolveDeviceName()`**
-
-Prefer the explicit device_name from the client; otherwise derive a
-label from the User-Agent. Falls back to a generic placeholder when
-neither is available.
 
 ## `app/Services/Auth/EmailChangeService.php`
 
@@ -563,6 +572,12 @@ Phase 5.5 Commit C wires phone/IP-based inference into this flow.
 
 Same deliberate first-party wildcard as AuthService::issueToken,
 where the reasoning is written out in full (audit SEC-14).
+
+## `app/Services/Auth/TrustedDevice.php`
+
+The device id the Nuxt server vouches for, or null. It is believed only from
+a trusted proxy (TRUSTED_PROXIES) and only as a UUID, in lower case. Rate limits
+and sign-in tokens share it, so they always agree on what a device is.
 
 ## `app/Services/Chat/ChatService.php`
 
