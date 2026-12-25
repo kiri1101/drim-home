@@ -1099,8 +1099,13 @@ A name can be left out but not emptied.
 A verified agent can't change their name (owner's decision, 2026-12-25, #275):
 the identity check was about that name. The request is refused rather than the
 field ignored, so a page never shows "saved" when nothing changed. Sending the
-same name again is accepted, because a form may send every field. Verified
-renters, and agents whose identity isn't approved yet, may still correct it.
+same name again is accepted, because a form may send every field.
+
+The same lock holds while documents are under review (owner's decision,
+2026-12-25, #279). Otherwise an agent could rename themselves between the
+admin's check and the approval, and a name nobody checked would be approved.
+
+Renters, and agents with nothing pending or approved, may still correct it.
 
 ## `app/Http/Requests/Report/ReviewReportRequest.php`
 

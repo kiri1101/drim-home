@@ -71,14 +71,29 @@ it('lets a verified agent change the phone while sending the same names', functi
     expect($agent->fresh()->phone)->toBe('699000002');
 });
 
-it('lets an agent whose identity is not verified correct their name', function (string $state) {
+it('refuses an agent\'s new name while their documents are under review', function () {
     $agent = namedUser(UserRole::Agent);
-    IdentityVerification::factory()->{$state}()->for($agent)->create();
+    IdentityVerification::factory()->rejected()->for($agent)->create();
+    IdentityVerification::factory()->pending()->for($agent)->create();
+
+    $this->actingAs($agent)
+        ->patchJson('/api/v1/profile', ['first_name' => 'Autre'])
+        ->assertUnprocessable()
+        ->assertJsonPath('errors', ['first_name' => ['Vos documents sont en cours de vérification : votre nom ne peut pas être modifié pour l’instant.']]);
+
+    expect($agent->fresh()->first_name)->toBe('Aïcha');
+});
+
+it('lets an agent with nothing under review or approved correct their name', function (bool $rejected) {
+    $agent = namedUser(UserRole::Agent);
+    if ($rejected) {
+        IdentityVerification::factory()->rejected()->for($agent)->create();
+    }
 
     $this->actingAs($agent)->patchJson('/api/v1/profile', ['last_name' => 'Mbargá'])->assertOk();
 
     expect($agent->fresh()->last_name)->toBe('Mbargá');
-})->with(['pending', 'rejected']);
+})->with(['documents rejected' => true, 'no documents sent' => false]);
 
 it('lets a verified renter correct their name', function () {
     $renter = namedUser();

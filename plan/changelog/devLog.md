@@ -4,7 +4,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
-## [2026-12-25] Names and phone can be edited (#275)
+## [2026-12-25] Names and phone can be edited (#275, #279)
 
 **Scope:** `UpdateProfileRequest`, `ProfileService`, `lang/fr.json`, `AccountDetailsTest` (new).
 
@@ -16,6 +16,7 @@ The approved account page edits the first name, last name and phone, but `PATCH 
 
 - `PATCH /profile` accepts `first_name`, `last_name`, `phone` and `phone_code`, with the sign-up rules.
 - A verified agent's name change is refused with a 422 on the field, and nothing else in the request is saved (owner's decision).
+- The same holds while an agent's documents are under review, so the name an admin checked is the name that gets approved.
 - A changed number clears `phone_verified_at`.
 
 ---

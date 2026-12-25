@@ -53,12 +53,22 @@ class UpdateProfileRequest extends FormRequest
                     fn (string $field): bool => $this->exists($field) && $this->input($field) !== $user->{$field},
                 );
 
-                if ($changedNames === [] || ! $user->hasRole(UserRole::Agent->value) || ! $user->isIdentityVerified()) {
+                if ($changedNames === [] || ! $user->hasRole(UserRole::Agent->value)) {
+                    return;
+                }
+
+                $refusal = match (true) {
+                    $user->isIdentityVerified() => __('Your identity is verified, so your name can no longer be changed.'),
+                    $user->hasIdentityUnderReview() => __('Your documents are being reviewed, so your name cannot be changed for now.'),
+                    default => null,
+                };
+
+                if ($refusal === null) {
                     return;
                 }
 
                 foreach ($changedNames as $field) {
-                    $validator->errors()->add($field, __('Your identity is verified, so your name can no longer be changed.'));
+                    $validator->errors()->add($field, $refusal);
                 }
             },
         ];
