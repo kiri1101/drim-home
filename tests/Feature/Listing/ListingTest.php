@@ -371,7 +371,7 @@ it('shows all listings to authenticated admins regardless of profile country', f
     MarketActivity::factory()->active()->count(3)->create(['country_id' => $td->id]);
 
     $admin = User::factory()->withRole('admin')->inCountry($cm)->create();
-    Sanctum::actingAs($admin);
+    $this->actingAs($admin);
 
     $this->getJson('/api/v1/listings')
         ->assertOk()

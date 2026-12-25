@@ -4,6 +4,19 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Admins need a second sign-in step (#295)
+
+**Scope:** `TwoFactorService`, `TwoFactorController`, `AdminTwoFactorController`, `EnsureTwoFactorConfirmed`, `two-factor:reset`, `routes/api.php`, `AdminTwoFactorTest` (new).
+
+- No admin route opens with a password alone. Each session needs a code from an authenticator app, or a recovery code.
+- New routes: `GET` and `POST /auth/two-factor`, `POST /auth/two-factor/confirm`, `POST /auth/two-factor/challenge`, `POST /admin/users/{user}/two-factor/reset`.
+- Admin rights outside `/admin` (hidden reviews, report notes, listings of every country) need the second step too.
+- A confirmation lasts 8 hours.
+- New packages: `pragmarx/google2fa` and `bacon/bacon-qr-code`.
+- After a separate review: codes stay out of error traces, a failed email no longer hides the recovery codes, an empty second field is accepted, and recovery codes survive a planned `APP_KEY` change. A lost key answers `TWO_FACTOR_RESET_NEEDED`.
+
+---
+
 ## [2026-12-25] Opening an identity document is logged (#294)
 
 **Scope:** `VerificationController`, `VerificationService`, `VerificationAction`, `DocumentViewLogTest` (new).

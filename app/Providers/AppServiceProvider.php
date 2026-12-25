@@ -121,6 +121,11 @@ class AppServiceProvider extends ServiceProvider
             $this->accountCeiling($request),
         ]);
 
+        RateLimiter::for('two-factor', fn (Request $request): array => [
+            Limit::perMinute((int) config('throttle.two_factor_per_minute'))->by('minute:'.$request->user()->id),
+            Limit::perHour((int) config('throttle.two_factor_per_hour'))->by('hour:'.$request->user()->id),
+        ]);
+
         RateLimiter::for('social', fn (Request $request): array => [
             Limit::perMinute((int) config('throttle.social_per_minute'))->by($this->visitorKey($request)),
             $this->accountCeiling($request),

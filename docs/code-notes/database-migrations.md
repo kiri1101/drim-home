@@ -1176,3 +1176,7 @@ Existing rooms become "Chambre simple", whose meaning is the old description
 of "Room". An agent changes a listing to "Chambre moderne" by hand: nothing in
 the data tells them apart. On an empty database it does nothing, and the
 seeder creates both types.
+
+## `database/migrations/2026_12_25_120000_create_two_factor_credentials_table.php`
+
+`two_factor_confirmed_at` sits on the token, so each session needs its own code.

@@ -27,7 +27,7 @@ class IdentityVerificationResource extends JsonResource
             'rejection_reason' => $this->when($this->status === VerificationStatus::REJECTED, $this->rejection_reason),
 
             'agent_details' => $this->when(
-                $request->user()?->hasRole(UserRole::Admin->value)
+                $request->user()?->actsAsAdmin()
                     && $this->resource->user?->hasRole(UserRole::Agent->value),
                 fn (): array => [
                     'agency_name' => $this->resource->user->profile?->agency_name,

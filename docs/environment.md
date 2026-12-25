@@ -39,6 +39,20 @@ How often one visitor can open the links emailed to one account, per minute.
 
 How many social sign-in requests one device can make per minute.
 
+## `TWO_FACTOR_RATE_LIMIT_PER_MINUTE`
+
+How many sign-in codes one admin account can try per minute, whatever the session.
+
+## `TWO_FACTOR_RATE_LIMIT_PER_HOUR`
+
+The same, per hour. It stops slow guessing that stays under the limit per minute.
+
+## `TWO_FACTOR_CONFIRMED_MINUTES`
+
+How long a session keeps its admin rights after a code. Then it asks for a new one.
+
+Optional: `TWO_FACTOR_ISSUER`, the name shown in the authenticator app (DrymHome Admin).
+
 ## `APP_LOCALE`
 
 French first (#223): messages, validation errors and account emails come from

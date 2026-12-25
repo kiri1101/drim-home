@@ -49,8 +49,7 @@ function e2eLaunchGrantCount(User $user): int
 }
 
 it('suspension locks a user out end-to-end: live token revoked, re-login blocked', function () {
-    $adminToken = User::factory()->withRole('admin')->create()
-        ->createToken('admin')->plainTextToken;
+    $adminToken = $this->confirmedAdminToken(User::factory()->withRole('admin')->create());
 
     $user = User::factory()->create(['password' => 'secret-pass']);
     $userToken = $user->createToken('phone')->plainTextToken;
@@ -84,8 +83,7 @@ it('suspension locks a user out end-to-end: live token revoked, re-login blocked
 });
 
 it('activating the launch promo makes new signups receive a launch grant the gate resolves', function () {
-    $adminToken = User::factory()->withRole('admin')->create()
-        ->createToken('admin')->plainTextToken;
+    $adminToken = $this->confirmedAdminToken(User::factory()->withRole('admin')->create());
 
     $before = e2eRegister('before@e2e.test');
     expect(e2eLaunchGrantCount($before))->toBe(0);
@@ -111,8 +109,7 @@ it('activating the launch promo makes new signups receive a launch grant the gat
 });
 
 it('a muted notification type is suppressed when a real admin action fires the event', function () {
-    $adminToken = User::factory()->withRole('admin')->create()
-        ->createToken('admin')->plainTextToken;
+    $adminToken = $this->confirmedAdminToken(User::factory()->withRole('admin')->create());
 
     $muted = User::factory()->create();
     $control = User::factory()->create();

@@ -22,6 +22,9 @@ enum AuditAction: string
     case EmailChanged = 'account.email_changed';
     case PasswordReset = 'account.password_reset';
     case PasswordSet = 'account.password_set';
+    case TwoFactorEnabled = 'account.two_factor_enabled';
+    case TwoFactorReset = 'account.two_factor_reset';
+    case TwoFactorRecoveryUsed = 'account.two_factor_recovery_used';
 
     public function label(): string
     {
@@ -35,6 +38,9 @@ enum AuditAction: string
             self::NotificationTypeUpdated => 'Notification type updated',
             self::SettingUpdated => 'Platform setting updated',
             self::PlanFeatureUpdated => 'Plan feature updated',
+            self::TwoFactorEnabled => 'Second sign-in step turned on',
+            self::TwoFactorReset => 'Second sign-in step reset',
+            self::TwoFactorRecoveryUsed => 'Recovery code used',
         };
     }
 }

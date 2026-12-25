@@ -37,4 +37,9 @@ return [
 
     'oauth_state_ttl' => (int) env('OAUTH_STATE_TTL_SECONDS', 600),
 
+    'two_factor' => [
+        'issuer' => env('TWO_FACTOR_ISSUER', 'DrymHome Admin'),
+        'confirmed_for_minutes' => (int) env('TWO_FACTOR_CONFIRMED_MINUTES', 480),
+    ],
+
 ];

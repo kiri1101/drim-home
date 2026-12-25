@@ -11,4 +11,6 @@ return [
     'account_per_ip_per_minute' => (int) env('ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE', 100),
     'emailed_link_per_minute' => (int) env('EMAILED_LINK_RATE_LIMIT_PER_MINUTE', 10),
     'social_per_minute' => (int) env('SOCIAL_RATE_LIMIT_PER_MINUTE', 10),
+    'two_factor_per_minute' => (int) env('TWO_FACTOR_RATE_LIMIT_PER_MINUTE', 5),
+    'two_factor_per_hour' => (int) env('TWO_FACTOR_RATE_LIMIT_PER_HOUR', 20),
 ];

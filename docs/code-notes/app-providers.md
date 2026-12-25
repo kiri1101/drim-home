@@ -231,3 +231,7 @@ a captured one would outlive the job or request it belongs to.
 **`documentedResourceModels()`**
 
 Scramble finds a resource's model from an `@mixin` comment. Comments aren't allowed in code, so this method gives it the same list in PHP: every `XResource` maps to `App\Models\X`, plus the eight that don't follow the name. It fills a public static property that Scramble doesn't document, so check it when upgrading Scramble. It runs only where Scramble is installed, and never in production.
+
+## `app/Providers/AppServiceProvider.php`: `two-factor` limiter
+
+Counts per account, not per session: a new sign-in would otherwise give new tries. `viewApiDocs` still checks the role only. It has no token to check, and production has no docs page.

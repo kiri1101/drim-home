@@ -484,3 +484,11 @@ Get the review for this visit.
 
 Append-only audit row for a single admin dispute resolution. Unique on
 `visit_id` (one resolution per visit, ever) — there's no edit flow.
+
+## `app/Models/TwoFactorCredential.php`
+
+A table of its own, so that no query on `users` ever loads the key.
+
+## `app/Models/User.php`: admin rights and the second step
+
+`hasRole('admin')` says what an account may become. `actsAsAdmin()` says what this session may do: it also needs a recent code on the token in use. Code that shows or allows more to an admin must call `actsAsAdmin()`. Without a real token the answer is no.

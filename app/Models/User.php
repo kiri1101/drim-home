@@ -26,8 +26,10 @@ use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Foundation\Auth\User as Authenticatable;
 use Illuminate\Notifications\Notifiable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\HasApiTokens;
+use Laravel\Sanctum\PersonalAccessToken;
 
 #[
     Fillable([
@@ -94,6 +96,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->belongsToMany(Role::class)
             ->withTimestamps()
             ->withPivot('deleted_at');
+    }
+
+    public function twoFactorCredential(): HasOne
+    {
+        return $this->hasOne(TwoFactorCredential::class);
     }
 
     public function renterSituation(): HasOne
@@ -240,6 +247,22 @@ class User extends Authenticatable implements MustVerifyEmail
 
         return $role === UserRole::Admin->value
             && $this->hasExactRole(UserRole::SuperAdmin->value);
+    }
+
+    public function actsAsAdmin(): bool
+    {
+        return $this->hasRole(UserRole::Admin->value) && $this->hasConfirmedTwoFactor();
+    }
+
+    public function hasConfirmedTwoFactor(): bool
+    {
+        $token = $this->currentAccessToken();
+
+        return $token instanceof PersonalAccessToken
+            && $token->two_factor_confirmed_at !== null
+            && Carbon::parse($token->two_factor_confirmed_at)
+                ->addMinutes((int) config('auth.two_factor.confirmed_for_minutes'))
+                ->isFuture();
     }
 
     public function hasExactRole(string $role): bool

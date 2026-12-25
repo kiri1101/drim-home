@@ -3199,3 +3199,7 @@ reset) user id would accumulate across tests and trip spurious 429s.
 
 The `my-listings` test sends one request before it counts, because the first
 one fills the platform settings cache.
+
+## `tests/TestCase.php`
+
+`actingAs()` gives an admin a session that did the second step, so tests about other things need no code. `AdminTwoFactorTest` never uses it: it signs in with real tokens. `Sanctum::actingAs()` gives no admin rights.

@@ -46,6 +46,9 @@
         <env name="ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE" value="100"/>
         <env name="EMAILED_LINK_RATE_LIMIT_PER_MINUTE" value="10"/>
         <env name="SOCIAL_RATE_LIMIT_PER_MINUTE" value="10"/>
+        <env name="TWO_FACTOR_RATE_LIMIT_PER_MINUTE" value="5"/>
+        <env name="TWO_FACTOR_RATE_LIMIT_PER_HOUR" value="20"/>
+        <env name="TWO_FACTOR_CONFIRMED_MINUTES" value="480"/>
         <env name="SLOW_QUERY_THRESHOLD_MS" value="60000"/>
         <env name="QUERY_BUDGET_MS" value="600000"/>
         <env name="SANCTUM_TOKEN_TTL_MINUTES" value="43200"/>

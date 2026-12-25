@@ -5,6 +5,7 @@ use App\Http\Middleware\EnsureAgentApproved;
 use App\Http\Middleware\EnsureEmailVerified;
 use App\Http\Middleware\EnsureIdVerified;
 use App\Http\Middleware\EnsureRole;
+use App\Http\Middleware\EnsureTwoFactorConfirmed;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
@@ -30,6 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'verified.email' => EnsureEmailVerified::class,
             'agent.approved' => EnsureAgentApproved::class,
             'active' => EnsureActiveAccount::class,
+            'two-factor' => EnsureTwoFactorConfirmed::class,
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
