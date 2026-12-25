@@ -4,6 +4,16 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Editing and revoking wait for a publish in progress (#307, #308)
+
+**Scope:** `ListingService`, `PropertyService`, `AgentPublishingService`, `PhotoVisibilityRaceTest`, `CatalogueInvalidationTest`.
+
+- A listing or property that goes live during an edit is no longer changed: the edit answers `CONTENT_IS_PUBLISHED`, as the deletes already do.
+- An admin who is also an agent can revoke their own right to publish while a publish is running. It used to end in a deadlock.
+- The cache test for an edited listing now takes the listing down first, because a live one can't be edited.
+
+---
+
 ## [2026-12-25] Photo files are hidden, shown and deleted in the background (#303)
 
 **Scope:** `SettlePhotoFiles`, `DeletePhotoFiles`, `OnePhotoAtATime`, `media:settle-files` (all new), `MediaVisibilityService`, `MediaFiles`, `MediaPipeline`, `MediaService`, `ListingService`, `AgentPublishingService`, `UserModerationService`, `ListingQuotaService`, `media.files_pending_since`.

@@ -86,6 +86,7 @@ it('drops an archived listing from the very next feed', function (): void {
 
 it('empties the listings cache when a listing is updated', function (): void {
     $listing = liveListingOf(catalogueAgent());
+    app(ListingService::class)->archive($listing);
 
     expectToEmpty(CatalogueCache::LISTINGS, fn () => app(ListingService::class)->update($listing, ['price' => 123456]));
 });

@@ -190,23 +190,71 @@ it('refuses to delete a property whose listing went live after the first check',
         ->and($this->property->fresh()->trashed())->toBeFalse();
 });
 
-it('makes a publish wait while a delete checks that nothing is live', function (string $check, Closure $delete): void {
+it('refuses to edit a listing that went live after the first check', function (): void {
+    $this->rental->update(['status' => MarketActivityStatus::DRAFT->value, 'price' => 100_000]);
+    $publish = rightAfter('from "market_activities" where "uuid"', fn () => app(ListingService::class)->publish(MarketActivity::query()->findOrFail($this->rental->id)));
+
+    $this->actingAs($this->agent)
+        ->putJson("/api/v1/listings/{$this->rental->uuid}", ['price' => 5])
+        ->assertForbidden()
+        ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
+
+    expect($publish->happened)->toBeTrue()
+        ->and((float) $this->rental->fresh()->price)->toBe(100_000.0);
+});
+
+it('refuses to edit a property whose listing went live after the first check', function (): void {
     MarketActivity::query()->update(['status' => MarketActivityStatus::DRAFT->value]);
-    $delete = $delete($this);
+    $title = $this->property->title;
+    $publish = rightAfter('exists(select * from "market_activities"', fn () => app(ListingService::class)->publish(MarketActivity::query()->findOrFail($this->rental->id)));
+
+    $this->actingAs($this->agent)
+        ->putJson("/api/v1/properties/{$this->property->uuid}", ['title' => 'Something else'])
+        ->assertForbidden()
+        ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
+
+    expect($publish->happened)->toBeTrue()
+        ->and($this->property->fresh()->title)->toBe($title);
+});
+
+it('locks the agent before their properties when publishing is revoked', function (): void {
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = strtolower($query->sql);
+    });
+
+    app(AgentPublishingService::class)->revoke($this->agent, User::factory()->withRole('admin')->create(), 'Fraud.', takeDownListings: true);
+
+    $agent = array_find_key($statements, fn (string $sql): bool => str_contains($sql, 'from "users"') && str_ends_with($sql, 'for share'));
+    $properties = array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'select "id" from "properties"') && str_ends_with($sql, 'for update'));
+
+    expect($agent)->not->toBeNull()
+        ->and($properties)->toBeGreaterThan($agent);
+});
+
+it('makes a publish wait while a change checks that nothing is live', function (string $check, Closure $change): void {
+    MarketActivity::query()->update(['status' => MarketActivityStatus::DRAFT->value]);
+    $change = $change($this);
     $second = duringFirst($check, fn () => app(ListingService::class)->publish(MarketActivity::query()->findOrFail($this->rental->id)));
 
-    $delete();
+    $change();
 
     expect($second->started)->toBeTrue()
         ->and($second->hadToWait)->toBeTrue()
         ->and($this->rental->fresh()->status)->toBe(MarketActivityStatus::DRAFT);
 })->with([
-    'listing' => ['select * from "market_activities" where', function ($test): Closure {
+    'edited listing' => ['select * from "market_activities" where', function ($test): Closure {
+        $listing = $test->rental->fresh();
+
+        return fn () => app(ListingService::class)->update($listing, ['price' => 5]);
+    }],
+    'edited property' => ['exists(select * from "market_activities"', fn ($test): Closure => fn () => app(PropertyService::class)->update($test->property, ['title' => 'Other'])],
+    'deleted listing' => ['select * from "market_activities" where', function ($test): Closure {
         $listing = $test->rental->fresh();
 
         return fn () => app(ListingService::class)->delete($listing);
     }],
-    'property' => ['exists(select * from "market_activities"', fn ($test): Closure => fn () => app(PropertyService::class)->delete($test->property)],
+    'deleted property' => ['exists(select * from "market_activities"', fn ($test): Closure => fn () => app(PropertyService::class)->delete($test->property)],
 ]);
 
 it('does not publish what was deleted while the publish waited', function (Closure $delete): void {

@@ -53,7 +53,10 @@ class ListingService
 
     public function update(MarketActivity $listing, array $data): MarketActivity
     {
-        $listing->update($data);
+        DB::transaction(function () use ($listing, $data): void {
+            $this->lockUnlessLive($listing);
+            $listing->update($data);
+        });
 
         return $listing->fresh(['property.propertyType', 'property.location', 'property.amenities', 'media']);
     }
@@ -131,15 +134,19 @@ class ListingService
     public function delete(MarketActivity $listing): void
     {
         DB::transaction(function () use ($listing): void {
-            Property::query()->whereKey($listing->property_id)->lockForUpdate()->first();
-            $this->reread($listing);
-
-            if ($listing->status === MarketActivityStatus::ACTIVE) {
-                MarketActivityPolicy::deniedBecausePublished('listing')->authorize();
-            }
-
+            $this->lockUnlessLive($listing);
             $listing->delete();
         });
+    }
+
+    private function lockUnlessLive(MarketActivity $listing): void
+    {
+        Property::query()->whereKey($listing->property_id)->lockForUpdate()->first();
+        $this->reread($listing);
+
+        if ($listing->status === MarketActivityStatus::ACTIVE) {
+            MarketActivityPolicy::deniedBecausePublished('listing')->authorize();
+        }
     }
 
     private function reread(MarketActivity $listing): void

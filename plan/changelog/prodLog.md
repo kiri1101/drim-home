@@ -4,6 +4,12 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Editing and revoking wait for a publish in progress (#307, #308)
+
+No migration and no new variable. An edit sent while the same listing goes live is refused with `CONTENT_IS_PUBLISHED`.
+
+---
+
 ## [2026-12-25] Photo files are hidden, shown and deleted in the background (#303)
 
 ### TL;DR
