@@ -1622,6 +1622,15 @@ Deleting a listing or a property takes the same lock and checks again that
 nothing is live. The policy checks before the lock, so a publish could finish in
 between. The photos would then stay public with nothing left to hide them.
 
+## Photos of drafts are private (#306)
+
+Photos can only be uploaded while no listing of the property is live, so
+`uploadForProperty()` marks every new photo as hidden when it saves it. The
+pipeline then writes its sizes to the private disk, and publishing brings them
+back like any other hidden photo. Each first publication moves its photos, so
+they appear a few seconds after the text. Avatars are never hidden. Videos
+aren't marked either: nothing would bring them back.
+
 ## Two marks (#303)
 
 - `concealed_at`: visitors get no address for this photo. Set at once when a

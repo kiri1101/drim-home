@@ -169,6 +169,7 @@ class ListingService
         return [
             'property' => fn ($q) => $q->withCount([
                 'media' => fn ($m) => $m->whereNull('concealed_at')->where('type', MediaType::IMAGE),
+                'photosOnTheirWay',
             ]),
             'property.propertyType',
             'property.location',

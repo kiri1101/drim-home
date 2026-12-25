@@ -21,6 +21,7 @@ use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
 use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Http\JsonResponse;
@@ -95,6 +96,7 @@ class ListingController extends Controller
                     ->orderBy('id');
 
                 $listing->load([
+                    'property' => fn (BelongsTo $property): BelongsTo => $property->withCount('photosOnTheirWay'),
                     'property.propertyType',
                     'property.location',
                     'property.amenities' => fn (BelongsToMany $amenities): BelongsToMany => $amenities->orderBy('amenities.name'),

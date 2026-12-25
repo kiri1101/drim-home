@@ -32,8 +32,9 @@ class MediaService
             $media = [];
 
             foreach (array_values($files) as $index => $file) {
-                $record = $property->media()->create([
-                    'type' => $this->resolveMediaType($file)->value,
+                $type = $this->resolveMediaType($file);
+                $record = $property->media()->make([
+                    'type' => $type->value,
                     'url' => $paths[$index],
                     'mime_type' => $file->getMimeType(),
                     'size' => $file->getSize(),
@@ -41,8 +42,9 @@ class MediaService
                     'is_primary' => $existingCount === 0 && $index === 0,
                     'order' => $existingCount + $index,
                 ]);
+                $record->forceFill(['concealed_at' => $type === MediaType::IMAGE ? now() : null])->save();
 
-                if ($record->type === MediaType::IMAGE) {
+                if ($type === MediaType::IMAGE) {
                     ProcessMediaUpload::dispatch($record);
                 }
 
