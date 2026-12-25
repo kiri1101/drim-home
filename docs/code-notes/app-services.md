@@ -1597,6 +1597,14 @@ Re-evaluate every property this agent owns.
 Used by the bulk paths — revocation, the quota sweep, a ban — which change
 many listings in one statement and cannot report per-property granularity.
 
+## Lock the property first (#303)
+
+Every path that changes a listing's status locks its property, then updates the
+listing, then calls this service, all in one transaction. Two listings of one
+property archived together would otherwise each see the other as still live, and
+neither would hide the photos. Always keep that order: the reverse can deadlock
+with `publish()`. Bulk paths use `Property::lockAllOwnedBy()`.
+
 ## Two marks (#303)
 
 - `concealed_at`: visitors get no address for this photo. Set at once when a
@@ -1620,7 +1628,9 @@ still waiting on the queue is not an error here.
 **`settle()`**
 
 The row is locked and the listing read again after the move. If the listing
-changed meanwhile, the mark stays: that change sent its own job.
+changed meanwhile, the photo is marked as waiting. The change normally sent its
+own job; if that one already ran, because the photo lock was lost, the hourly
+sweep repairs the photo.
 
 A pooled demo row shares its files with thousands of others, so hiding it is
 the flag alone (Phase C1).

@@ -11,6 +11,8 @@ is cleaned up after the preparation has written its files.
   `WithoutOverlapping` uses the default cache, which can drop a lock.
 - It expires after `media.jobs.lock_seconds`, in case a worker is killed. Keep
   that above the worker's timeout (60 s) and the queue's `retry_after` (90 s).
+- `countCrashesAsExceptions`: a photo that kills the worker stops after the same
+  number of failures as any other.
 - Waiting counts as an attempt, so `tries` is high and `maxExceptions` limits
   the real failures.
 
@@ -24,7 +26,13 @@ harm. It leaves the queue only after the listing change is committed.
 
 Deletes the files of a photo whose row is gone. It carries the paths, because
 there is no row left to read them from, nor one the hourly sweep could find.
-Its retries therefore go on for about 19 hours.
+Its retries therefore go on for about 19 hours. After that it logs an error:
+the files, public ones perhaps, are still there.
+
+## `app/Jobs/DiscardAbandonedPhotoCopies.php`
+
+Runs hourly. A killed worker leaves a copy with the GPS position in its temporary
+folder. This is a job, because the scheduler may not share that folder.
 
 ## `app/Jobs/ProcessMediaUpload.php`
 

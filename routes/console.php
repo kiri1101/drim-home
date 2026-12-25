@@ -1,5 +1,6 @@
 <?php
 
+use App\Jobs\DiscardAbandonedPhotoCopies;
 use Illuminate\Foundation\Inspiring;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
@@ -21,3 +22,5 @@ Schedule::command('subscriptions:expire-lapsed')->dailyAt('03:00')->withoutOverl
 Schedule::command('listings:enforce-quota')->dailyAt('04:00')->withoutOverlapping();
 
 Schedule::command('media:settle-files')->hourlyAt(20)->withoutOverlapping();
+
+Schedule::job(new DiscardAbandonedPhotoCopies)->hourlyAt(25);

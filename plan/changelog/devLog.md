@@ -11,7 +11,8 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 - Archiving, publishing, revoking and deleting no longer wait for file storage. The database marks the photos in the same transaction as the listing change.
 - Jobs move or delete the files, with retries. An hourly sweep picks up photos still waiting after 30 minutes.
 - Only one job at a time works on a photo's files. A change made during a move wins.
-- The next photo job on a server removes temporary copies left by a killed worker.
+- Temporary copies left by a killed worker are removed hourly and by the next photo job.
+- After a separate review: two listings of one property taken down together no longer leave the photos public, a lost lock is repaired by the sweep, local disks raise an error on a failed save, and the deploy guard refuses a queue without a worker.
 - The in-memory test bucket now handles files over 16 MB and records file types.
 
 ---

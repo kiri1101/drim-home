@@ -183,7 +183,7 @@ class MediaPipeline
         return $uploads->exists($media->url) ? $this->copyToServer($uploads, $media->url) : null;
     }
 
-    private function discardAbandonedCopies(): void
+    public function discardAbandonedCopies(): void
     {
         $oldest = now()->subSeconds((int) config('media.jobs.lock_seconds'))->timestamp;
 

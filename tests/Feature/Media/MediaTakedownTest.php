@@ -195,6 +195,18 @@ it('touches no file when the change to the database is rolled back', function ()
         ->and(Storage::disk('local')->exists('avatars/a.jpg'))->toBeTrue();
 });
 
+it('never loses a file when a local disk cannot save its hidden copy', function () {
+    $agent = takedownAgent();
+    [, $media, $listings] = propertyWithPhoto($agent);
+    $path = MediaPipeline::variantPath($media, 400, 'webp');
+    Storage::disk('local')->makeDirectory("concealed/{$path}");
+
+    rescue(fn () => app(ListingService::class)->archive($listings[0]), report: false);
+
+    expect(Storage::disk('public')->exists($path))->toBeTrue()
+        ->and($media->fresh()->files_pending_since)->not->toBeNull();
+});
+
 it('restores the same bytes rather than re-encoding', function () {
     $agent = takedownAgent();
     [, $media, $listings] = propertyWithPhoto($agent);

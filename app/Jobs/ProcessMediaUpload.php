@@ -24,6 +24,8 @@ class ProcessMediaUpload implements ShouldQueue
 
     public int $maxExceptions;
 
+    public bool $countCrashesAsExceptions = true;
+
     public function __construct(public readonly Media $media)
     {
         $this->tries = (int) config('media.jobs.tries');

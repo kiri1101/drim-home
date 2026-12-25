@@ -114,6 +114,7 @@ class ListingService
     private function changeStatus(MarketActivity $listing, MarketActivityStatus $status): void
     {
         DB::transaction(function () use ($listing, $status): void {
+            Property::query()->whereKey($listing->property_id)->lockForUpdate()->first();
             $listing->update(['status' => $status->value]);
             $this->mediaVisibility->syncForListing($listing);
         });

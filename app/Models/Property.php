@@ -70,6 +70,11 @@ class Property extends Model
         return $this->morphMany(Media::class, 'mediable');
     }
 
+    public static function lockAllOwnedBy(int $ownerId): void
+    {
+        self::query()->where('owner_id', $ownerId)->orderBy('id')->lockForUpdate()->pluck('id');
+    }
+
     public function isLive(): bool
     {
         return $this->marketActivities()

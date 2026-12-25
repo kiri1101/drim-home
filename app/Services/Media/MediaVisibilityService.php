@@ -58,7 +58,13 @@ class MediaVisibilityService
         DB::transaction(function () use ($media, $visible): void {
             $current = Media::query()->whereKey($media->getKey())->lockForUpdate()->first();
 
-            if ($current === null || $this->shouldBeVisible($current) !== $visible) {
+            if ($current === null) {
+                return;
+            }
+
+            if ($this->shouldBeVisible($current) !== $visible) {
+                $current->forceFill(['files_pending_since' => $current->files_pending_since ?? now()])->save();
+
                 return;
             }
 

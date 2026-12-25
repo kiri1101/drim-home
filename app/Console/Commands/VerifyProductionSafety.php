@@ -116,6 +116,13 @@ class VerifyProductionSafety extends Command
             $this->warn('[WARN] The cache\'s Redis instance has no maxmemory cap: every distinct search adds entries. Set maxmemory with maxmemory-policy allkeys-lru.');
         }
 
+        if (! $this->queueRunsInTheBackground()) {
+            $this->error('[FAIL] QUEUE_CONNECTION does not hand jobs to a worker. People would wait for file storage and emails, and a failed job would not run again: use database.');
+            $failed = true;
+        } else {
+            $this->info('[PASS] Jobs go to a queue worker.');
+        }
+
         $storageProblems = $storage->problems();
 
         foreach ($storageProblems as $storageProblem) {
@@ -147,6 +154,13 @@ class VerifyProductionSafety extends Command
         $this->info('All production safety checks passed.');
 
         return self::SUCCESS;
+    }
+
+    private function queueRunsInTheBackground(): bool
+    {
+        $driver = config('queue.connections.'.config('queue.default').'.driver');
+
+        return in_array($driver, ['database', 'redis', 'sqs', 'beanstalkd'], true);
     }
 
     private function reverbSecretIsUnsafe(): bool

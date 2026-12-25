@@ -169,6 +169,23 @@ it('ends hidden when the listing is archived again while its files are being sho
         ->and($this->photo->fresh()->files_pending_since)->toBeNull();
 });
 
+it('stays marked as waiting when a job that lost its lock overtook another one', function (): void {
+    app(ListingService::class)->archive($this->listing);
+    $this->private->beforeWrite = function (): void {
+        republish($this->listing);
+        settle($this->photo);
+    };
+
+    settle($this->photo);
+
+    expect($this->photo->fresh()->files_pending_since)->not->toBeNull();
+    settle($this->photo);
+
+    expect($this->public->paths())->toHaveCount(6)
+        ->and($this->private->paths())->toBe([])
+        ->and($this->photo->fresh()->variantUrls())->toHaveCount(6);
+});
+
 it('asks again for hidden files while the previous request to show them is still open', function (): void {
     app(ListingService::class)->archive($this->listing);
     settle($this->photo);

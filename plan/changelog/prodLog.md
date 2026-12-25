@@ -10,6 +10,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 **One migration. The queue worker and the scheduler must be running,** or photos of hidden listings stay public. Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
 
+- `QUEUE_CONNECTION` must be `database`. `app:verify-production-safety` now refuses `sync`.
 - A republished listing shows its photos a few seconds later than its text.
 - The log warning "Photo files were still waiting to be hidden or shown" means storage was failing: check R2.
 - `php artisan queue:retry` restarts a file deletion that failed for a whole day (`php artisan queue:failed` lists them).

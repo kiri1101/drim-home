@@ -121,6 +121,11 @@ arbitrary origin, which cannot occur here.
 
 ## `config/filesystems.php`
 
+**`'throw' => true,`**
+
+Local disks raise an error when a save or a delete fails, like the R2 ones.
+Otherwise moving a photo on a full disk would delete it and report success.
+
 **`$r2 = static fn (string $bucket): array => [`**
 
 Three buckets with three keys: `r2_public`, `r2_private`, `r2_identity`. R2 has
