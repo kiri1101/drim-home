@@ -4,6 +4,14 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Opening an identity document is logged (#294)
+
+### TL;DR
+
+**No migration, no new variable.** `verification_audit_logs` now also gets a line for each identity document an admin opens, so it grows faster.
+
+---
+
 ## [2026-12-25] Admin identity queue: longest wait first, and one request on its own (#291)
 
 ### TL;DR

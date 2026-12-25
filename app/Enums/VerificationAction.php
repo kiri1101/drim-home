@@ -10,6 +10,7 @@ enum VerificationAction: string
     case APPROVED = 'approved';
     case REJECTED = 'rejected';
     case RESUBMITTED = 'resubmitted';
+    case VIEWED = 'viewed';
 
     public function label(): string
     {
@@ -18,6 +19,7 @@ enum VerificationAction: string
             self::APPROVED => 'Approved',
             self::REJECTED => 'Rejected',
             self::RESUBMITTED => 'Resubmitted',
+            self::VIEWED => 'Viewed',
         };
     }
 }

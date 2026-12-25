@@ -4,6 +4,16 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Opening an identity document is logged (#294)
+
+**Scope:** `VerificationController`, `VerificationService`, `VerificationAction`, `DocumentViewLogTest` (new).
+
+- Each time an admin opens the front, the back or the photo, `verification_audit_logs` gets a `viewed` line with the admin, the file and the IP address.
+- The line is written first. If it can't be written, the file is not sent.
+- A file missing from storage answers 404. It answered 500.
+
+---
+
 ## [2026-12-25] Admin identity queue: longest wait first, and one request on its own (#291)
 
 **Scope:** `VerificationService`, `VerificationController`, `routes/api.php`, `AdminVerificationQueueTest` (new).
