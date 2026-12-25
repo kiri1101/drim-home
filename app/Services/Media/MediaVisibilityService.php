@@ -5,22 +5,22 @@ declare(strict_types=1);
 namespace App\Services\Media;
 
 use App\Enums\MarketActivityStatus;
+use App\Jobs\SettlePhotoFiles;
 use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Property;
-use Illuminate\Support\Facades\Storage;
+use App\Services\Listing\CatalogueCache;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\DB;
 
 class MediaVisibilityService
 {
-    public function __construct(private MediaFiles $files) {}
+    public function __construct(private MediaFiles $files, private CatalogueCache $catalogue) {}
 
     public function syncForListing(MarketActivity $listing): void
     {
-        $listingIsVisible = $listing->status === MarketActivityStatus::ACTIVE;
-
-        foreach ($listing->media as $media) {
-            $this->apply($media, $listingIsVisible);
-        }
+        $this->request($listing, $listing->status === MarketActivityStatus::ACTIVE);
 
         if ($listing->property !== null) {
             $this->syncForProperty($listing->property);
@@ -29,20 +29,13 @@ class MediaVisibilityService
 
     public function syncForProperty(Property $property): void
     {
-        $visible = $property->marketActivities()
-            ->where('status', MarketActivityStatus::ACTIVE->value)
-            ->exists();
-
-        foreach ($property->media as $media) {
-            $this->apply($media, $visible);
-        }
+        $this->request($property, $property->isLive());
     }
 
     public function syncForAgent(int $agentId): void
     {
         Property::query()
             ->where('owner_id', $agentId)
-            ->with('media')
             ->chunkById(100, function ($properties): void {
                 foreach ($properties as $property) {
                     $this->syncForProperty($property);
@@ -50,56 +43,104 @@ class MediaVisibilityService
             });
     }
 
-    private function apply(Media $media, bool $shouldBeVisible): void
+    public function settle(Media $media): void
     {
-        if (! $media->isProcessed()) {
+        $visible = $this->shouldBeVisible($media);
+
+        if ($media->files_pending_since === null || $visible === null) {
             return;
         }
 
-        $isConcealed = $media->concealed_at !== null;
-
-        if ($shouldBeVisible === ! $isConcealed) {
-            return;
-        }
-
-        $shouldBeVisible ? $this->reveal($media) : $this->conceal($media);
-    }
-
-    private function conceal(Media $media): void
-    {
         if (! $media->isPooled()) {
-            $public = Storage::disk(config('media.disks.derivatives'));
-            $private = Storage::disk(config('media.disks.originals'));
-
-            foreach ($this->files->variantPaths($media) as $path) {
-                if (! $public->exists($path)) {
-                    continue;
-                }
-
-                $private->put(MediaFiles::CONCEALED_PREFIX.$path, $public->get($path));
-                $public->delete($path);
-            }
+            $visible ? $this->showFiles($media) : $this->hideFiles($media);
         }
 
-        $media->forceFill(['concealed_at' => now()])->save();
+        DB::transaction(function () use ($media, $visible): void {
+            $current = Media::query()->whereKey($media->getKey())->lockForUpdate()->first();
+
+            if ($current === null || $this->shouldBeVisible($current) !== $visible) {
+                return;
+            }
+
+            $current->forceFill([
+                'concealed_at' => $visible ? null : ($current->concealed_at ?? now()),
+                'files_pending_since' => null,
+            ])->save();
+        });
     }
 
-    private function reveal(Media $media): void
+    public function retryWaiting(): int
     {
-        $public = Storage::disk(config('media.disks.derivatives'));
-        $private = Storage::disk(config('media.disks.originals'));
+        $retried = 0;
 
-        foreach ($this->files->variantPaths($media) as $path) {
-            $parked = MediaFiles::CONCEALED_PREFIX.$path;
+        Media::query()
+            ->where('files_pending_since', '<', now()->subMinutes((int) config('media.jobs.stale_after_minutes')))
+            ->chunkById(100, function ($photos) use (&$retried): void {
+                foreach ($photos as $photo) {
+                    SettlePhotoFiles::dispatch($photo);
+                    $retried++;
+                }
+            });
 
-            if (! $private->exists($parked)) {
-                continue;
-            }
+        return $retried;
+    }
 
-            $public->put($path, $private->get($parked));
-            $private->delete($parked);
+    private function request(Property|MarketActivity $owner, bool $visible): void
+    {
+        $changed = $visible
+            ? $this->processedPhotosOf($owner)->whereNotNull('concealed_at')->update(['files_pending_since' => now()])
+            : $this->processedPhotosOf($owner)
+                ->where(fn (Builder $q) => $q->whereNull('concealed_at')->orWhereNotNull('files_pending_since'))
+                ->update(['concealed_at' => now(), 'files_pending_since' => now()]);
+
+        if ($changed === 0) {
+            return;
         }
 
-        $media->forceFill(['concealed_at' => null])->save();
+        $this->catalogue->bump(CatalogueCache::LISTINGS);
+
+        $this->processedPhotosOf($owner)
+            ->whereNotNull('files_pending_since')
+            ->each(fn (Media $photo) => SettlePhotoFiles::dispatch($photo));
+    }
+
+    private function processedPhotosOf(Property|MarketActivity $owner): Builder
+    {
+        return Media::query()->whereMorphedTo('mediable', $owner)->whereNotNull('processed_at');
+    }
+
+    private function shouldBeVisible(Media $media): ?bool
+    {
+        $live = MarketActivity::query()->where('status', MarketActivityStatus::ACTIVE->value);
+
+        return match ($media->mediable_type) {
+            Property::class => $live->where('property_id', $media->mediable_id)->exists(),
+            MarketActivity::class => $live->whereKey($media->mediable_id)->exists(),
+            default => null,
+        };
+    }
+
+    private function hideFiles(Media $media): void
+    {
+        foreach ($this->files->variantPaths($media) as $path) {
+            $this->move($this->files->derivatives(), $path, $this->files->originals(), MediaFiles::CONCEALED_PREFIX.$path);
+        }
+    }
+
+    private function showFiles(Media $media): void
+    {
+        foreach ($this->files->variantPaths($media) as $path) {
+            $this->move($this->files->originals(), MediaFiles::CONCEALED_PREFIX.$path, $this->files->derivatives(), $path);
+        }
+    }
+
+    private function move(Filesystem $from, string $source, Filesystem $to, string $target): void
+    {
+        if (! $from->exists($source)) {
+            return;
+        }
+
+        $to->put($target, $from->get($source));
+        $from->delete($source);
     }
 }

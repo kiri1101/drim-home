@@ -4,6 +4,18 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Photo files are hidden, shown and deleted in the background (#303)
+
+### TL;DR
+
+**One migration. The queue worker and the scheduler must be running,** or photos of hidden listings stay public. Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
+
+- A republished listing shows its photos a few seconds later than its text.
+- The log warning "Photo files were still waiting to be hidden or shown" means storage was failing: check R2.
+- `php artisan queue:retry` restarts a file deletion that failed for a whole day (`php artisan queue:failed` lists them).
+
+---
+
 ## [2026-12-25] File storage is ready for Cloudflare R2 (#300, #182, #178)
 
 ### TL;DR
@@ -13,7 +25,6 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 - Create a public, a private and an identity bucket, with one API token per bucket, limited to it.
 - Connect a domain to the public bucket only.
 - Set the five `*_DISK` variables, `R2_ENDPOINT`, `R2_PUBLIC_URL`, and for each bucket its name and key. `app:verify-production-safety` fails until they are right.
-- **Do #303 before launch:** hiding photos on R2 is slow and isn't retried.
 - A server that already holds uploads: move `storage/app/public/properties` and `storage/app/public/avatars` to `storage/app/private`.
 
 ---

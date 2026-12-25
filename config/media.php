@@ -12,6 +12,16 @@ return [
         'derivatives' => env('MEDIA_DERIVATIVES_DISK', 'public'),
     ],
 
+    'jobs' => [
+        'tries' => (int) env('MEDIA_JOB_TRIES', 15),
+        'process_backoff' => [10, 60],
+        'settle_backoff' => [10, 60, 300, 900],
+        'delete_backoff' => [60, 600, 3600, 21600, 43200],
+        'lock_seconds' => (int) env('MEDIA_JOB_LOCK_SECONDS', 120),
+        'lock_wait_seconds' => (int) env('MEDIA_JOB_LOCK_WAIT_SECONDS', 30),
+        'stale_after_minutes' => (int) env('MEDIA_JOB_STALE_AFTER_MINUTES', 30),
+    ],
+
     'widths' => [400, 800, 1600],
 
     'formats' => ['webp', 'jpg'],

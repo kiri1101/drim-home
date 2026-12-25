@@ -6,6 +6,7 @@ namespace App\Jobs;
 
 use App\Enums\MediaType;
 use App\Exceptions\Media\UnprocessableImageException;
+use App\Jobs\Middleware\OnePhotoAtATime;
 use App\Models\Media;
 use App\Services\Media\MediaFiles;
 use App\Services\Media\MediaPipeline;
@@ -17,16 +18,40 @@ class ProcessMediaUpload implements ShouldQueue
 {
     use Queueable;
 
-    public int $tries = 3;
+    public bool $deleteWhenMissingModels = true;
 
-    public array $backoff = [10, 60];
+    public int $tries;
 
-    public function __construct(public readonly Media $media) {}
+    public int $maxExceptions;
+
+    public function __construct(public readonly Media $media)
+    {
+        $this->tries = (int) config('media.jobs.tries');
+        $this->maxExceptions = count($this->backoff()) + 1;
+    }
+
+    public function backoff(): array
+    {
+        return config('media.jobs.process_backoff');
+    }
+
+    public function middleware(): array
+    {
+        return [new OnePhotoAtATime($this->media->uuid)];
+    }
 
     public function handle(MediaPipeline $pipeline, MediaFiles $files): void
     {
+        $media = $this->media->fresh();
+
+        if ($media === null) {
+            $files->delete($this->media);
+
+            return;
+        }
+
         try {
-            $pipeline->process($this->media);
+            $pipeline->process($media);
         } catch (UnprocessableImageException $e) {
             Log::warning('Media upload could not be processed', [
                 'media_uuid' => $this->media->uuid,

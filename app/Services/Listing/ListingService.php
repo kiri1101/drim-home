@@ -79,9 +79,8 @@ class ListingService
             $this->mediaGate->assertPublishable($listing->load(['media', 'property.media']));
 
             $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
+            $this->mediaVisibility->syncForListing($listing);
         });
-
-        $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
 
         return $listing->fresh();
     }
@@ -96,9 +95,7 @@ class ListingService
             ? MarketActivityStatus::RENTED
             : MarketActivityStatus::SOLD;
 
-        $listing->update(['status' => $concluded->value]);
-
-        $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
+        $this->changeStatus($listing, $concluded);
 
         return $listing->fresh();
     }
@@ -109,11 +106,17 @@ class ListingService
             throw new BusinessRuleException('This listing is already archived.', 'LISTING_ALREADY_ARCHIVED');
         }
 
-        $listing->update(['status' => MarketActivityStatus::ARCHIVED->value]);
-
-        $this->mediaVisibility->syncForListing($listing->fresh()->load(['media', 'property.media']));
+        $this->changeStatus($listing, MarketActivityStatus::ARCHIVED);
 
         return $listing->fresh();
+    }
+
+    private function changeStatus(MarketActivity $listing, MarketActivityStatus $status): void
+    {
+        DB::transaction(function () use ($listing, $status): void {
+            $listing->update(['status' => $status->value]);
+            $this->mediaVisibility->syncForListing($listing);
+        });
     }
 
     public function delete(MarketActivity $listing): void

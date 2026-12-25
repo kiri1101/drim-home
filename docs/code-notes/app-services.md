@@ -1529,6 +1529,11 @@ source is copied to a temporary file, on every kind of disk, and deleted when
 the work ends or fails. A copy of the wrong size stops the job: half a JPEG
 still decodes, with a grey lower part.
 
+**`discardAbandonedCopies()`**
+
+A killed worker leaves its copy, with the GPS position. The next job on that
+server removes copies older than any running job.
+
 **`hidden: $media->concealed_at !== null`**
 
 A job can run again after its photo was hidden. The sizes then go to
@@ -1592,23 +1597,39 @@ Re-evaluate every property this agent owns.
 Used by the bulk paths — revocation, the quota sweep, a ban — which change
 many listings in one statement and cannot report per-property granularity.
 
-**`if (! $media->isProcessed()) {`**
+## Two marks (#303)
+
+- `concealed_at`: visitors get no address for this photo. Set at once when a
+  listing goes down, and cleared only when the files are public again.
+- `files_pending_since`: the files haven't followed yet. It is saved in the same
+  transaction as the listing change, so a crash can't lose the request.
+
+On R2, moving one photo takes 24 requests. `SettlePhotoFiles` makes them, and
+`media:settle-files` retries hourly what is still waiting.
+
+**`orWhereNotNull('files_pending_since')`**
+
+A job may be about to finish showing these photos. This update then waits for
+its row lock and hides them again. Without it, they would stay public.
+
+**`processedPhotosOf()`**
 
 Nothing to move until the pipeline has produced derivatives. An upload
 still waiting on the queue is not an error here.
 
-**`conceal()`**
+**`settle()`**
 
-Move derivatives off the public disk.
+The row is locked and the listing read again after the move. If the listing
+changed meanwhile, the mark stays: that change sent its own job.
+
+A pooled demo row shares its files with thousands of others, so hiding it is
+the flag alone (Phase C1).
+
+**`hideFiles()`**
 
 Moved, not deleted: restoring a wrongly-suspected agent then costs a file
-move rather than re-encoding their entire catalogue — which is the same
-reasoning that makes {@see AgentPublishingService::restore()}
-cheap enough to actually use.
-
-A pooled demo row shares its files with thousands of others, so hiding it
-is the flag alone (Phase C1). `reveal()` needs no such guard: it only
-restores files that a conceal parked, and a pooled conceal parks none.
+move rather than re-encoding their entire catalogue, which is what makes
+{@see AgentPublishingService::restore()} cheap enough to actually use.
 
 **`variantPaths()`**
 
@@ -2749,7 +2770,9 @@ Every place a photo's files can be: the upload, the public sizes, their parked
 copies under `concealed/`, and the original. Deleting a photo used to remove
 the upload only, which the pipeline had already discarded (#202).
 
-**`delete()`**
+**`pathsByDisk()`**
+
+The public files come first: they matter most if a deletion stops halfway.
 
 A demo photo shares its files with many rows (`pool_key`), so they are never
 deleted with one row.

@@ -183,8 +183,21 @@ class MediaPipeline
         return $uploads->exists($media->url) ? $this->copyToServer($uploads, $media->url) : null;
     }
 
+    private function discardAbandonedCopies(): void
+    {
+        $oldest = now()->subSeconds((int) config('media.jobs.lock_seconds'))->timestamp;
+
+        foreach (File::glob(sys_get_temp_dir().'/media-*') as $copy) {
+            if ((int) @filemtime($copy) < $oldest) {
+                File::delete($copy);
+            }
+        }
+    }
+
     private function copyToServer(Filesystem $disk, string $path): string
     {
+        $this->discardAbandonedCopies();
+
         $stream = $disk->readStream($path);
         $copy = (string) tempnam(sys_get_temp_dir(), 'media-');
 

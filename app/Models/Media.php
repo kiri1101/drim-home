@@ -39,6 +39,7 @@ class Media extends Model
             'processed_at' => 'datetime',
             'processing_failed_at' => 'datetime',
             'concealed_at' => 'datetime',
+            'files_pending_since' => 'datetime',
             'exif_captured_at' => 'datetime',
             'sharpness' => 'float',
             'width' => 'integer',

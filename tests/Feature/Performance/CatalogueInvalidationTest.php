@@ -17,6 +17,7 @@ use App\Services\Listing\CatalogueCache;
 use App\Services\Listing\ListingService;
 use App\Services\Listing\ListingTakedownService;
 use App\Services\Listing\PropertyService;
+use App\Services\Media\MediaVisibilityService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Cache\ArrayStore;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -24,6 +25,7 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 
 uses(RefreshDatabase::class);
@@ -123,6 +125,15 @@ it('empties the listings cache when a photo is added, concealed or removed', fun
 
     expectToEmpty(CatalogueCache::LISTINGS, fn () => $media->forceFill(['concealed_at' => now()])->save());
     expectToEmpty(CatalogueCache::LISTINGS, fn () => $media->delete());
+});
+
+it('empties the listings cache when photos are hidden in one bulk statement', function (): void {
+    Queue::fake();
+    $property = Property::factory()->create();
+    Media::factory()->create(['mediable_type' => Property::class, 'mediable_id' => $property->id])
+        ->forceFill(['processed_at' => now()])->save();
+
+    expectToEmpty(CatalogueCache::LISTINGS, fn () => app(MediaVisibilityService::class)->syncForProperty($property));
 });
 
 it('empties the listings cache when a location is renamed', function (): void {

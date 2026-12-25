@@ -137,6 +137,15 @@ Docs available at /docs/api (local: open, test: admin-only, production: disabled
 
 Optional: `API_VERSION=1.0.0`
 
+## `MEDIA_JOB_TRIES`, `MEDIA_JOB_LOCK_SECONDS`, `MEDIA_JOB_LOCK_WAIT_SECONDS`, `MEDIA_JOB_STALE_AFTER_MINUTES`
+
+Optional. Photo files are hidden, shown and deleted by queued jobs (#303), so a queue worker and the scheduler must run.
+
+- `MEDIA_JOB_TRIES` (15): attempts per job, waiting included
+- `MEDIA_JOB_LOCK_SECONDS` (120): how long one job may hold a photo. Keep it above the worker's timeout and `DB_QUEUE_RETRY_AFTER`
+- `MEDIA_JOB_LOCK_WAIT_SECONDS` (30): wait before trying a busy photo again
+- `MEDIA_JOB_STALE_AFTER_MINUTES` (30): age at which the hourly sweep retries a photo
+
 ## `MEDIA_UPLOADS_DISK`, `MEDIA_ORIGINALS_DISK`, `MEDIA_DERIVATIVES_DISK`, `CHAT_DISK`, `VERIFICATION_DISK`
 
 Where each kind of file is kept. On a developer's PC: `local` (private) and, for

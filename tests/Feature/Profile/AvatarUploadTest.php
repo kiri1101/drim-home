@@ -19,7 +19,7 @@ beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
     Storage::fake('local');
     Storage::fake('public');
-    Queue::fake();
+    Queue::fake([ProcessMediaUpload::class]);
 });
 
 function avatarFile(string $name = 'me.jpg', int $kilobytes = 200): UploadedFile

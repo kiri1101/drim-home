@@ -49,29 +49,41 @@ class MediaFiles
 
     public function delete(Media $media): void
     {
-        if ($media->url !== null && $media->url !== '') {
-            Storage::disk(config('media.disks.uploads'))->delete($media->url);
-        }
-
-        if ($media->isPooled()) {
-            return;
-        }
-
-        $paths = $this->variantPaths($media);
-
-        $this->derivatives()->delete($paths);
-        $this->originals()->delete([
-            MediaPipeline::originalPath($media),
-            ...array_map(fn (string $path): string => self::CONCEALED_PREFIX.$path, $paths),
-        ]);
+        $this->remove($this->pathsByDisk($media));
     }
 
-    private function derivatives(): Filesystem
+    public function pathsByDisk(Media $media): array
+    {
+        $upload = $media->url !== null && $media->url !== '' ? [$media->url] : [];
+        $variants = $media->isPooled() ? [] : $this->variantPaths($media);
+        $private = $media->isPooled() ? [] : [
+            MediaPipeline::originalPath($media),
+            ...array_map(fn (string $path): string => self::CONCEALED_PREFIX.$path, $variants),
+        ];
+
+        $paths = [];
+
+        foreach (['derivatives' => $variants, 'uploads' => $upload, 'originals' => $private] as $kind => $files) {
+            $disk = config("media.disks.{$kind}");
+            $paths[$disk] = [...($paths[$disk] ?? []), ...$files];
+        }
+
+        return $paths;
+    }
+
+    public function remove(array $pathsByDisk): void
+    {
+        foreach ($pathsByDisk as $disk => $paths) {
+            Storage::disk($disk)->delete($paths);
+        }
+    }
+
+    public function derivatives(): Filesystem
     {
         return Storage::disk(config('media.disks.derivatives'));
     }
 
-    private function originals(): Filesystem
+    public function originals(): Filesystem
     {
         return Storage::disk(config('media.disks.originals'));
     }

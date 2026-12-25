@@ -13,11 +13,13 @@ use App\Services\Admin\AgentPublishingService;
 use App\Services\Admin\UserModerationService;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
+use App\Services\Listing\MediaService;
 use App\Services\Media\MediaPipeline;
 use App\Services\Media\MediaVisibilityService;
 use App\Services\Report\ReportService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
@@ -171,6 +173,26 @@ it('brings photos back when a listing is published again', function () {
 
     expect(derivativesVisible($media))->toBeTrue()
         ->and($media->fresh()->concealed_at)->toBeNull();
+});
+
+it('touches no file when the change to the database is rolled back', function () {
+    $agent = takedownAgent();
+    [, $media, $listings] = propertyWithPhoto($agent);
+    $avatar = $agent->profile->media()->create(['type' => 'image', 'url' => 'avatars/a.jpg', 'mime_type' => 'image/jpeg', 'size' => 1, 'is_primary' => false, 'order' => 0]);
+    Storage::disk('local')->put('avatars/a.jpg', 'bytes');
+
+    rescue(fn () => DB::transaction(function () use ($listings, $avatar): void {
+        app(ListingService::class)->archive($listings[0]);
+        app(MediaService::class)->delete($avatar);
+
+        throw new RuntimeException('rolled back');
+    }), report: false);
+
+    expect(derivativesVisible($media))->toBeTrue()
+        ->and($media->fresh()->concealed_at)->toBeNull()
+        ->and($media->fresh()->files_pending_since)->toBeNull()
+        ->and(Media::query()->whereKey($avatar->id)->exists())->toBeTrue()
+        ->and(Storage::disk('local')->exists('avatars/a.jpg'))->toBeTrue();
 });
 
 it('restores the same bytes rather than re-encoding', function () {

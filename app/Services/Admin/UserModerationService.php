@@ -72,21 +72,23 @@ class UserModerationService
 
     private function archiveListings(User $target): int
     {
-        $archived = DB::table('market_activities')
-            ->where('user_id', $target->id)
-            ->where('status', MarketActivityStatus::ACTIVE->value)
-            ->whereNull('deleted_at')
-            ->update([
-                'status' => MarketActivityStatus::ARCHIVED->value,
-                'updated_at' => now(),
-            ]);
+        return DB::transaction(function () use ($target): int {
+            $archived = DB::table('market_activities')
+                ->where('user_id', $target->id)
+                ->where('status', MarketActivityStatus::ACTIVE->value)
+                ->whereNull('deleted_at')
+                ->update([
+                    'status' => MarketActivityStatus::ARCHIVED->value,
+                    'updated_at' => now(),
+                ]);
 
-        if ($archived > 0) {
-            $this->catalogue->bump(CatalogueCache::LISTINGS);
-            $this->mediaVisibility->syncForAgent($target->id);
-        }
+            if ($archived > 0) {
+                $this->catalogue->bump(CatalogueCache::LISTINGS);
+                $this->mediaVisibility->syncForAgent($target->id);
+            }
 
-        return $archived;
+            return $archived;
+        });
     }
 
     public function reactivate(User $target, User $admin): User

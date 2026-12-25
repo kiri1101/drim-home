@@ -194,6 +194,12 @@ Written by App\Services\Monitoring\QueryMonitor; thresholds in config/monitoring
 
 ## `config/media.php`
 
+**`'jobs' => [`**
+
+The jobs that handle photo files (#303). Each `*_backoff` list holds the seconds
+before each retry; one more failure than its length ends the job. `tries` also
+counts the times a job waited for another one on the same photo.
+
 **`'driver' => env('MEDIA_IMAGE_DRIVER', 'gd'),`**
 
 Image driver
