@@ -1169,3 +1169,10 @@ proposals rejoin the list they came from.
 
 Nullable, because older tokens and direct API clients have no device id. No
 index: a lookup always names the user, and one user has few tokens.
+
+## `database/migrations/2026_12_25_110000_split_room_property_type.php`
+
+Existing rooms become "Chambre simple", whose meaning is the old description
+of "Room". An agent changes a listing to "Chambre moderne" by hand: nothing in
+the data tells them apart. On an empty database it does nothing, and the
+seeder creates both types.

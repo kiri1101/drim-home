@@ -65,7 +65,8 @@ class DemoContentSeeder extends Seeder
     ];
 
     private const TYPE_NOUNS = [
-        'Room' => 'Chambre',
+        'Chambre simple' => 'Chambre simple',
+        'Chambre moderne' => 'Chambre moderne',
         'Studio' => 'Studio',
         'Apartment' => 'Appartement',
         'House' => 'Maison',
@@ -114,7 +115,8 @@ class DemoContentSeeder extends Seeder
     ];
 
     private const FIXED_BEDROOMS = [
-        'Room' => 1,
+        'Chambre simple' => 1,
+        'Chambre moderne' => 1,
         'Studio' => 0,
         'Land' => 0,
         'Commercial' => 0,
@@ -207,7 +209,9 @@ class DemoContentSeeder extends Seeder
     private function seedCatalogue(Plan $plan): void
     {
         $neighbourhoods = Location::query()->where('type', LocationType::Neighborhood)->orderBy('id')->get();
-        $propertyTypes = PropertyType::query()->orderBy('id')->get();
+        [$modernRooms, $propertyTypes] = PropertyType::query()->orderBy('id')->get()
+            ->partition(fn (PropertyType $type): bool => $type->name === 'Chambre moderne');
+        $propertyTypes = $propertyTypes->values();
         $amenities = Amenity::query()->orderBy('id')->pluck('id')->all();
 
         $hot = $neighbourhoods->take(4);
@@ -226,6 +230,10 @@ class DemoContentSeeder extends Seeder
                 : $rest[(intdiv($i, 10) + $slot) % max(1, $rest->count())];
 
             $propertyType = $propertyTypes[$i % $propertyTypes->count()];
+
+            if ($propertyType->name === 'Chambre simple' && intdiv($i, $propertyTypes->count()) % 2 === 1) {
+                $propertyType = $modernRooms->first() ?? $propertyType;
+            }
 
             $property = Property::factory()->create([
                 'owner_id' => $agent->id,

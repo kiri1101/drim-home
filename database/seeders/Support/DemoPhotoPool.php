@@ -20,7 +20,8 @@ final class DemoPhotoPool
         'Apartment' => 'exterior-apartment',
         'House' => 'exterior-house',
         'Studio' => 'exterior-small',
-        'Room' => 'exterior-small',
+        'Chambre simple' => 'exterior-small',
+        'Chambre moderne' => 'exterior-small',
     ];
 
     private const WHOLE_TYPE = ['Land' => 'land', 'Commercial' => 'commercial', 'Industrial' => 'industrial'];

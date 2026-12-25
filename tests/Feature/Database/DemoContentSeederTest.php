@@ -224,14 +224,18 @@ it('balances sale listings evenly across property types', function (): void {
 
     $salesPerType = DB::table('market_activities')
         ->join('properties', 'properties.id', '=', 'market_activities.property_id')
+        ->join('property_types', 'property_types.id', '=', 'properties.property_type_id')
         ->where('market_activities.type', 'sale')
-        ->groupBy('properties.property_type_id')
-        ->selectRaw('properties.property_type_id, count(*) as sales')
-        ->pluck('sales', 'property_type_id')
+        ->groupBy('property_types.name')
+        ->selectRaw('property_types.name, count(*) as sales')
+        ->pluck('sales', 'name')
+        ->sortKeys()
         ->all();
 
-    expect($salesPerType)->toHaveCount(7)
-        ->and(array_values($salesPerType))->each->toBe(8);
+    expect($salesPerType)->toBe([
+        'Apartment' => 8, 'Chambre moderne' => 4, 'Chambre simple' => 4, 'Commercial' => 8,
+        'House' => 8, 'Industrial' => 8, 'Land' => 8, 'Studio' => 8,
+    ]);
 });
 
 it('seeds both rent and sale listings', function (): void {
@@ -402,7 +406,7 @@ it('writes its copy in French, with typographic apostrophes', function (): void 
 
     $titles = Property::query()->pluck('title');
 
-    expect($titles)->each->toMatch('/^(Chambre|Studio|Appartement|Maison|Terrain|Local commercial|Entrepôt) à /u');
+    expect($titles)->each->toMatch('/^(Chambre simple|Chambre moderne|Studio|Appartement|Maison|Terrain|Local commercial|Entrepôt) à /u');
 
     $copy = $titles
         ->merge(Property::query()->pluck('description'))
