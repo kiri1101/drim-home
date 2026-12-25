@@ -74,5 +74,6 @@ in HKCU:\Software\Classes\AppUserModelId\... and swap it in below.
 
 - `APP_LOCALE`: The shipped locale (#223), whatever a developer's .env says.
 - `CACHE_LIMITER_STORE`: The limiter's counters stay in the array store, flushed between tests like the cache (#201).
+- `FILESYSTEM_DISK`, `MEDIA_*_DISK`, `CHAT_DISK`, `VERIFICATION_DISK`: Local disks, so a developer's .env can never send test files to a real bucket (#300).
 - `REDIS_DB`: Redis databases of their own, so a test's flush never wipes a developer's cache (Phase C1).
 - `SLOW_QUERY_THRESHOLD_MS`: High, so the suite's own migrations and fixtures stay out of storage/logs/slow-queries; QueryMonitoringTest sets its own (#229).

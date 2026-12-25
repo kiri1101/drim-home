@@ -17,6 +17,7 @@ beforeEach(function () {
 });
 
 it('uploads media for a property', function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $agent = User::factory()->withRole('agent')->create();
@@ -36,6 +37,7 @@ it('uploads media for a property', function () {
 });
 
 it('sets first uploaded image as primary', function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $agent = User::factory()->withRole('agent')->create();
@@ -52,6 +54,7 @@ it('sets first uploaded image as primary', function () {
 });
 
 it('forbids uploading media to another agents property', function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $agent = User::factory()->withRole('agent')->create();
@@ -66,6 +69,7 @@ it('forbids uploading media to another agents property', function () {
 });
 
 it('sets a media item as primary', function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $agent = User::factory()->withRole('agent')->create();
@@ -84,19 +88,20 @@ it('sets a media item as primary', function () {
 });
 
 it('deletes a media item', function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $agent = User::factory()->withRole('agent')->create();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
     $media = Media::factory()->forProperty($property)->create(['url' => 'test/photo.jpg']);
 
-    Storage::disk('public')->put('test/photo.jpg', 'fake-content');
+    Storage::disk('local')->put('test/photo.jpg', 'fake-content');
 
     $response = $this->actingAs($agent)->deleteJson("/api/v1/media/{$media->uuid}");
 
     $response->assertNoContent();
     $this->assertDatabaseMissing('media', ['id' => $media->id]);
-    Storage::disk('public')->assertMissing('test/photo.jpg');
+    Storage::disk('local')->assertMissing('test/photo.jpg');
 });
 
 it('forbids deleting another agents media', function () {
@@ -111,6 +116,7 @@ it('forbids deleting another agents media', function () {
 });
 
 it('validates file types on upload', function () {
+    Storage::fake('local');
     Storage::fake('public');
 
     $agent = User::factory()->withRole('agent')->create();

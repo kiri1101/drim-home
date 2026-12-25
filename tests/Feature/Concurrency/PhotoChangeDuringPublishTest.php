@@ -37,7 +37,7 @@ function draftOnItsProperty(): array
 function photoOn(Property $property, bool $primary = false): Media
 {
     $path = 'properties/'.$property->uuid.'/'.fake()->uuid().'.jpg';
-    Storage::disk('public')->put($path, 'bytes');
+    Storage::disk('local')->put($path, 'bytes');
 
     return $property->media()->create([
         'type' => 'image', 'url' => $path, 'mime_type' => 'image/jpeg',
@@ -90,7 +90,7 @@ it('refuses a photo delete whose listing went live after the freeze check, and k
         ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
 
     expect(Media::query()->whereKey($photo->id)->exists())->toBeTrue();
-    Storage::disk('public')->assertExists($photo->url);
+    Storage::disk('local')->assertExists($photo->url);
 });
 
 it('refuses a new cover photo whose listing went live after the freeze check', function () {
@@ -123,7 +123,7 @@ it('refuses an upload whose listing went live after the freeze check, and stores
         ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
 
     expect($property->media()->count())->toBe(0)
-        ->and(Storage::disk('public')->allFiles())->toBe([]);
+        ->and(Storage::disk('local')->allFiles())->toBe([]);
 });
 
 it('locks the property before the publish reads its photos', function () {

@@ -3,15 +3,24 @@
 declare(strict_types=1);
 
 use App\Exceptions\Media\UnprocessableImageException;
+use App\Jobs\ProcessMediaUpload;
+use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Property;
 use App\Models\User;
 use App\Services\Listing\MediaService;
+use App\Services\Media\MediaFiles;
 use App\Services\Media\MediaPipeline;
+use App\Services\Media\MediaVisibilityService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\UnableToRetrieveMetadata;
+use League\Flysystem\UnableToWriteFile;
+use Tests\Support\InMemoryBucket;
 
 uses(RefreshDatabase::class);
 
@@ -207,7 +216,7 @@ it('moves the original onto the private disk and off the public one', function (
 
     expect($media->original_path)->not->toBeNull();
     Storage::disk('local')->assertExists($media->original_path);
-    Storage::disk('public')->assertMissing($uploadedPath);
+    Storage::disk('local')->assertMissing($uploadedPath);
 });
 
 it('rejects an image whose decoded size would exhaust memory', function () {
@@ -245,4 +254,249 @@ it('is idempotent — reprocessing does not duplicate or corrupt', function () {
 
     expect(Storage::disk('public')->get("m/{$media->uuid}/400.webp"))->toBe($firstBytes)
         ->and($first->fresh()->original_path)->toBe($first->original_path);
+});
+
+function mountBuckets(): array
+{
+    config([
+        'media.disks.uploads' => 'r2_private',
+        'media.disks.originals' => 'r2_private',
+        'media.disks.derivatives' => 'r2_public',
+    ]);
+
+    return [InMemoryBucket::mount('r2_private'), InMemoryBucket::mount('r2_public')];
+}
+
+function temporaryMediaCopies(): array
+{
+    return glob(sys_get_temp_dir().'/media-*') ?: [];
+}
+
+it('keeps an untouched upload off the public disk until it is processed', function () {
+    Queue::fake();
+
+    $media = app(MediaService::class)
+        ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900, [4.0511, 9.7679])])[0];
+
+    expect(Storage::disk('public')->allFiles())->toBe([]);
+    Storage::disk('local')->assertExists($media->url);
+
+    process($media);
+
+    expect(Storage::disk('public')->allFiles("m/{$media->uuid}"))->toHaveCount(4)
+        ->and(Storage::disk('local')->allFiles())->toBe([MediaPipeline::originalPath($media)]);
+});
+
+it('processes a photo whose files live in S3 buckets', function () {
+    [$private, $public] = mountBuckets();
+    Queue::fake();
+
+    $media = app(MediaService::class)
+        ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900, [4.0511, 9.7679])])[0];
+
+    expect($public->paths())->toBe([])
+        ->and($private->paths())->toBe([$media->url])
+        ->and($private->acls)->toBe([$media->url => 'private']);
+
+    $media = process($media);
+
+    expect($media->isProcessed())->toBeTrue()
+        ->and((float) $media->exif_lat)->toEqualWithDelta(4.0511, 0.001)
+        ->and($private->paths())->toBe(["originals/{$media->uuid}.jpg"])
+        ->and($public->paths())->toEqualCanonicalizing([
+            "m/{$media->uuid}/400.webp", "m/{$media->uuid}/400.jpg",
+            "m/{$media->uuid}/800.webp", "m/{$media->uuid}/800.jpg",
+        ])
+        ->and(getimagesizefromstring($public->objects["m/{$media->uuid}/800.jpg"])[0])->toBe(800)
+        ->and(temporaryMediaCopies())->toBe([]);
+});
+
+it('hides, shows and deletes a photo across S3 buckets', function () {
+    [$private, $public] = mountBuckets();
+    $property = agentProperty();
+
+    $media = app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)])[0]->fresh();
+    $shown = $public->objects;
+    expect($shown)->toHaveCount(4);
+
+    $visibility = app(MediaVisibilityService::class);
+    $visibility->syncForProperty($property->fresh());
+
+    expect($public->paths())->toBe([])
+        ->and($private->paths())->toHaveCount(5);
+
+    $listing = $property->marketActivities()->save(
+        MarketActivity::factory()->make(['user_id' => $property->owner_id, 'status' => 'active']),
+    );
+    $visibility->syncForProperty($property->fresh());
+
+    expect($public->objects)->toEqual($shown)
+        ->and($private->paths())->toBe(["originals/{$media->uuid}.jpg"]);
+
+    app(MediaFiles::class)->delete($media->fresh());
+
+    expect($public->paths())->toBe([])
+        ->and($private->paths())->toBe([]);
+});
+
+it('records no photo when the bucket refuses the upload', function () {
+    [$private] = mountBuckets();
+    $private->writesAllowed = 0;
+    $property = agentProperty();
+
+    expect(fn () => app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)]))
+        ->toThrow(UnableToWriteFile::class);
+
+    expect(Media::query()->count())->toBe(0);
+});
+
+it('takes back the first photos when a later one cannot be saved', function () {
+    Queue::fake();
+    [$private] = mountBuckets();
+    $private->writesAllowed = 1;
+
+    expect(fn () => app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900), jpegWithExif(1200, 900)]))
+        ->toThrow(UnableToWriteFile::class);
+
+    expect(Media::query()->count())->toBe(0)
+        ->and($private->paths())->toBe([]);
+});
+
+it('keeps a photo public when the bucket refuses its hidden copy', function () {
+    [$private, $public] = mountBuckets();
+    $property = agentProperty();
+    $media = app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)])[0];
+    $private->writesAllowed = 0;
+
+    expect(fn () => app(MediaVisibilityService::class)->syncForProperty($property->fresh()))
+        ->toThrow(UnableToWriteFile::class);
+
+    expect($public->paths())->toHaveCount(4)
+        ->and($media->fresh()->concealed_at)->toBeNull();
+});
+
+it('does not prepare a photo that arrives incomplete from the bucket', function () {
+    Queue::fake();
+    [$private, $public] = mountBuckets();
+    $media = app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)])[0];
+    $private->bytesSent = intdiv(strlen($private->objects[$media->url]), 2);
+
+    expect(fn () => process($media))->toThrow(RuntimeException::class, 'Could not copy');
+
+    expect($media->fresh()->isProcessed())->toBeFalse()
+        ->and($private->paths())->toBe([$media->url])
+        ->and($public->paths())->toBe([])
+        ->and(temporaryMediaCopies())->toBe([]);
+});
+
+it('keeps a hidden photo hidden when its job runs again', function (bool $uploadLeft) {
+    Queue::fake();
+    [$private, $public] = mountBuckets();
+    $property = agentProperty();
+    $media = app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)])[0];
+    $private->refusesDeletes = $uploadLeft;
+    rescue(fn () => process($media), report: false);
+    $private->refusesDeletes = false;
+    app(MediaVisibilityService::class)->syncForProperty($property->fresh());
+    expect($public->paths())->toBe([])->and($media->fresh()->concealed_at)->not->toBeNull();
+
+    process($media);
+
+    expect($public->paths())->toBe([])
+        ->and($private->paths())->toHaveCount(5)
+        ->and($private->paths())->not->toContain($media->url);
+})->with(['after a failed clean-up' => true, 'for new sizes' => false]);
+
+it('writes nothing again when only the clean-up of the upload had failed', function () {
+    Queue::fake();
+    [$private, $public] = mountBuckets();
+    $media = app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)])[0];
+    $private->refusesDeletes = true;
+    rescue(fn () => process($media), report: false);
+    $private->refusesDeletes = false;
+    $private->writesAllowed = $public->writesAllowed = 0;
+
+    process($media);
+
+    expect($private->paths())->toBe(["originals/{$media->uuid}.jpg"])
+        ->and($public->paths())->toHaveCount(4);
+});
+
+it('keeps the files when the failure comes after the rows are saved', function () {
+    Queue::fake();
+    [$private] = mountBuckets();
+    Media::created(fn () => DB::afterCommit(fn () => throw new RuntimeException('queue unreachable')));
+
+    try {
+        expect(fn () => app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)]))
+            ->toThrow(RuntimeException::class, 'queue unreachable');
+    } finally {
+        Media::flushEventListeners();
+        Media::clearBootedModels();
+    }
+
+    expect(Media::query()->count())->toBe(1)
+        ->and($private->paths())->not->toBe([]);
+});
+
+it('removes a photo that was saved although the bucket never confirmed it', function () {
+    [$private] = mountBuckets();
+    $private->losesAnswers = true;
+
+    expect(fn () => app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)]))
+        ->toThrow(UnableToWriteFile::class);
+
+    expect($private->paths())->toBe([]);
+});
+
+it('prepares the new avatar even when the old one cannot be deleted', function () {
+    Queue::fake();
+    [$private] = mountBuckets();
+    $profile = User::factory()->create()->profile;
+    $service = app(MediaService::class);
+    $service->replaceAvatar($profile, jpegWithExif(600, 600));
+    $private->refusesDeletes = true;
+
+    rescue(fn () => $service->replaceAvatar($profile->fresh(), jpegWithExif(600, 600)), report: false);
+
+    $current = $profile->fresh()->avatar_media_id;
+    Queue::assertPushed(ProcessMediaUpload::class, fn (ProcessMediaUpload $job): bool => $job->media->id === $current);
+    Queue::assertPushed(ProcessMediaUpload::class, 2);
+});
+
+it('leaves no avatar file behind when its row cannot be saved', function () {
+    [$private] = mountBuckets();
+    $profile = User::factory()->create()->profile;
+    Media::creating(fn () => throw new RuntimeException('no row'));
+
+    try {
+        expect(fn () => app(MediaService::class)->replaceAvatar($profile, jpegWithExif(600, 600)))
+            ->toThrow(RuntimeException::class, 'no row');
+    } finally {
+        Media::flushEventListeners();
+        Media::clearBootedModels();
+    }
+
+    expect($private->paths())->toBe([]);
+});
+
+it('leaves no temporary copy behind when the bucket stops answering', function () {
+    Queue::fake();
+    [$private] = mountBuckets();
+    $media = app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)])[0];
+    $private->refusesDetailsAfterReading = true;
+
+    expect(fn () => process($media))->toThrow(UnableToRetrieveMetadata::class);
+
+    expect(temporaryMediaCopies())->toBe([]);
+});
+
+it('leaves no temporary copy behind when a photo cannot be read', function () {
+    Queue::fake();
+    $media = app(MediaService::class)
+        ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900, [4.0511, 9.7679])])[0];
+    Storage::disk('local')->put($media->url, 'not an image');
+
+    expect(fn () => process($media))->toThrow(UnprocessableImageException::class)
+        ->and(temporaryMediaCopies())->toBe([]);
 });

@@ -17,6 +17,7 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
+use Throwable;
 
 class VerificationService
 {
@@ -57,28 +58,31 @@ class VerificationService
         $disk = config('verification.disk');
         $prefix = config('verification.path_prefix');
 
-        $documentPath = $data['document_file']->store("{$prefix}/{$user->id}", $disk);
-        $selfiePath = $data['selfie_file']->store("{$prefix}/{$user->id}", $disk);
-
-        $documentBackPath = isset($data['document_back_file'])
-            ? $data['document_back_file']->store("{$prefix}/{$user->id}", $disk)
-            : null;
+        $stored = [];
 
         try {
+            foreach (['document_file', 'document_back_file', 'selfie_file'] as $field) {
+                if (isset($data[$field])) {
+                    $stored[$field] = "{$prefix}/{$user->id}/{$data[$field]->hashName()}";
+                    $data[$field]->store("{$prefix}/{$user->id}", $disk);
+                }
+            }
+
             $verification = DB::transaction(fn (): IdentityVerification => $user->identityVerifications()->create([
                 'document_type' => $data['document_type'],
                 'document_number_hash' => $documentHash,
-                'document_path' => $documentPath,
-                'document_back_path' => $documentBackPath,
-                'selfie_path' => $selfiePath,
+                'document_path' => $stored['document_file'],
+                'document_back_path' => $stored['document_back_file'] ?? null,
+                'selfie_path' => $stored['selfie_file'],
                 'status' => VerificationStatus::PENDING,
                 'attempt_number' => $attemptCount + 1,
             ]));
-        } catch (UniqueConstraintViolationException $violation) {
-            Storage::disk($disk)->delete(array_filter([$documentPath, $documentBackPath, $selfiePath]));
+        } catch (Throwable $failure) {
+            rescue(fn (): bool => Storage::disk($disk)->delete(array_values($stored)));
 
-            if (! str_contains($violation->getMessage(), 'identity_verifications_one_pending_per_user_unique')) {
-                throw $violation;
+            if (! $failure instanceof UniqueConstraintViolationException
+                || ! str_contains($failure->getMessage(), 'identity_verifications_one_pending_per_user_unique')) {
+                throw $failure;
             }
 
             throw new BusinessRuleException('You already have a verification under review.', 'VERIFICATION_PENDING');

@@ -140,8 +140,8 @@ on Windows that prevent rmdir from succeeding inside the same process.
 Deployment guard: asserts that nothing which is safe only in development has
 followed the code into production — dev packages, debug output, placeholder
 credentials from `.env.example`, or developer origins on the CORS allow-list —
-that the last migration run did not leave the schema damaged, and that PHP
-itself has the critical security fixes (#248).
+that the last migration run did not leave the schema damaged, that files go to
+the right buckets (#300), and that PHP itself has the critical security fixes (#248).
 
 Run as part of the deploy pipeline: `php artisan app:verify-production-safety`
 Returns exit code 1 if any check fails — blocks deployment.

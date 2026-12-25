@@ -119,6 +119,26 @@ needs it. Safe because `allowed_origins` is an explicit allow-list with
 no patterns — the dangerous combination is credentials plus a reflected
 arbitrary origin, which cannot occur here.
 
+## `config/filesystems.php`
+
+**`$r2 = static fn (string $bucket): array => [`**
+
+Three buckets with three keys: `r2_public`, `r2_private`, `r2_identity`. R2 has
+no permissions per file, so each bucket is all public or all private.
+
+- `throw`: a failed save raises an error. Laravel's default hides it, and the
+  row would point at a file that doesn't exist.
+- `options.CacheControl`: how long copies of a public photo live. Cloudflare
+  keeps one for 10 minutes, so a hidden listing's photos stop answering soon
+  after. A browser keeps its own copy for a day.
+
+## `config/chat.php`
+
+**`'disk' => env('CHAT_DISK', 'local'),`**
+
+Attachments are private. `MessageController::download()` checks that the reader
+takes part in the conversation, then sends the file.
+
 ## `config/database.php`
 
 **`'limiter' => [`**
@@ -194,8 +214,11 @@ Originals are archival: they are re-encoded from when the ladder changes,
 and they are never served. They live on a private disk because a
 full-resolution file has no reason to be reachable by URL (#114).
 
-Derivatives are the only thing the public ever sees. Pointing this at an
-S3-compatible disk (Cloudflare R2) is a driver swap — see plan/media.md.
+Uploads are the untouched files. They hold the GPS position until they are
+processed, so they wait on a private disk (#178, #182).
+
+Derivatives are the only thing the public ever sees. In production they go to
+`r2_public` and the two others to `r2_private` — see plan/media-pipeline.md.
 
 **`'widths' => [400, 800, 1600],`**
 

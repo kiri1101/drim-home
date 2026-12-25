@@ -86,6 +86,6 @@ class MessageController extends Controller
             abort(403, 'You are not a participant of this conversation.');
         }
 
-        return Storage::disk('local')->download($message->file_path, $message->file_name);
+        return Storage::disk(config('chat.disk'))->download($message->file_path, $message->file_name);
     }
 }

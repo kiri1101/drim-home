@@ -10,6 +10,7 @@ use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\InMemoryBucket;
 
 uses(RefreshDatabase::class);
 
@@ -57,6 +58,47 @@ it('sends an image message with file upload', function () {
     $response->assertCreated()
         ->assertJsonPath('data.type.value', 'image')
         ->assertJsonPath('data.file_name', 'photo.jpg');
+});
+
+it('stores an attachment on the chat disk and hands it back to participants only', function () {
+    config(['chat.disk' => 'r2_private']);
+    Storage::fake('local');
+    $bucket = InMemoryBucket::mount('r2_private');
+    $file = UploadedFile::fake()->createWithContent('contrat.html', 'plain words')->mimeType('text/plain');
+
+    $id = $this->actingAs($this->sender)->post(
+        "/api/v1/conversations/{$this->conversation->uuid}/messages",
+        ['type' => 'file', 'file' => $file],
+        ['Accept' => 'application/json'],
+    )->assertCreated()->json('data.id');
+
+    expect(Storage::disk('local')->allFiles())->toBe([])
+        ->and($bucket->objects)->toHaveCount(1)
+        ->and($bucket->paths()[0])->toStartWith("chat/{$this->conversation->uuid}/")->toEndWith('.txt')
+        ->and(array_values($bucket->acls))->toBe(['private']);
+
+    $answer = $this->actingAs($this->receiver)->get("/api/v1/messages/{$id}/download")->assertOk();
+    expect($answer->streamedContent())->toBe('plain words');
+
+    $this->actingAs(User::factory()->create())->getJson("/api/v1/messages/{$id}/download")->assertForbidden();
+});
+
+it('leaves no attachment behind when its message cannot be saved', function () {
+    config(['chat.disk' => 'r2_private']);
+    $bucket = InMemoryBucket::mount('r2_private');
+    Message::creating(fn () => throw new RuntimeException('no row'));
+
+    try {
+        $this->actingAs($this->sender)->postJson(
+            "/api/v1/conversations/{$this->conversation->uuid}/messages",
+            ['type' => 'image', 'file' => UploadedFile::fake()->image('photo.jpg')],
+        )->assertServerError();
+    } finally {
+        Message::flushEventListeners();
+        Message::clearBootedModels();
+    }
+
+    expect($bucket->paths())->toBe([]);
 });
 
 it('sends a voice note with file upload', function () {

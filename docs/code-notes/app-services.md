@@ -654,9 +654,11 @@ Send a system message (no sender).
 
 Verify the user is an active participant in the conversation.
 
-**`storeFile()`**
+**`describeFile()`**
 
-Store an uploaded file and return file metadata.
+The metadata of a file stored on `chat.disk`. The stored name
+is random and its extension comes from the content, never from the sender. The
+sender's own file name is kept in the row, for the download.
 
 ## `app/Services/Country/CountryInferenceResult.php`
 
@@ -1104,7 +1106,7 @@ A raw UPDATE fires no model events: empty the catalogue cache by hand (Phase C1)
 
 Upload files and attach them to a property.
 
-**`return DB::transaction(function () use ($property, $files, $options): array {`**
+**`$this->lockUnpublishedProperty($property->id, 'property');`**
 
 One upload per property at a time (#237). The count decides the cover
 photo and the order: two first uploads in flight together both read
@@ -1119,9 +1121,19 @@ takes seconds per photo, and an agent uploading ten at once would
 otherwise wait a minute on a spinner. The row exists immediately;
 the derivatives arrive behind it.
 
-Until the job runs, the raw upload is still on the public disk —
-which is why the EXIF window closes at processing time, not at
-upload time. On a working queue that window is seconds.
+The raw upload waits on the private `media.disks.uploads` disk, so its GPS
+position is never reachable from the web (#178). A video stays there: nothing
+removes its metadata yet (#261), and no client shows videos.
+
+**`storeThenRecord()`**
+
+- The files go to the bucket first, before the property is locked. Sending them
+  to R2 takes time, and nobody else should wait for it.
+- Each path is noted before its save. R2 can keep a file although its answer is
+  lost, and that file must be deleted too.
+- When something fails, the files are deleted unless the rows are already
+  committed. The queue gets its jobs after the commit, so an error there leaves
+  rows that still need their files.
 
 **`replaceAvatar()`**
 
@@ -1507,14 +1519,25 @@ change later without asking agents to re-upload.
 
 **`discardUploadedCopy()`**
 
-Remove the raw upload from the public disk once the archive exists.
+Remove the raw upload once the archive exists. It holds the GPS position, so
+it isn't kept, even on a private disk.
 
-This is the moment the EXIF leak actually closes: until now the untouched
-file with its coordinates was sitting on a web-reachable disk.
+**`localCopy()`, `copyToServer()`**
 
-**`sourcePath()`**
+The image engine needs a real file, and a file on R2 has no local path. So the
+source is copied to a temporary file, on every kind of disk, and deleted when
+the work ends or fails. A copy of the wrong size stops the job: half a JPEG
+still decodes, with a grey lower part.
 
-An absolute path the image engine can read.
+**`hidden: $media->concealed_at !== null`**
+
+A job can run again after its photo was hidden. The sizes then go to
+`concealed/` on the private disk. On the public one they would stay reachable,
+because a photo already marked hidden is never hidden twice.
+
+**`if ($media->isProcessed() && $this->hasUploadedCopy($media)) {`**
+
+Only the last step failed, so only that step runs again.
 
 Prefers the archived original so a reprocess does not depend on the
 upload still being there; falls back to the upload on first run.
@@ -2141,6 +2164,25 @@ The callers that hold other locks (report, visit) take this one last.
 
 Get the trust score for a user, creating a default one if it doesn't exist.
 
+## `app/Services/Security/StorageSafety.php`
+
+**`StorageSafety`**
+
+Production files go to Cloudflare R2 (#300). A bucket is all public or all
+private, so a wrong setting can publish every private file at once. The deploy
+guard refuses:
+
+- a file kind kept on the server's own disk
+- a private file kind in the public bucket
+- identity documents in a bucket, or with a key, that other files use
+- a public bucket whose key also opens private files
+- a disk that hides failed saves
+- a public address without https, on `r2.dev` (rate-limited, for tests), or on
+  the S3 address (signed requests only)
+- an endpoint with a path: a bucket name there would receive every file
+
+`problems()` gives at most one line per setting: the first thing to fix.
+
 ## `app/Services/Security/PhpSecurityFloor.php`
 
 **`PhpSecurityFloor`**
@@ -2401,9 +2443,10 @@ Submit a new identity verification (or resubmission after rejection).
 
 - `$data`: Keys: document_type, document_number, document_file (UploadedFile), selfie_file (UploadedFile)
 
-**`$documentBackPath = isset($data['document_back_file'])`**
+**`if (isset($data[$field])) {`**
 
-Absent for a passport, which has no reverse — see SubmitVerificationRequest.
+The back is absent for a passport, which has no reverse — see
+SubmitVerificationRequest.
 
 **`try {`**
 
@@ -2413,9 +2456,11 @@ allows one under review per user (#237), and the loser gets the answer
 the check would have given. Its own transaction, so a caller's survives
 the violation on PostgreSQL.
 
-**`Storage::disk($disk)->delete(array_filter([$documentPath, $documentBackPath, $selfiePath]…`**
+**`rescue(fn (): bool => Storage::disk($disk)->delete(array_values($stored)));`**
 
-No row points at these files any more.
+Whatever failed, no row points at these files, and an identity document must
+not stay in storage without one. `rescue()` reports a failed clean-up and lets
+the first error through.
 
 **`approve()`**
 

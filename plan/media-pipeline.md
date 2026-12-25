@@ -46,24 +46,14 @@ A libvips driver (roughly 10× faster, far lower memory) is a third implementati
 
 ### Production — storage
 
-```
-MEDIA_ORIGINALS_DISK=local          # private, never web-reachable
-MEDIA_DERIVATIVES_DISK=r2           # public, CDN-fronted
-```
+Files go to three Cloudflare R2 buckets (decided 2026-12-25, #300). The disks are in `config/filesystems.php`; `docs/environment.md` lists the variables.
 
-For **Cloudflare R2** add an S3-compatible disk in `config/filesystems.php`:
-
-```php
-'r2' => [
-    'driver' => 's3',
-    'key' => env('R2_ACCESS_KEY_ID'),
-    'secret' => env('R2_SECRET_ACCESS_KEY'),
-    'region' => 'auto',
-    'bucket' => env('R2_BUCKET'),
-    'endpoint' => env('R2_ENDPOINT'),   // https://{account}.r2.cloudflarestorage.com
-    'url' => env('R2_PUBLIC_URL'),      // custom domain, so the CDN fronts it
-    'use_path_style_endpoint' => true,
-],
+```
+MEDIA_UPLOADS_DISK=r2_private
+MEDIA_ORIGINALS_DISK=r2_private
+MEDIA_DERIVATIVES_DISK=r2_public
+CHAT_DISK=r2_private
+VERIFICATION_DISK=r2_identity
 ```
 
 **Why R2 and not S3:** egress is free. Storage cost is noise on an image feed; egress is the bill. At ~500 GB/month of image traffic that is roughly **$45/month on S3 versus $0**, and the gap grows with traffic — meaning the feed's density carries no cost penalty. R2 does **not** require the Workers Paid plan; it bills independently with a free tier of 10 GB storage, 1M Class A and 10M Class B operations.
@@ -100,7 +90,7 @@ Two things fall out of that:
 
 ## Operating it
 
-**A queue worker is required.** Without one, uploads stay unprocessed: the raw file remains on the public disk with its EXIF intact, and no derivatives exist. This is the same hard requirement as #32/#76, not a new one.
+**A queue worker is required.** Without one, uploads stay unprocessed: the raw file waits on the private uploads disk with its EXIF intact, and no photo appears. This is the same hard requirement as #32/#76, not a new one.
 
 Find the backlog:
 

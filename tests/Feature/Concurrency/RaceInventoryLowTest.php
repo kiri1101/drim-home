@@ -105,7 +105,7 @@ it('answers a review that lost to a concurrent one with REVIEW_ALREADY_SUBMITTED
 });
 
 it('locks the property before counting its photos, so two first uploads cannot both be primary', function () {
-    Storage::fake('public');
+    Storage::fake('local');
     Queue::fake();
     $property = Property::factory()->create();
 
