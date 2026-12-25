@@ -7,20 +7,37 @@ namespace App\Services\Profile;
 use App\Events\Grants\ProfileCompleted;
 use App\Models\Profile;
 use App\Models\User;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\DB;
 
 class ProfileService
 {
+    private const ACCOUNT_FIELDS = ['first_name', 'last_name', 'phone', 'phone_code'];
+
     public function update(User $user, array $data): Profile
     {
         $profile = $user->profile;
 
-        $profile->fill($data);
+        DB::transaction(function () use ($user, $profile, $data): void {
+            $this->updateAccount($user, Arr::only($data, self::ACCOUNT_FIELDS));
 
-        $profile->save();
+            $profile->fill(Arr::except($data, self::ACCOUNT_FIELDS))->save();
+        });
 
         $this->markCompletionIfReached($user, $profile);
 
         return $profile;
+    }
+
+    private function updateAccount(User $user, array $data): void
+    {
+        $user->fill($data);
+
+        if ($user->isDirty(['phone', 'phone_code'])) {
+            $user->phone_verified_at = null;
+        }
+
+        $user->save();
     }
 
     public function markCompletionIfReached(User $user, ?Profile $profile = null): void

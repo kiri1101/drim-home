@@ -30,7 +30,7 @@ Finding housing (house, apartment, room) is extremely painful due to the agent e
 - Scammers create fake ads, collect visit fees (typically 3,000 FCFA), and never deliver visits
 - Some agents overcharge for search services over extended periods with no results
 - Fake listings use photos of properties in other cities entirely
-- Facebook group members actively warn each other about scams (see /plan/assets/estateAds/)
+- Facebook group members actively warn each other about scams
 - Victims have no recourse or reporting mechanism
 
 **Cost structure visible in ads:**

@@ -4,6 +4,24 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Private channels accept API tokens (#256)
+
+### TL;DR
+
+**No migration, no new variable.** The channel authorisation address moves from `/broadcasting/auth` to `/api/v1/broadcasting/auth`. Run `php artisan route:cache` again if routes are cached.
+
+- An Echo client must set `authEndpoint` to the new address and send its token.
+
+---
+
+## [2026-12-25] Names and phone can be edited (#275)
+
+### TL;DR
+
+**No migration, no new variable.** Release it before the client's account page, which needs it. A public listing can show an agent's old name for up to a minute (`CATALOGUE_CACHE_TTL`).
+
+---
+
 ## [2026-12-24] Device identity for sign-in tokens (#272)
 
 ### TL;DR

@@ -1088,7 +1088,24 @@ rules elsewhere do — the extension and the sniffed type must agree.
 Partial-update semantics: every field is `sometimes`, so a client may
 PATCH any subset. status, country_id and referral_code are deliberately
 absent — status is admin-only (moderation), country drives the listing
-geo-fence, and the referral code is immutable.
+geo-fence, and the referral code is immutable. The email is absent too: it
+changes only through EmailChangeController, which proves the new address.
+
+The names and the phone live on `users` (#275) and follow the sign-up rules.
+A name can be left out but not emptied.
+
+**`after()`**
+
+A verified agent can't change their name (owner's decision, 2026-12-25, #275):
+the identity check was about that name. The request is refused rather than the
+field ignored, so a page never shows "saved" when nothing changed. Sending the
+same name again is accepted, because a form may send every field.
+
+The same lock holds while documents are under review (owner's decision,
+2026-12-25, #279). Otherwise an agent could rename themselves between the
+admin's check and the approval, and a name nobody checked would be approved.
+
+Renters, and agents with nothing pending or approved, may still correct it.
 
 ## `app/Http/Requests/Report/ReviewReportRequest.php`
 

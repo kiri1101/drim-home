@@ -2006,6 +2006,14 @@ dispatch ProfileCompleted (which the grant + notification listeners
 observe). Only mass-assignable fields are written; status, country, and
 referral_code are intentionally excluded from the Fillable set.
 
+The names and the phone are saved on the user, the rest on the profile, in one
+transaction.
+
+**`updateAccount()`**
+
+A new number or country code clears `phone_verified_at`: the proof was for the
+old number. Sending the same number again keeps it.
+
 **`markCompletionIfReached()`**
 
 Stamp profile_completed_at and fire ProfileCompleted the first time a

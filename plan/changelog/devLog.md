@@ -4,6 +4,47 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Screenshots of private people removed
+
+**Scope:** `plan/assets/estateAds` (deleted), `plan/context.md`.
+
+Four Facebook screenshots showed real people's names, pictures and two phone numbers. The repository is public now, so they are gone from the current files. They stay in the Git history, which is not rewritten.
+
+---
+
+## [2026-12-25] Private channels accept API tokens (#256)
+
+**Scope:** `bootstrap/app.php`, `ChannelAuthorisationTest` (new).
+
+### Why
+
+The channel authorisation route only knew browser sessions. Our clients send tokens, so every one of them got a 403 and no message ever arrived live. No test called the route.
+
+### What
+
+- The route is now `/api/v1/broadcasting/auth`, with `auth:sanctum`, `active` and `throttle:api`.
+- `/broadcasting/auth` is gone. Neither Nuxt app used it.
+- The new tests use the `reverb` driver and real tokens.
+
+---
+
+## [2026-12-25] Names and phone can be edited (#275, #279)
+
+**Scope:** `UpdateProfileRequest`, `ProfileService`, `lang/fr.json`, `AccountDetailsTest` (new).
+
+### Why
+
+The approved account page edits the first name, last name and phone, but `PATCH /profile` ignored them and still answered 200.
+
+### What
+
+- `PATCH /profile` accepts `first_name`, `last_name`, `phone` and `phone_code`, with the sign-up rules.
+- A verified agent's name change is refused with a 422 on the field, and nothing else in the request is saved (owner's decision).
+- The same holds while an agent's documents are under review, so the name an admin checked is the name that gets approved.
+- A changed number clears `phone_verified_at`.
+
+---
+
 ## [2026-12-24] A device is its id, not its name (#272)
 
 **Scope:** `AccessTokenIssuer` and `TrustedDevice` (new), both sign-in services, their controllers, `personal_access_tokens.device_id`.
