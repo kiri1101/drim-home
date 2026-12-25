@@ -15,11 +15,13 @@ use BaconQrCode\Renderer\ImageRenderer;
 use BaconQrCode\Renderer\RendererStyle\RendererStyle;
 use BaconQrCode\Writer;
 use Closure;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Laravel\Sanctum\PersonalAccessToken;
 use PragmaRX\Google2FA\Google2FA;
+use SensitiveParameter;
 
 class TwoFactorService
 {
@@ -50,7 +52,8 @@ class TwoFactorService
         $this->whileLocked($user, function (?TwoFactorCredential $credential) use ($user, $secret): void {
             $this->assertNotOn($credential);
 
-            TwoFactorCredential::updateOrCreate(['user_id' => $user->id], ['secret' => $secret, 'last_used_step' => 0]);
+            $credential?->delete();
+            TwoFactorCredential::create(['user_id' => $user->id, 'secret' => $secret]);
         });
 
         return [
@@ -59,7 +62,7 @@ class TwoFactorService
         ];
     }
 
-    public function confirm(User $user, PersonalAccessToken $token, string $code): array
+    public function confirm(User $user, PersonalAccessToken $token, #[SensitiveParameter] string $code): array
     {
         $recoveryCodes = $this->newRecoveryCodes();
 
@@ -76,12 +79,12 @@ class TwoFactorService
             $this->audit->record($user, AuditAction::TwoFactorEnabled->value, $user);
         });
 
-        $user->notify(new AdminTwoFactorNotification(AuditAction::TwoFactorEnabled));
+        rescue(fn () => $user->notify(new AdminTwoFactorNotification(AuditAction::TwoFactorEnabled)));
 
         return $recoveryCodes;
     }
 
-    public function challenge(User $user, PersonalAccessToken $token, string $code): void
+    public function challenge(User $user, PersonalAccessToken $token, #[SensitiveParameter] string $code): void
     {
         $this->whileLocked($user, function (?TwoFactorCredential $credential) use ($token, $code): void {
             $this->assertOn($credential);
@@ -91,15 +94,18 @@ class TwoFactorService
         });
     }
 
-    public function challengeWithRecoveryCode(User $user, PersonalAccessToken $token, string $recoveryCode): void
+    public function challengeWithRecoveryCode(User $user, PersonalAccessToken $token, #[SensitiveParameter] string $recoveryCode): void
     {
         $this->whileLocked($user, function (?TwoFactorCredential $credential) use ($user, $token, $recoveryCode): void {
             $this->assertOn($credential);
 
-            $given = $this->hashRecoveryCode($recoveryCode);
+            $given = array_map(
+                fn (string $key): string => $this->hashRecoveryCode($recoveryCode, $key),
+                [config('app.key'), ...config('app.previous_keys', [])],
+            );
             $unused = array_values(array_filter(
                 $credential->recovery_code_hashes ?? [],
-                fn (string $hash): bool => ! hash_equals($hash, $given),
+                fn (string $hash): bool => ! in_array($hash, $given, true),
             ));
 
             if (count($unused) === count($credential->recovery_code_hashes ?? [])) {
@@ -111,7 +117,7 @@ class TwoFactorService
             $this->audit->record($user, AuditAction::TwoFactorRecoveryUsed->value, $user, ['codes_left' => count($unused)]);
         });
 
-        $user->notify(new AdminTwoFactorNotification(AuditAction::TwoFactorRecoveryUsed));
+        rescue(fn () => $user->notify(new AdminTwoFactorNotification(AuditAction::TwoFactorRecoveryUsed)));
     }
 
     public function reset(User $target, ?User $actor): void
@@ -122,7 +128,7 @@ class TwoFactorService
             $this->audit->record($actor, AuditAction::TwoFactorReset->value, $target);
         });
 
-        $target->notify(new AdminTwoFactorNotification(AuditAction::TwoFactorReset));
+        rescue(fn () => $target->notify(new AdminTwoFactorNotification(AuditAction::TwoFactorReset)));
     }
 
     private function whileLocked(User $user, Closure $work): void
@@ -134,10 +140,16 @@ class TwoFactorService
         });
     }
 
-    private function acceptedStep(TwoFactorCredential $credential, string $code): int
+    private function acceptedStep(TwoFactorCredential $credential, #[SensitiveParameter] string $code): int
     {
+        try {
+            $secret = $credential->secret;
+        } catch (DecryptException) {
+            throw new BusinessRuleException('This protection can no longer be read. It must be reset.', 'TWO_FACTOR_RESET_NEEDED');
+        }
+
         $step = $this->totp->verifyKeyNewer(
-            $credential->secret,
+            $secret,
             $code,
             $credential->last_used_step,
             self::STEPS_OF_DRIFT,
@@ -166,9 +178,9 @@ class TwoFactorService
         return array_map(fn (): string => $part().'-'.$part(), range(1, self::RECOVERY_CODES));
     }
 
-    private function hashRecoveryCode(string $code): string
+    private function hashRecoveryCode(#[SensitiveParameter] string $code, #[SensitiveParameter] ?string $key = null): string
     {
-        return hash_hmac('sha256', preg_replace('/[^a-z0-9]/', '', Str::lower($code)), (string) config('app.key'));
+        return hash_hmac('sha256', preg_replace('/[^a-z0-9]/', '', Str::lower($code)), $key ?? config('app.key'));
     }
 
     private function qrCode(string $url): string

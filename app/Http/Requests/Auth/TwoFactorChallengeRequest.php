@@ -9,8 +9,8 @@ class TwoFactorChallengeRequest extends TwoFactorConfirmRequest
     public function rules(): array
     {
         return [
-            'code' => ['required_without:recovery_code', 'prohibits:recovery_code', 'string', 'max:20'],
-            'recovery_code' => ['required_without:code', 'string', 'max:40'],
+            'code' => ['nullable', 'required_without:recovery_code', 'prohibits:recovery_code', 'string', 'max:20'],
+            'recovery_code' => ['nullable', 'required_without:code', 'string', 'max:40'],
         ];
     }
 }

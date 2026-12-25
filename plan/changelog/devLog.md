@@ -13,6 +13,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 - Admin rights outside `/admin` (hidden reviews, report notes, listings of every country) need the second step too.
 - A confirmation lasts 8 hours.
 - New packages: `pragmarx/google2fa` and `bacon/bacon-qr-code`.
+- After a separate review: codes stay out of error traces, a failed email no longer hides the recovery codes, an empty second field is accepted, and recovery codes survive a planned `APP_KEY` change. A lost key answers `TWO_FACTOR_RESET_NEEDED`.
 
 ---
 

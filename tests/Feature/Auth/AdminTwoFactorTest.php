@@ -3,13 +3,23 @@
 declare(strict_types=1);
 
 use App\Enums\AuditAction;
+use App\Http\Resources\V1\IdentityVerificationResource;
+use App\Http\Resources\V1\ReportResource;
+use App\Http\Resources\V1\ReviewResource;
 use App\Models\AuditLog;
+use App\Models\Country;
+use App\Models\IdentityVerification;
+use App\Models\MarketActivity;
+use App\Models\Report;
 use App\Models\Review;
 use App\Models\TwoFactorCredential;
 use App\Models\User;
 use App\Notifications\AdminTwoFactorNotification;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Contracts\Notifications\Dispatcher;
+use Illuminate\Database\Eloquent\Model;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Crypt;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Route;
@@ -257,4 +267,98 @@ it('gives no admin view outside the admin routes to a password-only session', fu
     expect(request()->user()->can('view', $review))->toBeTrue();
     withSession($passwordOnly, 'GET', '/auth/me');
     expect(request()->user()->can('view', $review))->toBeFalse();
+});
+
+it('shows an admin’s extra fields only after the second step', function (Closure $resource, string $field): void {
+    ['token' => $confirmed] = turnOnTwoFactor($this->admin);
+    $passwordOnly = signInToken($this->admin);
+    $made = $resource();
+    $fields = function (string $token) use ($made): array {
+        withSession($token, 'GET', '/auth/me')->assertOk();
+
+        return $made->resolve(request());
+    };
+
+    expect($fields($confirmed))->toHaveKey($field)->and($fields($passwordOnly))->not->toHaveKey($field);
+})->with([
+    'report' => [fn () => new ReportResource(Report::factory()->create()), 'resolution_notes'],
+    'review' => [fn () => new ReviewResource(Review::factory()->create()), 'is_visible'],
+    'identity' => [fn () => new IdentityVerificationResource(IdentityVerification::factory()->pending()->create(['user_id' => User::factory()->withRole('agent')])->load('user')), 'agent_details'],
+]);
+
+it('shows the listings of every country only after the second step', function (): void {
+    [$own, $other] = [Country::firstWhere('iso_code', 'CM'), Country::firstWhere('iso_code', 'TD')];
+    $this->admin->profile->update(['country_id' => $own->id]);
+    MarketActivity::factory()->active()->create(['country_id' => $own->id]);
+    MarketActivity::factory()->active()->count(2)->create(['country_id' => $other->id]);
+    ['token' => $confirmed] = turnOnTwoFactor($this->admin);
+
+    withSession($confirmed, 'GET', '/listings')->assertOk()->assertJsonCount(3, 'data');
+    withSession(signInToken($this->admin), 'GET', '/listings')->assertOk()->assertJsonCount(1, 'data');
+});
+
+it('locks the account before it reads the codes, so two requests can’t share one', function (): void {
+    ['secret' => $secret] = turnOnTwoFactor($this->admin);
+    $token = signInToken($this->admin);
+    DB::enableQueryLog();
+    withSession($token, 'POST', '/auth/two-factor/challenge', ['code' => codeAt($secret)])->assertNoContent();
+
+    $queries = array_column(DB::getQueryLog(), 'query');
+    $lock = array_find_key($queries, fn (string $sql): bool => str_contains($sql, '"users"') && str_ends_with($sql, 'for update'));
+    $read = array_find_key($queries, fn (string $sql): bool => str_starts_with($sql, 'select') && str_contains($sql, 'from "two_factor_credentials"'));
+    expect($lock)->toBeInt()->and($read)->toBeGreaterThan($lock);
+});
+
+it('keeps codes out of the trace of a failure', function (string $field): void {
+    $ignored = ini_set('zend.exception_ignore_args', '0');
+    ['codes' => $codes, 'secret' => $secret] = turnOnTwoFactor($this->admin);
+    $token = signInToken($this->admin);
+    $given = $field === 'code' ? codeAt($secret) : $codes[0];
+    $class = $field === 'code' ? TwoFactorCredential::class : AuditLog::class;
+    $class::saving(fn () => throw new RuntimeException('forced'));
+
+    $trace = withSession($token, 'POST', '/auth/two-factor/challenge', [$field => $given])->assertServerError()->exceptions->last()->getTraceAsString();
+    ini_set('zend.exception_ignore_args', (string) $ignored);
+
+    $ours = implode("\n", array_filter(explode("\n", $trace), fn (string $line): bool => ! str_contains($line, 'Foundation/Testing/')));
+    expect($ours)->toContain('TwoFactorService->challenge')->not->toContain($given);
+})->with(['code', 'recovery_code']);
+
+it('still gives the recovery codes when the email can’t be sent', function (): void {
+    $token = signInToken($this->admin);
+    $secret = withSession($token, 'POST', '/auth/two-factor')->json('data.secret');
+    $this->mock(Dispatcher::class)->shouldReceive('send')->once()->andThrow(new RuntimeException('queue down'));
+
+    withSession($token, 'POST', '/auth/two-factor/confirm', ['code' => codeAt($secret)])->assertOk()->assertJsonCount(8, 'data.recovery_codes');
+});
+
+it('accepts a form that sends the other field empty, and refuses two empty ones', function (): void {
+    ['secret' => $secret, 'codes' => $codes] = turnOnTwoFactor($this->admin);
+
+    withSession(signInToken($this->admin), 'POST', '/auth/two-factor/challenge', ['code' => codeAt($secret), 'recovery_code' => ''])->assertNoContent();
+    withSession(signInToken($this->admin), 'POST', '/auth/two-factor/challenge', ['code' => null, 'recovery_code' => $codes[0]])->assertNoContent();
+    withSession(signInToken($this->admin), 'POST', '/auth/two-factor/challenge', ['code' => '', 'recovery_code' => ''])->assertUnprocessable();
+    withSession(signInToken($this->admin), 'POST', '/auth/two-factor/challenge', ['code' => codeAt($secret, 1), 'recovery_code' => $codes[1]])->assertUnprocessable();
+});
+
+it('survives a planned key change, and stays closed with a clear answer after a lost key', function (): void {
+    ['secret' => $secret, 'codes' => $codes] = turnOnTwoFactor($this->admin);
+    [$old, $new] = [config('app.key'), 'base64:'.base64_encode(random_bytes(32))];
+    $change = function (array $previous) use ($new): void {
+        config(['app.key' => $new, 'app.previous_keys' => $previous]);
+        app()->forgetInstance('encrypter');
+        Crypt::clearResolvedInstances();
+        Model::encryptUsing(app('encrypter'));
+    };
+    $challenge = fn (array $body) => withSession(signInToken($this->admin), 'POST', '/auth/two-factor/challenge', $body);
+
+    $change([$old]);
+    $challenge(['recovery_code' => $codes[0]])->assertNoContent();
+    $challenge(['code' => codeAt($secret)])->assertNoContent();
+
+    TwoFactorCredential::query()->update(['secret' => 'made with another key']);
+    $challenge(['code' => codeAt($secret, 1)])->assertUnprocessable()->assertJsonPath('code', 'TWO_FACTOR_RESET_NEEDED');
+    TwoFactorCredential::query()->update(['confirmed_at' => null]);
+    withSession(signInToken($this->admin), 'POST', '/auth/two-factor')->assertCreated();
+    Model::encryptUsing(null);
 });

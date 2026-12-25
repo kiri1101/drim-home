@@ -13,6 +13,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 - **Every admin must turn on the second step at their next sign-in.** Until then, no admin route answers them.
 - New optional variables: `TWO_FACTOR_RATE_LIMIT_PER_MINUTE` (5), `TWO_FACTOR_RATE_LIMIT_PER_HOUR` (20), `TWO_FACTOR_CONFIRMED_MINUTES` (480), `TWO_FACTOR_ISSUER`.
 - **Keep `APP_KEY`.** Changing it without `APP_PREVIOUS_KEYS` locks every admin out until a reset.
+- Set `zend.exception_ignore_args = On` in the server's `php.ini`, PHP's advice for production. Error logs then never hold the values passed to functions.
 - A superadmin who lost the phone and the codes: `php artisan two-factor:reset <email>` on the server.
 
 ---

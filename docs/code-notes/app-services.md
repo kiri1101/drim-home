@@ -2721,6 +2721,9 @@ The second sign-in step of admins (#295): a six-digit code from an authenticator
 - Every change runs with the user's row locked. Two requests sent together can't both use the same code.
 - A code is accepted from one step (30 seconds) before or after, and `last_used_step` refuses it a second time. That includes the code that turned the protection on.
 - `begin()` refuses once the protection is on. Otherwise someone who only knows the password could replace the key with theirs.
-- The key is encrypted and the recovery codes are hashed with `APP_KEY`. If `APP_KEY` changes without `APP_PREVIOUS_KEYS`, every admin needs a reset.
+- The key is encrypted and the recovery codes are hashed with `APP_KEY`. After a planned change, `APP_PREVIOUS_KEYS` keeps both working. Without it, codes answer `TWO_FACTOR_RESET_NEEDED` and every admin needs a reset.
+- Parameters that hold a code are `#[SensitiveParameter]`. A recovery code stays valid when an error undoes its use, so it must not reach the log.
+- Emails go through `rescue()`. The work is already saved by then, and an error would hide the recovery codes, which are shown once.
+- A reset does not clear the hourly limit. Someone with the password can use it up, so change the password as well.
 - `reset()` also deletes every session, because a lost phone may still be signed in.
 - **Known limit:** until an admin turns the protection on, whoever holds the password can turn it on instead. The email sent at that moment is the warning. New admins should do it right after they get the role.
