@@ -17,6 +17,7 @@ uses(RefreshDatabase::class);
 
 beforeEach(function (): void {
     $this->seed(RoleSeeder::class);
+    Storage::fake('local');
     Storage::fake('public');
     Queue::fake();
 });
@@ -37,7 +38,8 @@ it('uploads an avatar through the media pipeline', function () {
     expect($response->json('data.avatar.id'))->toBe($media->uuid)
         ->and($user->profile->refresh()->avatar_media_id)->toBe($media->id);
 
-    Storage::disk('public')->assertExists($media->url);
+    Storage::disk('local')->assertExists($media->url);
+    expect(Storage::disk('public')->allFiles())->toBe([]);
     Queue::assertPushed(ProcessMediaUpload::class);
 });
 
@@ -51,7 +53,7 @@ it('replaces the previous avatar rather than collecting them', function () {
 
     expect(Media::query()->count())->toBe(1);
     expect(Media::query()->whereKey($first->id)->exists())->toBeFalse();
-    Storage::disk('public')->assertMissing($first->url);
+    Storage::disk('local')->assertMissing($first->url);
 });
 
 it('removes the avatar on request', function () {
@@ -63,7 +65,7 @@ it('removes the avatar on request', function () {
 
     expect($user->profile->refresh()->avatar_media_id)->toBeNull()
         ->and(Media::query()->count())->toBe(0);
-    Storage::disk('public')->assertMissing($media->url);
+    Storage::disk('local')->assertMissing($media->url);
 });
 
 it('refuses a file that is not an image', function () {

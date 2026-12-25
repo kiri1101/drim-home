@@ -137,6 +137,35 @@ Docs available at /docs/api (local: open, test: admin-only, production: disabled
 
 Optional: `API_VERSION=1.0.0`
 
+## `MEDIA_UPLOADS_DISK`, `MEDIA_ORIGINALS_DISK`, `MEDIA_DERIVATIVES_DISK`, `CHAT_DISK`, `VERIFICATION_DISK`
+
+Where each kind of file is kept. On a developer's PC: `local` (private) and, for
+the photo sizes visitors see, `public`. In production, `app:verify-production-safety`
+refuses anything other than:
+
+- `MEDIA_UPLOADS_DISK=r2_private`: untouched photos, videos and avatars
+- `MEDIA_ORIGINALS_DISK=r2_private`: cleaned originals and hidden photos
+- `MEDIA_DERIVATIVES_DISK=r2_public`: the photo sizes visitors see
+- `CHAT_DISK=r2_private`: chat attachments
+- `VERIFICATION_DISK=r2_identity`: identity documents
+
+## `R2_ENDPOINT`
+
+`https://<account id>.r2.cloudflarestorage.com`, the same for the three buckets.
+
+## `R2_PUBLIC_BUCKET`, `R2_PRIVATE_BUCKET`, `R2_IDENTITY_BUCKET`
+
+Each bucket has its own `_BUCKET`, `_ACCESS_KEY_ID` and `_SECRET_ACCESS_KEY`.
+Create one R2 API token per bucket, "Object Read & Write", limited to that bucket.
+Only the public bucket gets a domain. Leave public access off on the two others.
+
+## `R2_PUBLIC_URL`
+
+The domain connected to the public bucket, for example `https://media.example.com`.
+The client app's `NUXT_MEDIA_ORIGIN` must name the same address.
+
+Optional: `R2_PUBLIC_CACHE_CONTROL="public, max-age=86400, s-maxage=600"`
+
 ## `VERIFICATION_HASH_PEPPER`
 
 Identity verification — HMAC pepper for document number hashing.

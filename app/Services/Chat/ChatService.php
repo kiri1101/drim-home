@@ -23,8 +23,6 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Str;
 
 class ChatService
 {
@@ -226,14 +224,8 @@ class ChatService
 
     private function storeFile(Conversation $conversation, UploadedFile $file): array
     {
-        $extension = $file->getClientOriginalExtension();
-        $filename = Str::uuid()->toString().'.'.$extension;
-        $path = "chat/{$conversation->uuid}/{$filename}";
-
-        Storage::disk('local')->put($path, $file->getContent());
-
         return [
-            'file_path' => $path,
+            'file_path' => $file->store("chat/{$conversation->uuid}", config('chat.disk')),
             'file_name' => $file->getClientOriginalName(),
             'file_size' => $file->getSize(),
             'mime_type' => $file->getMimeType(),

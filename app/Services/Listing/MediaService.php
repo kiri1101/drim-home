@@ -14,6 +14,8 @@ use App\Policies\MediaPolicy;
 use App\Services\Media\MediaFiles;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 class MediaService
 {
@@ -21,14 +23,28 @@ class MediaService
 
     public function uploadForProperty(Property $property, array $files, array $options = []): array
     {
-        return DB::transaction(function () use ($property, $files, $options): array {
+        $stored = [];
+
+        try {
+            return $this->storeForProperty($property, $files, $options, $stored);
+        } catch (Throwable $failure) {
+            rescue(fn (): bool => Storage::disk(config('media.disks.uploads'))->delete($stored));
+
+            throw $failure;
+        }
+    }
+
+    private function storeForProperty(Property $property, array $files, array $options, array &$stored): array
+    {
+        return DB::transaction(function () use ($property, $files, $options, &$stored): array {
             $this->lockUnpublishedProperty($property->id, 'property');
 
             $existingCount = $property->media()->count();
             $media = [];
 
             foreach ($files as $index => $file) {
-                $path = $file->store("properties/{$property->uuid}", 'public');
+                $path = $file->store("properties/{$property->uuid}", config('media.disks.uploads'));
+                $stored[] = $path;
 
                 $record = $property->media()->create([
                     'type' => $this->resolveMediaType($file)->value,
@@ -57,7 +73,7 @@ class MediaService
 
         $media = $profile->media()->create([
             'type' => MediaType::IMAGE->value,
-            'url' => $file->store("avatars/{$profile->uuid}", 'public'),
+            'url' => $file->store("avatars/{$profile->uuid}", config('media.disks.uploads')),
             'mime_type' => $file->getMimeType(),
             'size' => $file->getSize(),
             'is_primary' => false,

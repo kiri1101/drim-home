@@ -1,5 +1,16 @@
 <?php
 
+$r2 = static fn (string $bucket): array => [
+    'driver' => 's3',
+    'key' => env("R2_{$bucket}_ACCESS_KEY_ID"),
+    'secret' => env("R2_{$bucket}_SECRET_ACCESS_KEY"),
+    'region' => 'auto',
+    'bucket' => env("R2_{$bucket}_BUCKET"),
+    'endpoint' => env('R2_ENDPOINT'),
+    'use_path_style_endpoint' => true,
+    'throw' => true,
+];
+
 return [
 
     'default' => env('FILESYSTEM_DISK', 'local'),
@@ -35,6 +46,17 @@ return [
             'throw' => false,
             'report' => false,
         ],
+
+        'r2_public' => [
+            ...$r2('PUBLIC'),
+            'url' => env('R2_PUBLIC_URL'),
+            'visibility' => 'public',
+            'options' => ['CacheControl' => env('R2_PUBLIC_CACHE_CONTROL', 'public, max-age=86400, s-maxage=600')],
+        ],
+
+        'r2_private' => $r2('PRIVATE'),
+
+        'r2_identity' => $r2('IDENTITY'),
 
     ],
 

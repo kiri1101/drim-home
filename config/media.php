@@ -7,6 +7,7 @@ return [
     'driver' => env('MEDIA_IMAGE_DRIVER', 'gd'),
 
     'disks' => [
+        'uploads' => env('MEDIA_UPLOADS_DISK', 'local'),
         'originals' => env('MEDIA_ORIGINALS_DISK', 'local'),
         'derivatives' => env('MEDIA_DERIVATIVES_DISK', 'public'),
     ],

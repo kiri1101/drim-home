@@ -9,6 +9,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
+use Tests\Support\InMemoryBucket;
 
 uses(RefreshDatabase::class);
 
@@ -44,6 +45,41 @@ it('submits a verification with valid documents', function () {
     Storage::disk(config('verification.disk'))->assertExists(
         IdentityVerification::first()->document_path,
     );
+});
+
+it('keeps no identity file when one of them cannot be saved', function (int $saved) {
+    config(['verification.disk' => 'r2_identity']);
+    $bucket = InMemoryBucket::mount('r2_identity');
+    $bucket->writesAllowed = $saved;
+
+    $this->actingAs(User::factory()->create())->postJson('/api/v1/verification', [
+        'document_type' => 'cni',
+        'document_number' => 'CNI-123456',
+        'document_file' => UploadedFile::fake()->image('cni.jpg', 800, 600),
+        'document_back_file' => UploadedFile::fake()->image('back.jpg', 800, 600),
+        'selfie_file' => UploadedFile::fake()->image('selfie.jpg', 800, 600),
+    ])->assertServerError();
+
+    expect($bucket->paths())->toBe([])
+        ->and(IdentityVerification::query()->count())->toBe(0);
+})->with([1, 2]);
+
+it('accepts identity files on their own bucket, all private', function () {
+    config(['verification.disk' => 'r2_identity']);
+    $bucket = InMemoryBucket::mount('r2_identity');
+
+    $this->actingAs(User::factory()->create())->postJson('/api/v1/verification', [
+        'document_type' => 'cni',
+        'document_number' => 'CNI-123456',
+        'document_file' => UploadedFile::fake()->image('cni.jpg', 800, 600),
+        'document_back_file' => UploadedFile::fake()->image('back.jpg', 800, 600),
+        'selfie_file' => UploadedFile::fake()->image('selfie.jpg', 800, 600),
+    ])->assertCreated();
+
+    $verification = IdentityVerification::query()->sole();
+
+    expect($bucket->paths())->toEqualCanonicalizing([$verification->document_path, $verification->document_back_path, $verification->selfie_path])
+        ->and(array_unique(array_values($bucket->acls)))->toBe(['private']);
 });
 
 it('rejects submission without required fields', function () {

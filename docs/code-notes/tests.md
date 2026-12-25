@@ -3203,3 +3203,10 @@ one fills the platform settings cache.
 ## `tests/TestCase.php`
 
 `actingAs()` gives an admin a session that did the second step, so tests about other things need no code. `AdminTwoFactorTest` never uses it: it signs in with real tokens. `Sanctum::actingAs()` gives no admin rights.
+
+## `tests/Support/InMemoryBucket.php`
+
+An S3 bucket held in memory. `Storage::fake()` gives a local folder, where
+`path()` returns a file that can be opened, so it hides exactly the mistakes
+that break R2. Here Laravel's real S3 code runs, and only the network is
+replaced. `writesAllowed` makes later saves fail; `bytesSent` cuts files short.

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Services\Security\PhpSecurityFloor;
+use App\Services\Security\StorageSafety;
 use Dedoc\Scramble\Scramble;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\DB;
@@ -17,9 +18,9 @@ class VerifyProductionSafety extends Command
 
     protected $signature = 'app:verify-production-safety';
 
-    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins, a patched PHP)';
+    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins, files in the right buckets, a patched PHP)';
 
-    public function handle(PhpSecurityFloor $php): int
+    public function handle(PhpSecurityFloor $php, StorageSafety $storage): int
     {
         $failed = false;
 
@@ -113,6 +114,17 @@ class VerifyProductionSafety extends Command
         if ($this->storeDriver((string) config('cache.default')) === 'redis'
             && $this->redisSetting($this->storeConnection((string) config('cache.default')), 'maxmemory') === '0') {
             $this->warn('[WARN] The cache\'s Redis instance has no maxmemory cap: every distinct search adds entries. Set maxmemory with maxmemory-policy allkeys-lru.');
+        }
+
+        $storageProblems = $storage->problems();
+
+        foreach ($storageProblems as $storageProblem) {
+            $this->error("[FAIL] {$storageProblem}");
+            $failed = true;
+        }
+
+        if ($storageProblems === []) {
+            $this->info('[PASS] Files go to separate buckets, and only the photo sizes are public.');
         }
 
         $phpProblem = $php->problem();

@@ -147,7 +147,7 @@ it('never deletes the shared files of a demo photo', function (): void {
 it('leaves no files behind when the photo is deleted while it is being prepared', function (): void {
     $file = UploadedFile::fake()->image('room.jpg', 1000, 800);
     $photo = Media::factory()->forProperty(ownPhotosProperty(ownPhotosAgent()))
-        ->create(['url' => $file->store('properties/x', 'public')]);
+        ->create(['url' => $file->store('properties/x', 'local')]);
     Media::query()->whereKey($photo->id)->delete();
 
     (new ProcessMediaUpload($photo))->handle(app(MediaPipeline::class), app(MediaFiles::class));
@@ -158,12 +158,12 @@ it('leaves no files behind when the photo is deleted while it is being prepared'
 
 it('marks a photo that cannot be read, and clears the mark when it can', function (): void {
     $photo = Media::factory()->forProperty(ownPhotosProperty(ownPhotosAgent()))->create(['url' => 'properties/x/bad.jpg']);
-    Storage::disk('public')->put('properties/x/bad.jpg', 'not an image');
+    Storage::disk('local')->put('properties/x/bad.jpg', 'not an image');
 
     ProcessMediaUpload::dispatchSync($photo);
     expect($photo->fresh()->processing_failed_at)->not->toBeNull();
 
-    Storage::disk('public')->put('properties/x/bad.jpg', UploadedFile::fake()->image('ok.jpg', 1000, 800)->getContent());
+    Storage::disk('local')->put('properties/x/bad.jpg', UploadedFile::fake()->image('ok.jpg', 1000, 800)->getContent());
     ProcessMediaUpload::dispatchSync($photo->fresh());
 
     expect($photo->fresh()->processing_failed_at)->toBeNull()

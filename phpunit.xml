@@ -37,6 +37,12 @@
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <env name="VERIFICATION_HASH_PEPPER" value="test-pepper-do-not-use-in-production-0123456789abcdef0123456789abcdef"/>
+        <env name="FILESYSTEM_DISK" value="local"/>
+        <env name="MEDIA_UPLOADS_DISK" value="local"/>
+        <env name="MEDIA_ORIGINALS_DISK" value="local"/>
+        <env name="MEDIA_DERIVATIVES_DISK" value="public"/>
+        <env name="CHAT_DISK" value="local"/>
+        <env name="VERIFICATION_DISK" value="local"/>
         <env name="TRUSTED_PROXIES" value=""/>
         <env name="API_RATE_LIMIT_PER_MINUTE" value="60"/>
         <env name="PUBLIC_RATE_LIMIT_PER_MINUTE" value="120"/>

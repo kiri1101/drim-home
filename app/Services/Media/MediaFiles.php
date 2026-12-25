@@ -50,7 +50,7 @@ class MediaFiles
     public function delete(Media $media): void
     {
         if ($media->url !== null && $media->url !== '') {
-            Storage::disk('public')->delete($media->url);
+            Storage::disk(config('media.disks.uploads'))->delete($media->url);
         }
 
         if ($media->isPooled()) {

@@ -4,6 +4,20 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] File storage is ready for Cloudflare R2 (#300, #182, #178)
+
+### TL;DR
+
+**No migration. New variables, and three R2 buckets to create before the first deployment.** `docs/environment.md` explains each one.
+
+- Create a public, a private and an identity bucket, with one API token per bucket, limited to it.
+- Connect a domain to the public bucket only.
+- Set the five `*_DISK` variables, `R2_ENDPOINT`, `R2_PUBLIC_URL`, and for each bucket its name and key. `app:verify-production-safety` fails until they are right.
+- **Do #303 before launch:** hiding photos on R2 is slow and isn't retried.
+- A server that already holds uploads: move `storage/app/public/properties` and `storage/app/public/avatars` to `storage/app/private`.
+
+---
+
 ## [2026-12-25] Admins need a second sign-in step (#295)
 
 ### TL;DR

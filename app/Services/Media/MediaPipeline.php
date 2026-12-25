@@ -8,7 +8,10 @@ use App\Enums\MediaType;
 use App\Exceptions\Media\UnprocessableImageException;
 use App\Models\Media;
 use Closure;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
+use RuntimeException;
 
 class MediaPipeline
 {
@@ -24,12 +27,23 @@ class MediaPipeline
             return;
         }
 
-        $source = $this->sourcePath($media);
+        $source = $this->localCopy($media);
 
         if ($source === null) {
             return;
         }
 
+        try {
+            $this->build($media, $source);
+        } finally {
+            File::delete($source);
+        }
+
+        $this->discardUploadedCopy($media);
+    }
+
+    private function build(Media $media, string $source): void
+    {
         $dimensions = $this->processor->dimensions($source);
         $this->assertDecodable($dimensions);
 
@@ -59,8 +73,6 @@ class MediaPipeline
         $attributes['original_path'] = $this->archiveOriginal($media, $source);
 
         $media->forceFill($attributes)->save();
-
-        $this->discardUploadedCopy($media);
     }
 
     public static function variantPath(Media $media, int $width, string $format): string
@@ -139,23 +151,37 @@ class MediaPipeline
 
     private function discardUploadedCopy(Media $media): void
     {
-        $disk = Storage::disk(config('media.disks.derivatives'));
+        $disk = Storage::disk(config('media.disks.uploads'));
 
         if ($media->url !== '' && $disk->exists($media->url)) {
             $disk->delete($media->url);
         }
     }
 
-    private function sourcePath(Media $media): ?string
+    private function localCopy(Media $media): ?string
     {
         $originals = Storage::disk(config('media.disks.originals'));
 
         if ($media->original_path !== null && $originals->exists($media->original_path)) {
-            return $originals->path($media->original_path);
+            return $this->copyToServer($originals, $media->original_path);
         }
 
-        $uploads = Storage::disk(config('media.disks.derivatives'));
+        $uploads = Storage::disk(config('media.disks.uploads'));
 
-        return $uploads->exists($media->url) ? $uploads->path($media->url) : null;
+        return $uploads->exists($media->url) ? $this->copyToServer($uploads, $media->url) : null;
+    }
+
+    private function copyToServer(Filesystem $disk, string $path): string
+    {
+        $stream = $disk->readStream($path);
+        $copy = (string) tempnam(sys_get_temp_dir(), 'media-');
+
+        if ($stream === null || file_put_contents($copy, $stream) !== $disk->size($path)) {
+            File::delete($copy);
+
+            throw new RuntimeException("Could not copy {$path} to the server.");
+        }
+
+        return $copy;
     }
 }
