@@ -8,6 +8,7 @@ use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Property;
 use App\Models\User;
+use App\Services\Listing\ListingService;
 use App\Services\Listing\MediaService;
 use App\Services\Media\MediaFiles;
 use App\Services\Media\MediaPipeline;
@@ -97,12 +98,26 @@ function process(Media $media): Media
     return $media->fresh();
 }
 
+function goLive(Media $media): MarketActivity
+{
+    $property = Property::query()->findOrFail($media->mediable_id);
+    $listing = $property->marketActivities()->save(
+        MarketActivity::factory()->make(['user_id' => $property->owner_id, 'status' => 'active']),
+    );
+
+    app(MediaVisibilityService::class)->syncForProperty($property);
+    app(MediaVisibilityService::class)->settle($media->fresh());
+
+    return $listing;
+}
+
 it('generates every width in every configured format', function () {
     $property = agentProperty();
     $media = app(MediaService::class)
         ->uploadForProperty($property, [jpegWithExif(2400, 1800)])[0];
 
     process($media);
+    goLive($media);
 
     foreach (config('media.widths') as $width) {
         foreach (config('media.formats') as $format) {
@@ -127,6 +142,7 @@ it('never upscales an original smaller than a ladder rung', function () {
         ->uploadForProperty(agentProperty(), [jpegWithExif(500, 400)])[0];
 
     process($media);
+    goLive($media);
 
     Storage::disk('public')->assertExists("m/{$media->uuid}/400.webp");
     Storage::disk('public')->assertMissing("m/{$media->uuid}/800.webp");
@@ -138,6 +154,7 @@ it('still serves a source narrower than every rung, at its own size', function (
         ->uploadForProperty(agentProperty(), [jpegWithExif(300, 200)])[0];
 
     process($media);
+    goLive($media);
 
     Storage::disk('public')->assertExists("m/{$media->uuid}/400.webp");
     Storage::disk('public')->assertMissing("m/{$media->uuid}/800.webp");
@@ -162,6 +179,7 @@ it('leaves no GPS in any derivative served to renters', function () {
         ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900, [4.0511, 9.7679])])[0];
 
     process($media);
+    goLive($media);
 
     $jpeg = Storage::disk('public')->get("m/{$media->uuid}/400.jpg");
 
@@ -247,12 +265,15 @@ it('is idempotent — reprocessing does not duplicate or corrupt', function () {
     $media = app(MediaService::class)
         ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)])[0];
 
-    $first = process($media);
+    process($media);
+    goLive($media);
+    $first = $media->fresh();
     $firstBytes = Storage::disk('public')->get("m/{$media->uuid}/400.webp");
 
     app(MediaPipeline::class)->process($first);
 
     expect(Storage::disk('public')->get("m/{$media->uuid}/400.webp"))->toBe($firstBytes)
+        ->and(Storage::disk('local')->allFiles('concealed'))->toBe([])
         ->and($first->fresh()->original_path)->toBe($first->original_path);
 });
 
@@ -282,6 +303,7 @@ it('keeps an untouched upload off the public disk until it is processed', functi
     Storage::disk('local')->assertExists($media->url);
 
     process($media);
+    goLive($media);
 
     expect(Storage::disk('public')->allFiles("m/{$media->uuid}"))->toHaveCount(4)
         ->and(Storage::disk('local')->allFiles())->toBe([MediaPipeline::originalPath($media)]);
@@ -298,7 +320,9 @@ it('processes a photo whose files live in S3 buckets', function () {
         ->and($private->paths())->toBe([$media->url])
         ->and($private->acls)->toBe([$media->url => 'private']);
 
-    $media = process($media);
+    process($media);
+    goLive($media);
+    $media = $media->fresh();
 
     expect($media->isProcessed())->toBeTrue()
         ->and((float) $media->exif_lat)->toEqualWithDelta(4.0511, 0.001)
@@ -316,18 +340,18 @@ it('hides, shows and deletes a photo across S3 buckets', function () {
     $property = agentProperty();
 
     $media = app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)])[0]->fresh();
+    $listing = goLive($media);
     $shown = $public->objects;
     expect($shown)->toHaveCount(4);
 
     $visibility = app(MediaVisibilityService::class);
+    $listing->update(['status' => 'archived']);
     $visibility->syncForProperty($property->fresh());
 
     expect($public->paths())->toBe([])
         ->and($private->paths())->toHaveCount(5);
 
-    $listing = $property->marketActivities()->save(
-        MarketActivity::factory()->make(['user_id' => $property->owner_id, 'status' => 'active']),
-    );
+    $listing->update(['status' => 'active']);
     $visibility->syncForProperty($property->fresh());
 
     expect($public->objects)->toEqual($shown)
@@ -366,6 +390,7 @@ it('keeps a photo public when the bucket refuses its hidden copy', function () {
     [$private, $public] = mountBuckets();
     $property = agentProperty();
     $media = app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)])[0];
+    goLive($media)->update(['status' => 'archived']);
     $private->writesAllowed = 0;
 
     expect(fn () => app(MediaVisibilityService::class)->syncForProperty($property->fresh()))
@@ -397,7 +422,9 @@ it('keeps a hidden photo hidden when its job runs again', function (bool $upload
     $private->refusesDeletes = $uploadLeft;
     rescue(fn () => process($media), report: false);
     $private->refusesDeletes = false;
-    app(MediaVisibilityService::class)->syncForProperty($property->fresh());
+    $listing = goLive($media);
+    expect($public->paths())->not->toBe([]);
+    app(ListingService::class)->archive($listing);
     expect($public->paths())->toBe([])->and($media->fresh()->concealed_at)->not->toBeNull();
 
     process($media);
@@ -414,6 +441,7 @@ it('writes nothing again when only the clean-up of the upload had failed', funct
     $private->refusesDeletes = true;
     rescue(fn () => process($media), report: false);
     $private->refusesDeletes = false;
+    goLive($media);
     $private->writesAllowed = $public->writesAllowed = 0;
 
     process($media);

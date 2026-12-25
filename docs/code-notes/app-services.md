@@ -1121,7 +1121,7 @@ zero and both marked a cover, and the single-primary index turned the
 second into a 500 with its file left on the disk. A client uploading
 photos as parallel requests hits that on every new property.
 
-**`if ($record->type === MediaType::IMAGE) {`**
+**`if ($type === MediaType::IMAGE) {`**
 
 Queued rather than inline: encoding three widths in two formats
 takes seconds per photo, and an agent uploading ten at once would
@@ -1621,6 +1621,15 @@ with `publish()`. Bulk paths use `Property::lockAllOwnedBy()`.
 Deleting a listing or a property takes the same lock and checks again that
 nothing is live. The policy checks before the lock, so a publish could finish in
 between. The photos would then stay public with nothing left to hide them.
+
+## Photos of drafts are private (#306)
+
+Photos can only be uploaded while no listing of the property is live, so
+`uploadForProperty()` marks every new photo as hidden when it saves it. The
+pipeline then writes its sizes to the private disk, and publishing brings them
+back like any other hidden photo. Each first publication moves its photos, so
+they appear a few seconds after the text. Avatars are never hidden. Videos
+aren't marked either: nothing would bring them back.
 
 ## Two marks (#303)
 

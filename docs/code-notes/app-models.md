@@ -79,7 +79,7 @@ Latest message for conversation list previews.
 
 - `$perceptual_hash`: 64-bit dHash, hex; compared by Hamming distance, never equality
 - `$sharpness`: variance of the Laplacian; unitless, content-dependent
-- `$concealed_at`: when derivatives were pulled off the public disk (#113)
+- `$concealed_at`: since when the photo is hidden: from its upload (#306), or from the moment its listing came down (#113). Empty while it may be public
 - `$original_path`: where the metadata-free archival copy lives on the private disk
 - `$exif_lat`: GPS lifted out of EXIF before it was stripped (#114); never a public signal
 
@@ -209,6 +209,13 @@ Within its calendar window and flagged active.
 Whether renters can see anything that depends on this property: the #102
 freeze. `exists()` rather than a count, because the question is binary.
 One live listing among ten freezes it exactly as much as ten do.
+
+**`photosOnTheirWay()`**
+
+Photos of a live listing whose files are still moving to the public disk (#306).
+The API gives their number as `media_pending_count`, so a client can say that
+photos are coming. If storage keeps failing, the number stays above zero until
+`media:settle-files` succeeds.
 
 ## `app/Models/PropertyType.php`
 
