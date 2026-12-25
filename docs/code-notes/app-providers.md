@@ -93,9 +93,23 @@ Password recovery, like sign-in. The per-email budget stays independent
 of the device: it caps how often a stranger can send mail to somebody
 else's inbox through this endpoint, from however many devices.
 
+**`RateLimiter::for('emailed-link', fn (Request $request): array => [`**
+
+Email confirmation, and confirming or cancelling an address change (#288).
+Counted per account in the link and per visitor. The links open straight from
+an inbox, so there is no device id and the visitor is the IP address: counting
+by address alone let strangers on one mobile address block each other. The
+visitor stays in the key so that nobody can use up another person's budget by
+calling the route with their account id.
+
+**`RateLimiter::for('social', fn (Request $request): array => [`**
+
+Both social sign-in routes, per device (#288).
+
 **`accountCeiling()`**
 
-The per-IP ceiling shared by sign-in, sign-up and password recovery (#224).
+The per-IP ceiling over sign-in, sign-up, password recovery (#224), emailed
+links and social sign-in (#288).
 
 Each limiter counts its own ceiling, because Laravel prefixes every limit's
 key with its limiter's name.

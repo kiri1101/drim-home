@@ -59,19 +59,19 @@ Route::prefix('v1')->group(function () {
         Route::post('/password/forgot', [PasswordController::class, 'forgot'])->middleware('throttle:password-reset');
         Route::post('/password/reset', [PasswordController::class, 'reset'])->middleware('throttle:password-reset');
 
-        Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect'])->middleware('throttle:10,1');
-        Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback'])->middleware('throttle:10,1');
+        Route::get('/social/{provider}/redirect', [SocialAuthController::class, 'redirect'])->middleware('throttle:social');
+        Route::post('/social/{provider}/callback', [SocialAuthController::class, 'callback'])->middleware('throttle:social');
 
         Route::get('/email/verify/{id}/{hash}', [EmailVerificationController::class, 'verify'])
-            ->middleware('throttle:10,1')
+            ->middleware('throttle:emailed-link')
             ->name('api.v1.auth.email.verify');
 
         Route::get('/email/change/confirm/{id}/{hash}', [EmailChangeController::class, 'confirm'])
-            ->middleware('throttle:10,1')
+            ->middleware('throttle:emailed-link')
             ->name('api.v1.auth.email.change.confirm');
 
         Route::get('/email/change/cancel/{id}/{hash}', [EmailChangeController::class, 'cancel'])
-            ->middleware('throttle:10,1')
+            ->middleware('throttle:emailed-link')
             ->name('api.v1.auth.email.change.cancel');
     });
 

@@ -28,8 +28,16 @@ How many of their own hidden photos an agent can load per minute.
 
 ## `ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE`
 
-The per-IP ceiling over sign-in, sign-up and password recovery, which count
-per device below it (#224).
+The per-IP ceiling over sign-in, sign-up, password recovery, emailed links and
+social sign-in, which count per device or account below it (#224, #288).
+
+## `EMAILED_LINK_RATE_LIMIT_PER_MINUTE`
+
+How often one visitor can open the links emailed to one account, per minute.
+
+## `SOCIAL_RATE_LIMIT_PER_MINUTE`
+
+How many social sign-in requests one device can make per minute.
 
 ## `APP_LOCALE`
 

@@ -4,6 +4,14 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Emailed links and social sign-in no longer share one limit (#288)
+
+### TL;DR
+
+**No migration.** Two new optional variables: `EMAILED_LINK_RATE_LIMIT_PER_MINUTE` (10) and `SOCIAL_RATE_LIMIT_PER_MINUTE` (10). Run `php artisan config:cache` and `php artisan route:cache` again.
+
+---
+
 ## [2026-12-25] Backend support for the agent listing screens (#202, #220)
 
 ### TL;DR

@@ -115,6 +115,16 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(10)->by($this->visitorKey($request)),
             $this->accountCeiling($request),
         ]);
+
+        RateLimiter::for('emailed-link', fn (Request $request): array => [
+            Limit::perMinute((int) config('throttle.emailed_link_per_minute'))->by('account:'.$request->route('id').'|'.$this->visitorKey($request)),
+            $this->accountCeiling($request),
+        ]);
+
+        RateLimiter::for('social', fn (Request $request): array => [
+            Limit::perMinute((int) config('throttle.social_per_minute'))->by($this->visitorKey($request)),
+            $this->accountCeiling($request),
+        ]);
     }
 
     private function accountCeiling(Request $request): Limit

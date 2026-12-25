@@ -434,6 +434,9 @@ one mobile address don't use up each other's budget; the ceiling stops a
 client that drops cookies. Their per-email and per-device budgets are fixed
 in AppServiceProvider.
 
+`emailed_link_per_minute` counts per account in the link and per visitor, and
+`social_per_minute` per device; both stay under the same ceiling (#288).
+
 ## `config/trust.php`
 
 **`'no_show' => -4,`**
