@@ -4,6 +4,22 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Names and phone can be edited (#275)
+
+**Scope:** `UpdateProfileRequest`, `ProfileService`, `lang/fr.json`, `AccountDetailsTest` (new).
+
+### Why
+
+The approved account page edits the first name, last name and phone, but `PATCH /profile` ignored them and still answered 200.
+
+### What
+
+- `PATCH /profile` accepts `first_name`, `last_name`, `phone` and `phone_code`, with the sign-up rules.
+- A verified agent's name change is refused with a 422 on the field, and nothing else in the request is saved (owner's decision).
+- A changed number clears `phone_verified_at`.
+
+---
+
 ## [2026-12-24] A device is its id, not its name (#272)
 
 **Scope:** `AccessTokenIssuer` and `TrustedDevice` (new), both sign-in services, their controllers, `personal_access_tokens.device_id`.
