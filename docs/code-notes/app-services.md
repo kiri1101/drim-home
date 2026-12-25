@@ -1121,7 +1121,7 @@ zero and both marked a cover, and the single-primary index turned the
 second into a 500 with its file left on the disk. A client uploading
 photos as parallel requests hits that on every new property.
 
-**`if ($record->type === MediaType::IMAGE) {`**
+**`if ($type === MediaType::IMAGE) {`**
 
 Queued rather than inline: encoding three widths in two formats
 takes seconds per photo, and an agent uploading ten at once would

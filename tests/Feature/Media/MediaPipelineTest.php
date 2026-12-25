@@ -8,6 +8,7 @@ use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Property;
 use App\Models\User;
+use App\Services\Listing\ListingService;
 use App\Services\Listing\MediaService;
 use App\Services\Media\MediaFiles;
 use App\Services\Media\MediaPipeline;
@@ -272,6 +273,7 @@ it('is idempotent — reprocessing does not duplicate or corrupt', function () {
     app(MediaPipeline::class)->process($first);
 
     expect(Storage::disk('public')->get("m/{$media->uuid}/400.webp"))->toBe($firstBytes)
+        ->and(Storage::disk('local')->allFiles('concealed'))->toBe([])
         ->and($first->fresh()->original_path)->toBe($first->original_path);
 });
 
@@ -420,7 +422,9 @@ it('keeps a hidden photo hidden when its job runs again', function (bool $upload
     $private->refusesDeletes = $uploadLeft;
     rescue(fn () => process($media), report: false);
     $private->refusesDeletes = false;
-    app(MediaVisibilityService::class)->syncForProperty($property->fresh());
+    $listing = goLive($media);
+    expect($public->paths())->not->toBe([]);
+    app(ListingService::class)->archive($listing);
     expect($public->paths())->toBe([])->and($media->fresh()->concealed_at)->not->toBeNull();
 
     process($media);
