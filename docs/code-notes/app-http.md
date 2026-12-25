@@ -765,6 +765,13 @@ image legitimately does not exist for some verifications.
 
 Download verification selfie (admin).
 
+**`sendFile()`**
+
+The only way an identity file leaves the platform. The view is written to
+`verification_audit_logs` before the first byte is sent, so a file that can't be
+logged is not sent (#294). A path with no file behind it is a 404 with no line:
+nobody saw anything.
+
 ## `app/Http/Controllers/Api/V1/Visit/VisitController.php`
 
 **`index()`**

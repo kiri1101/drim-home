@@ -206,6 +206,11 @@ class VerificationService
         return hash_hmac('sha256', $documentNumber, $pepper);
     }
 
+    public function recordView(IdentityVerification $verification, User $admin, string $file, ?string $ipAddress = null): void
+    {
+        $this->logAudit($verification, VerificationAction::VIEWED, $admin, $file, $ipAddress);
+    }
+
     private function logAudit(
         IdentityVerification $verification,
         VerificationAction $action,
