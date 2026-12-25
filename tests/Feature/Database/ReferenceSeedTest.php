@@ -97,7 +97,7 @@ it('gives every reference row the uuid of its natural key, so a fresh seed repro
     $this->seed([PropertyTypeSeeder::class, LocationSeeder::class, AmenityCategorySeeder::class, AmenitySeeder::class]);
 
     PropertyType::all()->each(fn (PropertyType $type) => expect($type->uuid)
-        ->toBe(ReferenceUuid::for('property_types', $type->name)));
+        ->toBe(ReferenceUuid::for('property_types', PropertyTypeSeeder::PINNED_AS[$type->name] ?? $type->name)));
 
     AmenityCategory::all()->each(fn (AmenityCategory $category) => expect($category->uuid)
         ->toBe(ReferenceUuid::for('amenity_categories', $category->name)));

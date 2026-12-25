@@ -11,12 +11,14 @@ use App\Models\Media;
 use App\Models\Profile;
 use App\Models\Property;
 use App\Policies\MediaPolicy;
+use App\Services\Media\MediaFiles;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Storage;
 
 class MediaService
 {
+    public function __construct(private MediaFiles $files) {}
+
     public function uploadForProperty(Property $property, array $files, array $options = []): array
     {
         return DB::transaction(function () use ($property, $files, $options): array {
@@ -93,7 +95,7 @@ class MediaService
             $media->delete();
         });
 
-        Storage::disk('public')->delete($media->url);
+        $this->files->delete($media);
     }
 
     public function setPrimary(Media $media): void

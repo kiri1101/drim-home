@@ -158,3 +158,11 @@ shell access to the server.
 **`label()`**
 
 Get the human-readable label for this role.
+
+## `app/Enums/PhotoProblem.php`
+
+**`PhotoProblem`**
+
+What stops a photo from being published. The order of the cases is the order
+in which the publish refusal picks its code. `PROCESSING` is not a fault: it
+asks the agent to wait.

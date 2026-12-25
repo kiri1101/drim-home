@@ -12,7 +12,7 @@ use Illuminate\Support\Facades\Storage;
 
 class MediaVisibilityService
 {
-    private const CONCEALED_PREFIX = 'concealed/';
+    public function __construct(private MediaFiles $files) {}
 
     public function syncForListing(MarketActivity $listing): void
     {
@@ -71,12 +71,12 @@ class MediaVisibilityService
             $public = Storage::disk(config('media.disks.derivatives'));
             $private = Storage::disk(config('media.disks.originals'));
 
-            foreach ($this->variantPaths($media) as $path) {
+            foreach ($this->files->variantPaths($media) as $path) {
                 if (! $public->exists($path)) {
                     continue;
                 }
 
-                $private->put(self::CONCEALED_PREFIX.$path, $public->get($path));
+                $private->put(MediaFiles::CONCEALED_PREFIX.$path, $public->get($path));
                 $public->delete($path);
             }
         }
@@ -89,8 +89,8 @@ class MediaVisibilityService
         $public = Storage::disk(config('media.disks.derivatives'));
         $private = Storage::disk(config('media.disks.originals'));
 
-        foreach ($this->variantPaths($media) as $path) {
-            $parked = self::CONCEALED_PREFIX.$path;
+        foreach ($this->files->variantPaths($media) as $path) {
+            $parked = MediaFiles::CONCEALED_PREFIX.$path;
 
             if (! $private->exists($parked)) {
                 continue;
@@ -101,18 +101,5 @@ class MediaVisibilityService
         }
 
         $media->forceFill(['concealed_at' => null])->save();
-    }
-
-    private function variantPaths(Media $media): array
-    {
-        $paths = [];
-
-        foreach ((array) config('media.widths') as $width) {
-            foreach ((array) config('media.formats') as $format) {
-                $paths[] = MediaPipeline::variantPath($media, (int) $width, (string) $format);
-            }
-        }
-
-        return $paths;
     }
 }

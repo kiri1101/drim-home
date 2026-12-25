@@ -40,6 +40,7 @@
         <env name="TRUSTED_PROXIES" value=""/>
         <env name="API_RATE_LIMIT_PER_MINUTE" value="60"/>
         <env name="PUBLIC_RATE_LIMIT_PER_MINUTE" value="120"/>
+        <env name="OWN_MEDIA_RATE_LIMIT_PER_MINUTE" value="300"/>
         <env name="API_RATE_LIMIT_PER_IP_PER_MINUTE" value="1000"/>
         <env name="SENSITIVE_RATE_LIMIT_PER_MINUTE" value="5"/>
         <env name="ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE" value="100"/>

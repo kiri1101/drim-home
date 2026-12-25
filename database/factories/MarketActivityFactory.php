@@ -91,7 +91,7 @@ class MarketActivityFactory extends Factory
     public function withPhotos(int $count = 3): static
     {
         return $this->afterCreating(function (MarketActivity $listing) use ($count): void {
-            Media::factory()->count($count)->forProperty($listing->property)->create();
+            Media::factory()->count($count)->processed()->forProperty($listing->property)->create();
         });
     }
 }

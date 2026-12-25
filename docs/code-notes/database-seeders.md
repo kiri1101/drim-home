@@ -531,3 +531,13 @@ Fixed namespace for reference-data uuid5 values. Never change it.
 **`pinned()`**
 
 Run a create-or-update with the next generated UUID pinned to this row.
+
+## `database/seeders/PropertyTypeSeeder.php`
+
+**`PINNED_AS`**
+
+"Chambre simple" is the old "Room" type under its new name (#220), and keeps
+its uuid, so saved links and searches still work.
+
+"Chambre moderne" is last, so the other types keep their order in the demo
+catalogue. The demo seeder gives it half of the rooms.

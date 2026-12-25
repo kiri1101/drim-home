@@ -4,6 +4,18 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Backend support for the agent listing screens (#202, #220)
+
+### TL;DR
+
+**Two migrations:** run `php artisan migrate` before the new code takes traffic, and restart the queue workers. One adds a nullable column to `media`. The other renames the "Room" property type and adds "Chambre moderne".
+
+- **The queue worker is now needed to publish.** A listing can't go live until its photos are prepared.
+- New optional variable: `OWN_MEDIA_RATE_LIMIT_PER_MINUTE` (300).
+- Files of photos deleted before this release stay on the disk. Nothing is live yet, so there is no clean-up step.
+
+---
+
 ## [2026-12-25] Private channels accept API tokens (#256)
 
 ### TL;DR

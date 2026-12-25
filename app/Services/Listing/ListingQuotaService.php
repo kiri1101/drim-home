@@ -42,8 +42,16 @@ class ListingQuotaService
             throw new BusinessRuleException(
                 "Your plan allows {$limit} active listings and you have {$active}. Archive one, or upgrade your plan.",
                 'LISTING_QUOTA_REACHED',
+                ['limit' => $limit, 'active' => $active],
             );
         }
+    }
+
+    public function publicLimitFor(User $agent): ?int
+    {
+        $limit = $this->limitFor($agent);
+
+        return $limit === self::UNLIMITED ? null : $limit;
     }
 
     public function limitFor(User $agent): int

@@ -15,6 +15,11 @@ class MediaPolicy
 {
     use FreezesPublishedContent;
 
+    public function view(User $user, Media $medium): bool
+    {
+        return $this->resolveOwnerProperty($medium)?->owner_id === $user->id;
+    }
+
     public function update(User $user, Media $medium): Response|bool
     {
         return $this->guard($user, $medium);

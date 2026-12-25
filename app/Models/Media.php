@@ -37,6 +37,7 @@ class Media extends Model
             'type' => MediaType::class,
             'is_primary' => 'boolean',
             'processed_at' => 'datetime',
+            'processing_failed_at' => 'datetime',
             'concealed_at' => 'datetime',
             'exif_captured_at' => 'datetime',
             'sharpness' => 'float',
@@ -57,7 +58,12 @@ class Media extends Model
 
     public function availableWidths(): array
     {
-        if (! $this->isProcessed() || $this->width === null || $this->concealed_at !== null) {
+        return $this->concealed_at === null ? $this->fittingWidths() : [];
+    }
+
+    public function fittingWidths(): array
+    {
+        if (! $this->isProcessed() || $this->width === null) {
             return [];
         }
 

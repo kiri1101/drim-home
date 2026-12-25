@@ -22,6 +22,10 @@ any reverse proxy in front of Laravel. Comma-separated. Never "*".
 
 Rate limits, in requests per minute (config/throttle.php). CI raises them.
 
+## `OWN_MEDIA_RATE_LIMIT_PER_MINUTE`
+
+How many of their own hidden photos an agent can load per minute.
+
 ## `ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE`
 
 The per-IP ceiling over sign-in, sign-up and password recovery, which count

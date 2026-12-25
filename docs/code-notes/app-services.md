@@ -1394,42 +1394,30 @@ does not turn it off.
 
 **`assertEnoughPhotos()`**
 
-At least `media.min_photos_to_publish` images (#131, decision D5).
+At least `media.min_photos_to_publish` images (#131, decision D5). Video
+doesn't count, since a feed tile is a photo. The refusal carries the numbers
+in `meta`.
 
-Counts every image on the listing and its property, **processed or not**,
-unlike the quality checks below: refusing because a worker hasn't reached
-an upload yet would make queue lag look like a rejected listing. Video
-doesn't count, since a feed tile is a photo.
+**`problems()`**
 
-The refusal carries the numbers in `meta` so the editor can say "add 2
-more" rather than restate the rule.
+One problem per photo, in display order. The agent's photo page and the
+publish gate both use it, so the page can never call a photo good that the
+gate then refuses.
 
-**`judgeable()`**
+- **Photos still being prepared block publishing** (2026-12-25). Before, they
+  were skipped, so that a slow queue would not look like a rejected listing.
+  That let an agent publish before any quality check ran, and showed the raw
+  upload, with its GPS position. `LISTING_PHOTOS_PROCESSING` is its own code,
+  so the client can say "wait" and not "refused".
+- Preparation is not a quality check, so `media.gates.enabled` doesn't switch
+  it off.
+- A photo is compared with the earlier ones only. The first of two
+  look-alikes stays good, and the later one names it in `duplicate_of`.
 
-Photos with signals to judge.
+**`assertPublishable()`**
 
-Video is excluded, and so is anything the pipeline has not reached: an
-upload waiting on the queue has no signals, and refusing to publish because
-a worker is behind would make queue lag indistinguishable from a rejected
-listing.
-
-**`if ($photo->sharpness === null) {`**
-
-Null means the signal was never computed — an image processed before
-this feature existed. Absence is not failure.
-
-**`assertNoNearDuplicates()`**
-
-The gate the weighted feed makes necessary.
-
-Tile size in search is driven by how many photos a listing has, so the
-rational move for an agent becomes uploading the same room eight times. The
-design creates the incentive; this closes it.
-
-Compared pairwise on Hamming distance rather than by equality: a duplicate
-that has been rescaled or recompressed on the way in is a *near* match, and
-an equality check would miss exactly the case worth catching. Pairwise is
-O(n²) over at most ten photos, which is forty comparisons of two integers.
+The error code is the first kind in `PhotoProblem` order. `meta.photos` lists
+every photo to fix, so the agent corrects them in one go.
 
 ## `app/Services/Media/MediaPipeline.php`
 
@@ -2700,3 +2688,21 @@ the controller-mapped 500 used by the other domain-rule violations
 above — the throttle is operationally meaningful to clients (they need
 to know to retry after resolving an existing request) so it warrants
 a dedicated status code.
+
+## `app/Services/Media/MediaFiles.php`
+
+**`MediaFiles`**
+
+Every place a photo's files can be: the upload, the public sizes, their parked
+copies under `concealed/`, and the original. Deleting a photo used to remove
+the upload only, which the pipeline had already discarded (#202).
+
+**`delete()`**
+
+A demo photo shares its files with many rows (`pool_key`), so they are never
+deleted with one row.
+
+**`preview()`**
+
+Archiving moves the public sizes to the private disk. The agent still has to
+see them to edit the listing, so this looks in both places.
