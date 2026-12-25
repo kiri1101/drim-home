@@ -4,6 +4,14 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Screenshots of private people removed
+
+**Scope:** `plan/assets/estateAds` (deleted), `plan/context.md`.
+
+Four Facebook screenshots showed real people's names, pictures and two phone numbers. The repository is public now, so they are gone from the current files. They stay in the Git history, which is not rewritten.
+
+---
+
 ## [2026-12-25] Private channels accept API tokens (#256)
 
 **Scope:** `bootstrap/app.php`, `ChannelAuthorisationTest` (new).
