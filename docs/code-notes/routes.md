@@ -31,6 +31,9 @@ The temporary signature is the credential; it is validated in the
 controller rather than by `signed` middleware so failures can redirect
 to the SPA instead of showing a mail client a raw 403.
 
+`throttle:emailed-link` replaces `throttle:10,1`, which gave five public routes
+one shared counter per IP address (#288).
+
 **`Route::get('/email/change/confirm/{id}/{hash}', [EmailChangeController::class, 'confirm'])`**
 
 Same reasoning: opened from an inbox, signature is the credential.

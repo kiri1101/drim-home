@@ -44,6 +44,8 @@
         <env name="API_RATE_LIMIT_PER_IP_PER_MINUTE" value="1000"/>
         <env name="SENSITIVE_RATE_LIMIT_PER_MINUTE" value="5"/>
         <env name="ACCOUNT_RATE_LIMIT_PER_IP_PER_MINUTE" value="100"/>
+        <env name="EMAILED_LINK_RATE_LIMIT_PER_MINUTE" value="10"/>
+        <env name="SOCIAL_RATE_LIMIT_PER_MINUTE" value="10"/>
         <env name="SLOW_QUERY_THRESHOLD_MS" value="60000"/>
         <env name="QUERY_BUDGET_MS" value="600000"/>
         <env name="SANCTUM_TOKEN_TTL_MINUTES" value="43200"/>

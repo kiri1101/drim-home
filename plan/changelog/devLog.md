@@ -4,6 +4,18 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Emailed links and social sign-in no longer share one limit (#288)
+
+**Scope:** `AppServiceProvider`, `routes/api.php`, `config/throttle.php`, `EmailedLinkRateLimitTest` (new).
+
+Five public routes used `throttle:10,1`. For signed-out visitors Laravel counts that per IP address, across all five routes, so ten people on one mobile address blocked the eleventh.
+
+- Emailed links count per account in the link and per visitor.
+- Social sign-in counts per device.
+- Both stay under the per-IP ceiling of the other account routes (100 a minute).
+
+---
+
 ## [2026-12-25] Backend support for the agent listing screens (#202, #220)
 
 **Scope:** the agent's own listings and photos, the publish gate, photo deletion, property types.
