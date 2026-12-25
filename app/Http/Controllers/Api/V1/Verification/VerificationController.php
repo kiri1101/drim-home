@@ -81,22 +81,31 @@ class VerificationController extends Controller
     }
 
     #[Endpoint(title: 'Download verification document (admin)')]
-    public function downloadDocument(IdentityVerification $verification): StreamedResponse
+    public function downloadDocument(Request $request, IdentityVerification $verification): StreamedResponse
     {
-        return Storage::disk(config('verification.disk'))->download($verification->document_path);
+        return $this->sendFile($request, $verification, $verification->document_path, 'front');
     }
 
     #[Endpoint(title: 'Download the reverse of the document (admin)')]
-    public function downloadDocumentBack(IdentityVerification $verification): StreamedResponse
+    public function downloadDocumentBack(Request $request, IdentityVerification $verification): StreamedResponse
     {
-        abort_if($verification->document_back_path === null, 404);
-
-        return Storage::disk(config('verification.disk'))->download($verification->document_back_path);
+        return $this->sendFile($request, $verification, $verification->document_back_path, 'back');
     }
 
     #[Endpoint(title: 'Download verification selfie (admin)')]
-    public function downloadSelfie(IdentityVerification $verification): StreamedResponse
+    public function downloadSelfie(Request $request, IdentityVerification $verification): StreamedResponse
     {
-        return Storage::disk(config('verification.disk'))->download($verification->selfie_path);
+        return $this->sendFile($request, $verification, $verification->selfie_path, 'photo');
+    }
+
+    private function sendFile(Request $request, IdentityVerification $verification, ?string $path, string $file): StreamedResponse
+    {
+        $disk = Storage::disk(config('verification.disk'));
+
+        abort_if($path === null || ! $disk->exists($path), 404);
+
+        $this->verificationService->recordView($verification, $request->user(), $file, $request->ip());
+
+        return $disk->download($path);
     }
 }
