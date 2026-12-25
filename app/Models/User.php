@@ -207,6 +207,11 @@ class User extends Authenticatable implements MustVerifyEmail
         return $this->identityVerifications()->where('status', VerificationStatus::APPROVED)->exists();
     }
 
+    public function hasIdentityUnderReview(): bool
+    {
+        return $this->identityVerifications()->where('status', VerificationStatus::PENDING)->exists();
+    }
+
     public function publishingStatus(): ?PublishingStatus
     {
         if (! $this->hasRole(UserRole::Agent->value)) {

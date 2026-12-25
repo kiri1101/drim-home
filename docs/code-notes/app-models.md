@@ -419,6 +419,10 @@ Get the user's latest identity verification.
 
 Check if the user has an approved identity verification.
 
+**`hasIdentityUnderReview()`**
+
+Whether documents are waiting for an admin. Used to lock an agent's name (#279).
+
 **`publishingStatus()`**
 
 Whether this agent's listings can reach renters, and why not (#133).
