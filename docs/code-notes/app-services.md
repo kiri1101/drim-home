@@ -654,9 +654,9 @@ Send a system message (no sender).
 
 Verify the user is an active participant in the conversation.
 
-**`storeFile()`**
+**`describeFile()`**
 
-Store an uploaded file on `chat.disk` and return its metadata. The stored name
+The metadata of a file stored on `chat.disk`. The stored name
 is random and its extension comes from the content, never from the sender. The
 sender's own file name is kept in the row, for the download.
 
@@ -1106,7 +1106,7 @@ A raw UPDATE fires no model events: empty the catalogue cache by hand (Phase C1)
 
 Upload files and attach them to a property.
 
-**`return DB::transaction(function () use ($property, $files, $options): array {`**
+**`$this->lockUnpublishedProperty($property->id, 'property');`**
 
 One upload per property at a time (#237). The count decides the cover
 photo and the order: two first uploads in flight together both read
@@ -1125,10 +1125,15 @@ The raw upload waits on the private `media.disks.uploads` disk, so its GPS
 position is never reachable from the web (#178). A video stays there: nothing
 removes its metadata yet (#261), and no client shows videos.
 
-**`} catch (Throwable $failure) {`**
+**`storeThenRecord()`**
 
-When a later file can't be saved, the rows are rolled back. The files already
-saved have no row left, so they are deleted too.
+- The files go to the bucket first, before the property is locked. Sending them
+  to R2 takes time, and nobody else should wait for it.
+- Each path is noted before its save. R2 can keep a file although its answer is
+  lost, and that file must be deleted too.
+- When something fails, the files are deleted unless the rows are already
+  committed. The queue gets its jobs after the commit, so an error there leaves
+  rows that still need their files.
 
 **`replaceAvatar()`**
 
@@ -1523,6 +1528,16 @@ The image engine needs a real file, and a file on R2 has no local path. So the
 source is copied to a temporary file, on every kind of disk, and deleted when
 the work ends or fails. A copy of the wrong size stops the job: half a JPEG
 still decodes, with a grey lower part.
+
+**`hidden: $media->concealed_at !== null`**
+
+A job can run again after its photo was hidden. The sizes then go to
+`concealed/` on the private disk. On the public one they would stay reachable,
+because a photo already marked hidden is never hidden twice.
+
+**`if ($media->isProcessed() && $this->hasUploadedCopy($media)) {`**
+
+Only the last step failed, so only that step runs again.
 
 Prefers the archived original so a reprocess does not depend on the
 upload still being there; falls back to the upload on first run.
@@ -2162,7 +2177,9 @@ guard refuses:
 - identity documents in a bucket, or with a key, that other files use
 - a public bucket whose key also opens private files
 - a disk that hides failed saves
-- a public address without https, or on `r2.dev` (rate-limited, for tests)
+- a public address without https, on `r2.dev` (rate-limited, for tests), or on
+  the S3 address (signed requests only)
+- an endpoint with a path: a bucket name there would receive every file
 
 `problems()` gives at most one line per setting: the first thing to fix.
 

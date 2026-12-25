@@ -14,6 +14,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 - A failed save on R2 raises an error. Files already saved by the same request are deleted, for photos and identity documents.
 - Chat attachments use `CHAT_DISK`. Their stored extension comes from the content.
 - The deploy guard refuses local disks, a private file kind in the public bucket, and shared identity storage.
+- After a separate review: a retried job no longer makes a hidden photo public, a failure after the commit no longer deletes files in use, a new avatar is always processed, no temporary copy stays behind, and the guard refuses a bucket name inside `R2_ENDPOINT`.
 - Checked against Cloudflare's local R2 emulator. Hiding one photo takes 24 requests there: #303.
 
 ---

@@ -12,6 +12,7 @@ use App\Models\Profile;
 use App\Models\Property;
 use App\Policies\MediaPolicy;
 use App\Services\Media\MediaFiles;
+use Closure;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -23,32 +24,16 @@ class MediaService
 
     public function uploadForProperty(Property $property, array $files, array $options = []): array
     {
-        $stored = [];
-
-        try {
-            return $this->storeForProperty($property, $files, $options, $stored);
-        } catch (Throwable $failure) {
-            rescue(fn (): bool => Storage::disk(config('media.disks.uploads'))->delete($stored));
-
-            throw $failure;
-        }
-    }
-
-    private function storeForProperty(Property $property, array $files, array $options, array &$stored): array
-    {
-        return DB::transaction(function () use ($property, $files, $options, &$stored): array {
+        return $this->storeThenRecord("properties/{$property->uuid}", $files, function (array $paths) use ($property, $files, $options): array {
             $this->lockUnpublishedProperty($property->id, 'property');
 
             $existingCount = $property->media()->count();
             $media = [];
 
-            foreach ($files as $index => $file) {
-                $path = $file->store("properties/{$property->uuid}", config('media.disks.uploads'));
-                $stored[] = $path;
-
+            foreach (array_values($files) as $index => $file) {
                 $record = $property->media()->create([
                     'type' => $this->resolveMediaType($file)->value,
-                    'url' => $path,
+                    'url' => $paths[$index],
                     'mime_type' => $file->getMimeType(),
                     'size' => $file->getSize(),
                     'alt_text' => $options['alt_text'] ?? null,
@@ -71,24 +56,56 @@ class MediaService
     {
         $previous = $profile->avatarMedia;
 
-        $media = $profile->media()->create([
-            'type' => MediaType::IMAGE->value,
-            'url' => $file->store("avatars/{$profile->uuid}", config('media.disks.uploads')),
-            'mime_type' => $file->getMimeType(),
-            'size' => $file->getSize(),
-            'is_primary' => false,
-            'order' => 0,
-        ]);
+        $media = $this->storeThenRecord("avatars/{$profile->uuid}", [$file], function (array $paths) use ($profile, $file): Media {
+            $media = $profile->media()->create([
+                'type' => MediaType::IMAGE->value,
+                'url' => $paths[0],
+                'mime_type' => $file->getMimeType(),
+                'size' => $file->getSize(),
+                'is_primary' => false,
+                'order' => 0,
+            ]);
 
-        $profile->forceFill(['avatar_media_id' => $media->id])->save();
+            $profile->forceFill(['avatar_media_id' => $media->id])->save();
+
+            ProcessMediaUpload::dispatch($media);
+
+            return $media;
+        });
 
         if ($previous !== null) {
             $this->delete($previous);
         }
 
-        ProcessMediaUpload::dispatch($media);
-
         return $media;
+    }
+
+    private function storeThenRecord(string $directory, array $files, Closure $record): mixed
+    {
+        $disk = config('media.disks.uploads');
+        $paths = [];
+        $committed = false;
+
+        try {
+            foreach ($files as $file) {
+                $paths[] = "{$directory}/{$file->hashName()}";
+                $file->store($directory, $disk);
+            }
+
+            return DB::transaction(function () use ($record, $paths, &$committed): mixed {
+                DB::afterCommit(function () use (&$committed): void {
+                    $committed = true;
+                });
+
+                return $record($paths);
+            });
+        } catch (Throwable $failure) {
+            if (! $committed) {
+                rescue(fn (): bool => Storage::disk($disk)->delete($paths));
+            }
+
+            throw $failure;
+        }
     }
 
     public function removeAvatar(Profile $profile): void

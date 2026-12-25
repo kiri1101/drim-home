@@ -22,7 +22,15 @@ class InMemoryBucket
 
     public int $writesAllowed = PHP_INT_MAX;
 
+    public bool $losesAnswers = false;
+
+    public bool $refusesDeletes = false;
+
+    public bool $refusesDetailsAfterReading = false;
+
     public ?int $bytesSent = null;
+
+    private bool $wasRead = false;
 
     public static function mount(string $disk): self
     {
@@ -52,8 +60,9 @@ class InMemoryBucket
 
         return match ($command->getName()) {
             'PutObject' => $this->put($command, $key, (string) $request->getBody()),
-            'GetObject', 'HeadObject' => $this->read($command, $key),
-            'DeleteObject' => $this->delete($key),
+            'GetObject' => $this->send($command, $key),
+            'HeadObject' => $this->refusesDetailsAfterReading && $this->wasRead ? $this->refuse($command, 503) : $this->read($command, $key),
+            'DeleteObject' => $this->refusesDeletes ? $this->refuse($command, 503) : $this->delete($key),
             'ListObjectsV2' => $this->list((string) $command['Prefix']),
             default => $this->refuse($command, 501),
         };
@@ -68,7 +77,14 @@ class InMemoryBucket
         $this->objects[$key] = $body;
         $this->acls[$key] = $command['ACL'];
 
-        return Create::promiseFor(new Result);
+        return $this->losesAnswers ? $this->refuse($command, 503) : Create::promiseFor(new Result);
+    }
+
+    private function send(CommandInterface $command, string $key): PromiseInterface
+    {
+        $this->wasRead = true;
+
+        return $this->read($command, $key);
     }
 
     private function read(CommandInterface $command, string $key): PromiseInterface

@@ -83,6 +83,24 @@ it('stores an attachment on the chat disk and hands it back to participants only
     $this->actingAs(User::factory()->create())->getJson("/api/v1/messages/{$id}/download")->assertForbidden();
 });
 
+it('leaves no attachment behind when its message cannot be saved', function () {
+    config(['chat.disk' => 'r2_private']);
+    $bucket = InMemoryBucket::mount('r2_private');
+    Message::creating(fn () => throw new RuntimeException('no row'));
+
+    try {
+        $this->actingAs($this->sender)->postJson(
+            "/api/v1/conversations/{$this->conversation->uuid}/messages",
+            ['type' => 'image', 'file' => UploadedFile::fake()->image('photo.jpg')],
+        )->assertServerError();
+    } finally {
+        Message::flushEventListeners();
+        Message::clearBootedModels();
+    }
+
+    expect($bucket->paths())->toBe([]);
+});
+
 it('sends a voice note with file upload', function () {
     Storage::fake('local');
 

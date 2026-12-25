@@ -23,6 +23,8 @@ use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Throwable;
 
 class ChatService
 {
@@ -143,18 +145,25 @@ class ChatService
         $this->ensureParticipant($conversation, $user);
 
         $type = MessageType::from($data['type']);
-        $fileData = [];
+        $file = $type->isMedia() ? ($data['file'] ?? null) : null;
+        $fileData = $file === null ? [] : $this->describeFile($conversation, $file);
 
-        if ($type->isMedia() && isset($data['file'])) {
-            $fileData = $this->storeFile($conversation, $data['file']);
+        try {
+            $file?->store("chat/{$conversation->uuid}", config('chat.disk'));
+
+            $message = $conversation->messages()->create([
+                'sender_id' => $user->id,
+                'type' => $type,
+                'body' => $data['body'] ?? null,
+                ...$fileData,
+            ]);
+        } catch (Throwable $failure) {
+            if ($file !== null) {
+                rescue(fn (): bool => Storage::disk(config('chat.disk'))->delete($fileData['file_path']));
+            }
+
+            throw $failure;
         }
-
-        $message = $conversation->messages()->create([
-            'sender_id' => $user->id,
-            'type' => $type,
-            'body' => $data['body'] ?? null,
-            ...$fileData,
-        ]);
 
         $conversation->touch();
 
@@ -222,10 +231,10 @@ class ChatService
         return $participant;
     }
 
-    private function storeFile(Conversation $conversation, UploadedFile $file): array
+    private function describeFile(Conversation $conversation, UploadedFile $file): array
     {
         return [
-            'file_path' => $file->store("chat/{$conversation->uuid}", config('chat.disk')),
+            'file_path' => "chat/{$conversation->uuid}/{$file->hashName()}",
             'file_name' => $file->getClientOriginalName(),
             'file_size' => $file->getSize(),
             'mime_type' => $file->getMimeType(),

@@ -63,7 +63,8 @@ class VerificationService
         try {
             foreach (['document_file', 'document_back_file', 'selfie_file'] as $field) {
                 if (isset($data[$field])) {
-                    $stored[$field] = $data[$field]->store("{$prefix}/{$user->id}", $disk);
+                    $stored[$field] = "{$prefix}/{$user->id}/{$data[$field]->hashName()}";
+                    $data[$field]->store("{$prefix}/{$user->id}", $disk);
                 }
             }
 

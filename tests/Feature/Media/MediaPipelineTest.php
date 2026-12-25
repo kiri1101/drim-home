@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use App\Exceptions\Media\UnprocessableImageException;
+use App\Jobs\ProcessMediaUpload;
 use App\Models\MarketActivity;
 use App\Models\Media;
 use App\Models\Property;
@@ -14,8 +15,10 @@ use App\Services\Media\MediaVisibilityService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
+use League\Flysystem\UnableToRetrieveMetadata;
 use League\Flysystem\UnableToWriteFile;
 use Tests\Support\InMemoryBucket;
 
@@ -384,6 +387,108 @@ it('does not prepare a photo that arrives incomplete from the bucket', function 
         ->and($private->paths())->toBe([$media->url])
         ->and($public->paths())->toBe([])
         ->and(temporaryMediaCopies())->toBe([]);
+});
+
+it('keeps a hidden photo hidden when its job runs again', function (bool $uploadLeft) {
+    Queue::fake();
+    [$private, $public] = mountBuckets();
+    $property = agentProperty();
+    $media = app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)])[0];
+    $private->refusesDeletes = $uploadLeft;
+    rescue(fn () => process($media), report: false);
+    $private->refusesDeletes = false;
+    app(MediaVisibilityService::class)->syncForProperty($property->fresh());
+    expect($public->paths())->toBe([])->and($media->fresh()->concealed_at)->not->toBeNull();
+
+    process($media);
+
+    expect($public->paths())->toBe([])
+        ->and($private->paths())->toHaveCount(5)
+        ->and($private->paths())->not->toContain($media->url);
+})->with(['after a failed clean-up' => true, 'for new sizes' => false]);
+
+it('writes nothing again when only the clean-up of the upload had failed', function () {
+    Queue::fake();
+    [$private, $public] = mountBuckets();
+    $media = app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)])[0];
+    $private->refusesDeletes = true;
+    rescue(fn () => process($media), report: false);
+    $private->refusesDeletes = false;
+    $private->writesAllowed = $public->writesAllowed = 0;
+
+    process($media);
+
+    expect($private->paths())->toBe(["originals/{$media->uuid}.jpg"])
+        ->and($public->paths())->toHaveCount(4);
+});
+
+it('keeps the files when the failure comes after the rows are saved', function () {
+    Queue::fake();
+    [$private] = mountBuckets();
+    Media::created(fn () => DB::afterCommit(fn () => throw new RuntimeException('queue unreachable')));
+
+    try {
+        expect(fn () => app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)]))
+            ->toThrow(RuntimeException::class, 'queue unreachable');
+    } finally {
+        Media::flushEventListeners();
+        Media::clearBootedModels();
+    }
+
+    expect(Media::query()->count())->toBe(1)
+        ->and($private->paths())->not->toBe([]);
+});
+
+it('removes a photo that was saved although the bucket never confirmed it', function () {
+    [$private] = mountBuckets();
+    $private->losesAnswers = true;
+
+    expect(fn () => app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)]))
+        ->toThrow(UnableToWriteFile::class);
+
+    expect($private->paths())->toBe([]);
+});
+
+it('prepares the new avatar even when the old one cannot be deleted', function () {
+    Queue::fake();
+    [$private] = mountBuckets();
+    $profile = User::factory()->create()->profile;
+    $service = app(MediaService::class);
+    $service->replaceAvatar($profile, jpegWithExif(600, 600));
+    $private->refusesDeletes = true;
+
+    rescue(fn () => $service->replaceAvatar($profile->fresh(), jpegWithExif(600, 600)), report: false);
+
+    $current = $profile->fresh()->avatar_media_id;
+    Queue::assertPushed(ProcessMediaUpload::class, fn (ProcessMediaUpload $job): bool => $job->media->id === $current);
+    Queue::assertPushed(ProcessMediaUpload::class, 2);
+});
+
+it('leaves no avatar file behind when its row cannot be saved', function () {
+    [$private] = mountBuckets();
+    $profile = User::factory()->create()->profile;
+    Media::creating(fn () => throw new RuntimeException('no row'));
+
+    try {
+        expect(fn () => app(MediaService::class)->replaceAvatar($profile, jpegWithExif(600, 600)))
+            ->toThrow(RuntimeException::class, 'no row');
+    } finally {
+        Media::flushEventListeners();
+        Media::clearBootedModels();
+    }
+
+    expect($private->paths())->toBe([]);
+});
+
+it('leaves no temporary copy behind when the bucket stops answering', function () {
+    Queue::fake();
+    [$private] = mountBuckets();
+    $media = app(MediaService::class)->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)])[0];
+    $private->refusesDetailsAfterReading = true;
+
+    expect(fn () => process($media))->toThrow(UnableToRetrieveMetadata::class);
+
+    expect(temporaryMediaCopies())->toBe([]);
 });
 
 it('leaves no temporary copy behind when a photo cannot be read', function () {

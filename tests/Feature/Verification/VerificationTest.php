@@ -64,6 +64,21 @@ it('keeps no identity file when one of them cannot be saved', function (int $sav
         ->and(IdentityVerification::query()->count())->toBe(0);
 })->with([1, 2]);
 
+it('removes an identity file that was saved although the bucket never confirmed it', function () {
+    config(['verification.disk' => 'r2_identity']);
+    $bucket = InMemoryBucket::mount('r2_identity');
+    $bucket->losesAnswers = true;
+
+    $this->actingAs(User::factory()->create())->postJson('/api/v1/verification', [
+        'document_type' => 'passport',
+        'document_number' => 'P-123456',
+        'document_file' => UploadedFile::fake()->image('passport.jpg', 800, 600),
+        'selfie_file' => UploadedFile::fake()->image('selfie.jpg', 800, 600),
+    ])->assertServerError();
+
+    expect($bucket->paths())->toBe([]);
+});
+
 it('accepts identity files on their own bucket, all private', function () {
     config(['verification.disk' => 'r2_identity']);
     $bucket = InMemoryBucket::mount('r2_identity');

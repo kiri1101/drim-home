@@ -58,7 +58,13 @@ class StorageSafety
         }
 
         if (! isset($problems[self::PUBLIC_VARIABLE]) && ! $this->isPublicAddress((string) ($public['url'] ?? ''))) {
-            $problems[] = 'R2_PUBLIC_URL must be an https address on your own domain. An r2.dev address is rate-limited and meant for tests.';
+            $problems[] = 'R2_PUBLIC_URL must be an https address on your own domain. An r2.dev address is rate-limited, and the S3 address answers signed requests only.';
+        }
+
+        foreach ([$public, $identity, ...array_values($private)] as $disk) {
+            if (filled($disk['endpoint'] ?? null) && ! $this->isBareAddress((string) $disk['endpoint'])) {
+                $problems['R2_ENDPOINT'] = 'R2_ENDPOINT must be an https address with nothing after the host. A bucket name there sends every file to that bucket.';
+            }
         }
 
         return array_values($problems);
@@ -93,6 +99,18 @@ class StorageSafety
     {
         $host = mb_strtolower((string) parse_url($url, PHP_URL_HOST));
 
-        return parse_url($url, PHP_URL_SCHEME) === 'https' && $host !== '' && ! str_ends_with($host, '.r2.dev');
+        return parse_url($url, PHP_URL_SCHEME) === 'https' && $host !== ''
+            && ! str_ends_with($host, '.r2.dev') && ! str_ends_with($host, '.r2.cloudflarestorage.com');
+    }
+
+    private function isBareAddress(string $url): bool
+    {
+        $parts = parse_url($url);
+
+        return is_array($parts)
+            && ($parts['scheme'] ?? null) === 'https'
+            && filled($parts['host'] ?? null)
+            && trim($parts['path'] ?? '', '/') === ''
+            && ! isset($parts['query']) && ! isset($parts['fragment']);
     }
 }
