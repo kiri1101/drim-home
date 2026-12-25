@@ -25,7 +25,7 @@ flowchart TB
   end
 
   subgraph ADMIN["Admin"]
-    D1["Review queue<br/>GET /admin/verifications"]
+    D1["Review queue<br/>GET /admin/verifications<br/>GET /admin/verifications/{id}"]
     D2{"Approve or reject?"}
     D3["Revoke publishing<br/>POST /admin/agents/{id}/publishing/revoke"]
   end

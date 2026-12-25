@@ -278,6 +278,7 @@ Route::prefix('v1')->group(function () {
 
         Route::prefix('admin/verifications')->middleware('role:admin')->group(function () {
             Route::get('/', [VerificationController::class, 'pending']);
+            Route::get('/{verification}', [VerificationController::class, 'show']);
             Route::post('/{verification}/review', [VerificationController::class, 'review']);
             Route::get('/{verification}/document', [VerificationController::class, 'downloadDocument']);
             Route::get('/{verification}/document-back', [VerificationController::class, 'downloadDocumentBack']);

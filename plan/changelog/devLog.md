@@ -4,6 +4,16 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Admin identity queue: longest wait first, and one request on its own (#291)
+
+**Scope:** `VerificationService`, `VerificationController`, `routes/api.php`, `AdminVerificationQueueTest` (new).
+
+- `GET /admin/verifications` lists the longest wait first. It listed the newest first, so the longest wait came last. The id breaks ties between pages.
+- `GET /admin/verifications/{verification}` (new, admins only) returns one request, also after a decision, with the reviewer.
+- The list loads roles and profiles in advance, so every row now carries the person's `profile`. Before, only agents did.
+
+---
+
 ## [2026-12-25] Emailed links and social sign-in no longer share one limit (#288)
 
 **Scope:** `AppServiceProvider`, `routes/api.php`, `config/throttle.php`, `EmailedLinkRateLimitTest` (new).
