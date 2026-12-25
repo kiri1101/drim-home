@@ -97,6 +97,12 @@ a report alleging the listings themselves are fraudulent.
                                         freeze and its cause are recoverable from
                                         either end of the trail
 
+**`User::query()->whereKey($agent->id)->sharedLock()->first();`**
+
+Users before properties, as in `publish()` (#308). Writing the audit entry makes
+PostgreSQL lock the admin's user row. When the admin is also the agent, that
+came after the properties, and a publish at the same moment ended in a deadlock.
+
 **`$agent->profile?->forceFill(['publishing_enabled_at' => null])->save();`**
 
 forceFill: publishing_enabled_at gates a capability, so it is not
@@ -959,6 +965,13 @@ may be deleted (404), or an admin may suspend the agent or revoke their right to
 publish (403). The checks made before the wait no longer count, so they run
 again. The codes and messages match the two middlewares.
 
+**`lockUnlessLive()`**
+
+Used by `update()` and `delete()` (#307). The policy refuses changes to live
+content, but it looks before the change and without a lock. A publish can finish
+in between. So the property is locked, as `publish()` does, and the listing is
+read and checked again. `PropertyService` does the same for a property.
+
 **`if ($listing->status === MarketActivityStatus::ACTIVE) {`**
 
 The only refused source is "already live" (#53). Publishing from
@@ -1210,6 +1223,12 @@ Create a property and sync amenities.
 **`update()`**
 
 Update a property and sync amenities.
+
+**`lockUnlessLive()`**
+
+`update()` and `delete()` lock the property and check again that none of its
+listings is live, because one may have been published since the policy looked
+(#307).
 
 **`resolveUuids()`**
 

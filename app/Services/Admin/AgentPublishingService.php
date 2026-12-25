@@ -31,6 +31,8 @@ class AgentPublishingService
         $this->assertIsAgent($agent);
 
         $takenDown = DB::transaction(function () use ($agent, $admin, $reason, $takeDownListings, $context): array {
+            User::query()->whereKey($agent->id)->sharedLock()->first();
+
             $agent->profile?->forceFill(['publishing_enabled_at' => null])->save();
 
             $uuids = $takeDownListings ? $this->takedown->returnLiveListingsToDraft($agent) : [];

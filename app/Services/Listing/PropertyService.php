@@ -36,33 +36,40 @@ class PropertyService
     public function update(Property $property, array $data): Property
     {
         return DB::transaction(function () use ($property, $data): Property {
+            $locked = $this->lockUnlessLive($property);
+
             $amenityUuids = $data['amenity_ids'] ?? null;
             unset($data['amenity_ids']);
 
             $data = $this->resolveUuids($data);
 
-            $property->update($data);
+            $locked->update($data);
 
             if ($amenityUuids !== null) {
                 $amenityIds = Amenity::whereIn('uuid', $amenityUuids)->pluck('id')->all();
-                $property->amenities()->sync($amenityIds);
+                $locked->amenities()->sync($amenityIds);
             }
 
-            return $property->fresh(['owner', 'propertyType', 'location', 'amenities', 'media']);
+            return $locked->fresh(['owner', 'propertyType', 'location', 'amenities', 'media']);
         });
     }
 
     public function delete(Property $property): void
     {
         DB::transaction(function () use ($property): void {
-            $locked = Property::query()->whereKey($property->id)->lockForUpdate()->firstOrFail();
-
-            if ($locked->isLive()) {
-                PropertyPolicy::deniedBecausePublished('property')->authorize();
-            }
-
-            $locked->delete();
+            $this->lockUnlessLive($property)->delete();
         });
+    }
+
+    private function lockUnlessLive(Property $property): Property
+    {
+        $locked = Property::query()->whereKey($property->id)->lockForUpdate()->firstOrFail();
+
+        if ($locked->isLive()) {
+            PropertyPolicy::deniedBecausePublished('property')->authorize();
+        }
+
+        return $locked;
     }
 
     private function resolveUuids(array $data): array
