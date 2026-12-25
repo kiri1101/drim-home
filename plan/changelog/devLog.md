@@ -4,6 +4,20 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Photo files are hidden, shown and deleted in the background (#303)
+
+**Scope:** `SettlePhotoFiles`, `DeletePhotoFiles`, `OnePhotoAtATime`, `media:settle-files` (all new), `MediaVisibilityService`, `MediaFiles`, `MediaPipeline`, `MediaService`, `ListingService`, `AgentPublishingService`, `UserModerationService`, `ListingQuotaService`, `media.files_pending_since`.
+
+- Archiving, publishing, revoking and deleting no longer wait for file storage. The database marks the photos in the same transaction as the listing change.
+- Jobs move or delete the files, with retries. An hourly sweep picks up photos still waiting after 30 minutes.
+- Only one job at a time works on a photo's files. A change made during a move wins.
+- Temporary copies left by a killed worker are removed hourly and by the next photo job.
+- After a separate review: two listings of one property taken down together no longer leave the photos public, a lost lock is repaired by the sweep, local disks raise an error on a failed save, and the deploy guard refuses a queue without a worker.
+- After a second review: a listing or property can't be deleted while it goes live, a publish that had to wait checks again that the agent may publish and that nothing was deleted, creating and publishing a listing no longer deadlock, and every worker queue waits for the commit.
+- The in-memory test bucket now handles files over 16 MB and records file types.
+
+---
+
 ## [2026-12-25] File storage is ready for Cloudflare R2 (#300, #182, #178)
 
 **Scope:** `config/filesystems.php`, `config/media.php`, `config/chat.php` (new), `MediaPipeline`, `MediaService`, `MediaFiles`, `ChatService`, `VerificationService`, `StorageSafety` (new), `VerifyProductionSafety`, `InMemoryBucket` (tests, new).

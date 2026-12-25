@@ -372,7 +372,7 @@ it('keeps a photo public when the bucket refuses its hidden copy', function () {
         ->toThrow(UnableToWriteFile::class);
 
     expect($public->paths())->toHaveCount(4)
-        ->and($media->fresh()->concealed_at)->toBeNull();
+        ->and($media->fresh()->files_pending_since)->not->toBeNull();
 });
 
 it('does not prepare a photo that arrives incomplete from the bucket', function () {
@@ -390,7 +390,7 @@ it('does not prepare a photo that arrives incomplete from the bucket', function 
 });
 
 it('keeps a hidden photo hidden when its job runs again', function (bool $uploadLeft) {
-    Queue::fake();
+    Queue::fake([ProcessMediaUpload::class]);
     [$private, $public] = mountBuckets();
     $property = agentProperty();
     $media = app(MediaService::class)->uploadForProperty($property, [jpegWithExif(1200, 900)])[0];

@@ -7,6 +7,7 @@ namespace Tests\Support;
 use Aws\CommandInterface;
 use Aws\Result;
 use Aws\S3\Exception\S3Exception;
+use Closure;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Promise\PromiseInterface;
 use GuzzleHttp\Psr7\Response;
@@ -28,7 +29,15 @@ class InMemoryBucket
 
     public bool $refusesDetailsAfterReading = false;
 
+    public array $types = [];
+
+    public int $requests = 0;
+
+    public ?Closure $beforeWrite = null;
+
     public ?int $bytesSent = null;
+
+    private array $parts = [];
 
     private bool $wasRead = false;
 
@@ -56,10 +65,14 @@ class InMemoryBucket
 
     private function handle(CommandInterface $command, RequestInterface $request): PromiseInterface
     {
+        $this->requests++;
         $key = (string) $command['Key'];
 
         return match ($command->getName()) {
             'PutObject' => $this->put($command, $key, (string) $request->getBody()),
+            'CreateMultipartUpload' => $this->start($command, $key),
+            'UploadPart' => $this->addPart($command, $key, (string) $request->getBody()),
+            'CompleteMultipartUpload' => $this->finish($command, $key),
             'GetObject' => $this->send($command, $key),
             'HeadObject' => $this->refusesDetailsAfterReading && $this->wasRead ? $this->refuse($command, 503) : $this->read($command, $key),
             'DeleteObject' => $this->refusesDeletes ? $this->refuse($command, 503) : $this->delete($key),
@@ -68,14 +81,43 @@ class InMemoryBucket
         };
     }
 
+    private function start(CommandInterface $command, string $key): PromiseInterface
+    {
+        $this->parts[$key] = [];
+        $this->acls[$key] = $command['ACL'];
+        $this->types[$key] = $command['ContentType'];
+
+        return Create::promiseFor(new Result(['UploadId' => 'upload']));
+    }
+
+    private function addPart(CommandInterface $command, string $key, string $body): PromiseInterface
+    {
+        $this->parts[$key][$command['PartNumber']] = $body;
+
+        return Create::promiseFor(new Result(['ETag' => md5($body)]));
+    }
+
+    private function finish(CommandInterface $command, string $key): PromiseInterface
+    {
+        ksort($this->parts[$key]);
+        $this->objects[$key] = implode('', $this->parts[$key]);
+        unset($this->parts[$key]);
+
+        return Create::promiseFor(new Result);
+    }
+
     private function put(CommandInterface $command, string $key, string $body): PromiseInterface
     {
+        [$before, $this->beforeWrite] = [$this->beforeWrite, null];
+        $before?->__invoke();
+
         if ($this->writesAllowed-- <= 0) {
             return $this->refuse($command, 503);
         }
 
         $this->objects[$key] = $body;
         $this->acls[$key] = $command['ACL'];
+        $this->types[$key] = $command['ContentType'];
 
         return $this->losesAnswers ? $this->refuse($command, 503) : Create::promiseFor(new Result);
     }
@@ -96,13 +138,13 @@ class InMemoryBucket
         return Create::promiseFor(new Result([
             'Body' => Utils::streamFor(substr($this->objects[$key], 0, $this->bytesSent)),
             'ContentLength' => strlen($this->objects[$key]),
-            'ContentType' => 'application/octet-stream',
+            'ContentType' => $this->types[$key] ?? 'application/octet-stream',
         ]));
     }
 
     private function delete(string $key): PromiseInterface
     {
-        unset($this->objects[$key], $this->acls[$key]);
+        unset($this->objects[$key], $this->acls[$key], $this->types[$key]);
 
         return Create::promiseFor(new Result);
     }

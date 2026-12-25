@@ -13,6 +13,7 @@ use App\Models\User;
 use App\Notifications\ListingsUnpublishedNotification;
 use App\Services\Media\MediaVisibilityService;
 use App\Services\Subscription\FeatureGateService;
+use Illuminate\Support\Facades\DB;
 
 class ListingQuotaService
 {
@@ -122,13 +123,16 @@ class ListingQuotaService
             return false;
         }
 
-        $uuids = $this->takedown->returnLiveListingsToDraft($agent);
+        $uuids = DB::transaction(function () use ($agent): array {
+            $uuids = $this->takedown->returnLiveListingsToDraft($agent);
+            $this->mediaVisibility->syncForAgent($agent->id);
+
+            return $uuids;
+        });
 
         if ($uuids === []) {
             return false;
         }
-
-        $this->mediaVisibility->syncForAgent($agent->id);
 
         $agent->notify(new ListingsUnpublishedNotification(count($uuids), $limit));
 

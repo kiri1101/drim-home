@@ -105,3 +105,32 @@ it('tolerates a trailing slash, which every caller already rtrims', function () 
         ->expectsOutputToContain('[PASS] FRONTEND_URL')
         ->assertFailed();
 });
+
+it('fails when jobs run inside the request instead of a worker', function (string $connection, string $expected) {
+    config(['queue.default' => $connection]);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain($expected)
+        ->assertFailed();
+})->with([
+    'sync' => ['sync', '[FAIL] QUEUE_CONNECTION'],
+    'deferred' => ['deferred', '[FAIL] QUEUE_CONNECTION'],
+    'unknown' => ['databse', '[FAIL] QUEUE_CONNECTION'],
+    'database' => ['database', '[PASS] Jobs go to a queue worker'],
+]);
+
+it('fails when a queue hands out jobs before the change is saved', function (string $connection): void {
+    config(['queue.default' => $connection, "queue.connections.{$connection}.after_commit" => false]);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[FAIL] QUEUE_CONNECTION')
+        ->assertFailed();
+})->with(['database', 'redis', 'sqs', 'beanstalkd']);
+
+it('accepts every worker queue as it is configured', function (string $connection): void {
+    config(['queue.default' => $connection]);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[PASS] Jobs go to a queue worker')
+        ->assertFailed();
+})->with(['redis', 'sqs', 'beanstalkd']);

@@ -42,12 +42,12 @@ class AgentPublishingService
                 'listing_uuids' => $uuids,
             ]);
 
+            if ($uuids !== []) {
+                $this->mediaVisibility->syncForAgent($agent->id);
+            }
+
             return $uuids;
         });
-
-        if ($takenDown !== []) {
-            $this->mediaVisibility->syncForAgent($agent->id);
-        }
 
         $agent->notify(new AgentPublishingRevokedNotification($reason, count($takenDown)));
 

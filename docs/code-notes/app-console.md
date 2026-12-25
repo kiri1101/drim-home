@@ -271,3 +271,16 @@ cannot be reached or refuses the command (some managed services do).
 ## `app/Console/Commands/ResetTwoFactor.php`
 
 For a superadmin who lost both the phone and the recovery codes. The audit line has no actor, which means it was run on the server.
+
+## `app/Console/Commands/SettleWaitingPhotoFiles.php`
+
+Runs hourly. It sends a new job for each photo still waiting after
+`media.jobs.stale_after_minutes`, which is longer than a job's own retries. The
+warning it logs means photos of hidden listings may still be public.
+
+## `VerifyProductionSafety`: the queue
+
+`sync` runs jobs inside the request: people wait for R2, and nothing is retried
+(#303). The check only accepts drivers that hand jobs to a worker, and only with
+`after_commit` on: a fast worker could otherwise look for a photo that isn't
+saved yet, and the job would be dropped without an error.

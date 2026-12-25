@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Listing;
 
 use App\Enums\MarketActivityStatus;
+use App\Models\Property;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 
@@ -14,6 +15,8 @@ class ListingTakedownService
 
     public function returnLiveListingsToDraft(User $agent): array
     {
+        Property::lockAllOwnedBy($agent->id);
+
         $rows = DB::select(
             'UPDATE market_activities
                 SET status = ?, updated_at = ?

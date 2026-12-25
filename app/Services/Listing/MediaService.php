@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Listing;
 
 use App\Enums\MediaType;
+use App\Jobs\DeletePhotoFiles;
 use App\Jobs\ProcessMediaUpload;
 use App\Models\MarketActivity;
 use App\Models\Media;
@@ -126,9 +127,9 @@ class MediaService
             $this->lockUnpublishedProperty($this->owningPropertyId($media), 'photo');
 
             $media->delete();
-        });
 
-        $this->files->delete($media);
+            DeletePhotoFiles::dispatch($media->uuid, $this->files->pathsByDisk($media));
+        });
     }
 
     public function setPrimary(Media $media): void

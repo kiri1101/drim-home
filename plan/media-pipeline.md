@@ -116,6 +116,8 @@ The `media_unprocessed_index` partial index serves exactly this query, and shrin
 
 File moves happen **outside** the surrounding database transaction. Moving objects is not transactional, so doing it inside would leave files moved with the database rolled back — photos missing from a listing that is still live, with nothing recording why.
 
+**The files follow in a queued job (#303).** The row is marked at once, in the listing's own transaction. `SettlePhotoFiles` then moves the files, and `media:settle-files` retries hourly what is still waiting.
+
 A concealed row reports **no** `variants` from the API: returning URLs that 404 is worse than returning none.
 
 ## Publish gates

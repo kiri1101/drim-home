@@ -9,6 +9,7 @@ use App\Enums\MarketActivityStatus;
 use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
 use App\Exceptions\Admin\AdminGuardException;
+use App\Models\Property;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Audit\AuditService;
@@ -72,21 +73,25 @@ class UserModerationService
 
     private function archiveListings(User $target): int
     {
-        $archived = DB::table('market_activities')
-            ->where('user_id', $target->id)
-            ->where('status', MarketActivityStatus::ACTIVE->value)
-            ->whereNull('deleted_at')
-            ->update([
-                'status' => MarketActivityStatus::ARCHIVED->value,
-                'updated_at' => now(),
-            ]);
+        return DB::transaction(function () use ($target): int {
+            Property::lockAllOwnedBy($target->id);
 
-        if ($archived > 0) {
-            $this->catalogue->bump(CatalogueCache::LISTINGS);
-            $this->mediaVisibility->syncForAgent($target->id);
-        }
+            $archived = DB::table('market_activities')
+                ->where('user_id', $target->id)
+                ->where('status', MarketActivityStatus::ACTIVE->value)
+                ->whereNull('deleted_at')
+                ->update([
+                    'status' => MarketActivityStatus::ARCHIVED->value,
+                    'updated_at' => now(),
+                ]);
 
-        return $archived;
+            if ($archived > 0) {
+                $this->catalogue->bump(CatalogueCache::LISTINGS);
+                $this->mediaVisibility->syncForAgent($target->id);
+            }
+
+            return $archived;
+        });
     }
 
     public function reactivate(User $target, User $admin): User

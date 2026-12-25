@@ -1180,3 +1180,8 @@ seeder creates both types.
 ## `database/migrations/2026_12_25_120000_create_two_factor_credentials_table.php`
 
 `two_factor_confirmed_at` sits on the token, so each session needs its own code.
+
+## `database/migrations/2026_12_25_130000_add_files_pending_since_to_media_table.php`
+
+Set while a photo's files still have to follow its listing (#303). The partial
+index holds only waiting photos, so the hourly sweep never scans the table.
