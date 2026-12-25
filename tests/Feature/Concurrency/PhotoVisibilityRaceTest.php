@@ -11,6 +11,7 @@ use App\Services\Admin\AgentPublishingService;
 use App\Services\Admin\UserModerationService;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
+use App\Services\Listing\PropertyService;
 use App\Services\Media\MediaPipeline;
 use Database\Seeders\CountrySeeder;
 use Database\Seeders\CurrencySeeder;
@@ -146,3 +147,113 @@ it('locks the properties before the listings when an agent loses them all', func
         app(ListingQuotaService::class)->sweepOverLimitAgents();
     }],
 ]);
+
+function rightAfter(string $statement, Closure $work): object
+{
+    $change = (object) ['happened' => false];
+
+    DB::listen(function (QueryExecuted $query) use ($statement, $work, $change): void {
+        if ($change->happened || ! str_contains(strtolower($query->sql), $statement)) {
+            return;
+        }
+
+        $change->happened = true;
+        $work();
+    });
+
+    return $change;
+}
+
+it('refuses to delete a listing that went live after the first check', function (): void {
+    $this->rental->update(['status' => MarketActivityStatus::DRAFT->value]);
+    $publish = rightAfter('from "market_activities" where "uuid"', fn () => app(ListingService::class)->publish(MarketActivity::query()->findOrFail($this->rental->id)));
+
+    $this->actingAs($this->agent)
+        ->deleteJson("/api/v1/listings/{$this->rental->uuid}")
+        ->assertForbidden()
+        ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
+
+    expect($publish->happened)->toBeTrue()
+        ->and($this->rental->fresh()->trashed())->toBeFalse();
+});
+
+it('refuses to delete a property whose listing went live after the first check', function (): void {
+    MarketActivity::query()->update(['status' => MarketActivityStatus::DRAFT->value]);
+    $publish = rightAfter('exists(select * from "market_activities"', fn () => app(ListingService::class)->publish(MarketActivity::query()->findOrFail($this->rental->id)));
+
+    $this->actingAs($this->agent)
+        ->deleteJson("/api/v1/properties/{$this->property->uuid}")
+        ->assertForbidden()
+        ->assertJsonPath('code', 'CONTENT_IS_PUBLISHED');
+
+    expect($publish->happened)->toBeTrue()
+        ->and($this->property->fresh()->trashed())->toBeFalse();
+});
+
+it('makes a publish wait while a delete checks that nothing is live', function (string $check, Closure $delete): void {
+    MarketActivity::query()->update(['status' => MarketActivityStatus::DRAFT->value]);
+    $delete = $delete($this);
+    $second = duringFirst($check, fn () => app(ListingService::class)->publish(MarketActivity::query()->findOrFail($this->rental->id)));
+
+    $delete();
+
+    expect($second->started)->toBeTrue()
+        ->and($second->hadToWait)->toBeTrue()
+        ->and($this->rental->fresh()->status)->toBe(MarketActivityStatus::DRAFT);
+})->with([
+    'listing' => ['select * from "market_activities" where', function ($test): Closure {
+        $listing = $test->rental->fresh();
+
+        return fn () => app(ListingService::class)->delete($listing);
+    }],
+    'property' => ['exists(select * from "market_activities"', fn ($test): Closure => fn () => app(PropertyService::class)->delete($test->property)],
+]);
+
+it('does not publish what was deleted while the publish waited', function (Closure $delete): void {
+    $this->rental->update(['status' => MarketActivityStatus::DRAFT->value]);
+    $deletion = rightAfter('for update', fn () => $delete($this));
+
+    $this->actingAs($this->agent)
+        ->postJson("/api/v1/listings/{$this->rental->uuid}/publish")
+        ->assertNotFound();
+
+    expect($deletion->happened)->toBeTrue()
+        ->and(MarketActivity::withTrashed()->find($this->rental->id)->status)->toBe(MarketActivityStatus::DRAFT);
+})->with([
+    'listing' => [fn ($test) => MarketActivity::query()->whereKey($test->rental->id)->delete()],
+    'property' => [fn ($test) => Property::query()->whereKey($test->property->id)->delete()],
+]);
+
+it('refuses a publish when the agent lost the right to publish while it waited', function (array $change, string $code): void {
+    $this->rental->update(['status' => MarketActivityStatus::DRAFT->value]);
+    $loss = rightAfter('for update', fn () => $this->agent->profile()->update($change));
+
+    $this->actingAs($this->agent)
+        ->postJson("/api/v1/listings/{$this->rental->uuid}/publish")
+        ->assertForbidden()
+        ->assertJsonPath('code', $code);
+
+    expect($loss->happened)->toBeTrue()
+        ->and($this->rental->fresh()->status)->toBe(MarketActivityStatus::DRAFT);
+})->with([
+    'publishing revoked' => [['publishing_enabled_at' => null], 'AGENT_NOT_APPROVED'],
+    'suspended' => [['status' => 'suspended'], 'ACCOUNT_SUSPENDED'],
+]);
+
+it('locks the agent before the new listing locks its property', function (): void {
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = strtolower($query->sql);
+    });
+
+    app(ListingService::class)->store($this->agent, [
+        ...$this->rental->only(['type', 'price', 'visit_fee', 'currency_id', 'country_id']),
+        'property_id' => $this->property->uuid,
+    ]);
+
+    $lock = array_find_key($statements, fn (string $sql): bool => str_contains($sql, 'from "users"') && str_ends_with($sql, 'for share'));
+    $insert = array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'insert into "market_activities"'));
+
+    expect($lock)->not->toBeNull()
+        ->and($insert)->toBeGreaterThan($lock);
+});

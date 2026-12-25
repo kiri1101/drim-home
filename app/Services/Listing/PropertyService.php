@@ -9,6 +9,7 @@ use App\Models\Location;
 use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\User;
+use App\Policies\PropertyPolicy;
 use Illuminate\Support\Facades\DB;
 
 class PropertyService
@@ -53,7 +54,15 @@ class PropertyService
 
     public function delete(Property $property): void
     {
-        $property->delete();
+        DB::transaction(function () use ($property): void {
+            $locked = Property::query()->whereKey($property->id)->lockForUpdate()->firstOrFail();
+
+            if ($locked->isLive()) {
+                PropertyPolicy::deniedBecausePublished('property')->authorize();
+            }
+
+            $locked->delete();
+        });
     }
 
     private function resolveUuids(array $data): array

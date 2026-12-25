@@ -118,3 +118,19 @@ it('fails when jobs run inside the request instead of a worker', function (strin
     'unknown' => ['databse', '[FAIL] QUEUE_CONNECTION'],
     'database' => ['database', '[PASS] Jobs go to a queue worker'],
 ]);
+
+it('fails when a queue hands out jobs before the change is saved', function (string $connection): void {
+    config(['queue.default' => $connection, "queue.connections.{$connection}.after_commit" => false]);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[FAIL] QUEUE_CONNECTION')
+        ->assertFailed();
+})->with(['database', 'redis', 'sqs', 'beanstalkd']);
+
+it('accepts every worker queue as it is configured', function (string $connection): void {
+    config(['queue.default' => $connection]);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain('[PASS] Jobs go to a queue worker')
+        ->assertFailed();
+})->with(['redis', 'sqs', 'beanstalkd']);

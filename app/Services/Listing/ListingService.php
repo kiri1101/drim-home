@@ -17,10 +17,13 @@ use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\SavedListing;
 use App\Models\User;
+use App\Policies\MarketActivityPolicy;
 use App\Services\Media\ListingMediaGate;
 use App\Services\Media\MediaVisibilityService;
+use Illuminate\Auth\Access\Response;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Support\Facades\DB;
 
 class ListingService
@@ -39,7 +42,11 @@ class ListingService
             $data['property_id'] = Property::where('uuid', $data['property_id'])->value('id');
         }
 
-        $listing = $user->marketActivities()->create($data);
+        $listing = DB::transaction(function () use ($user, $data): MarketActivity {
+            User::query()->whereKey($user->id)->sharedLock()->first();
+
+            return $user->marketActivities()->create($data);
+        });
 
         return $listing->load(['property.propertyType', 'property.location', 'property.amenities']);
     }
@@ -68,8 +75,9 @@ class ListingService
         DB::transaction(function () use ($listing): void {
             User::query()->whereKey($listing->user_id)->lockForUpdate()->first();
 
-            Property::query()->whereKey($listing->property_id)->lockForUpdate()->first();
-            $listing->refresh();
+            Property::query()->whereKey($listing->property_id)->lockForUpdate()->firstOrFail();
+            $this->reread($listing);
+            $this->assertMayStillPublish($listing->user_id);
 
             if ($listing->status === MarketActivityStatus::ACTIVE) {
                 throw new BusinessRuleException('This listing is already live.', 'LISTING_ALREADY_ACTIVE');
@@ -122,7 +130,38 @@ class ListingService
 
     public function delete(MarketActivity $listing): void
     {
-        $listing->delete();
+        DB::transaction(function () use ($listing): void {
+            Property::query()->whereKey($listing->property_id)->lockForUpdate()->first();
+            $this->reread($listing);
+
+            if ($listing->status === MarketActivityStatus::ACTIVE) {
+                MarketActivityPolicy::deniedBecausePublished('listing')->authorize();
+            }
+
+            $listing->delete();
+        });
+    }
+
+    private function reread(MarketActivity $listing): void
+    {
+        $listing->refresh();
+
+        if ($listing->trashed()) {
+            throw (new ModelNotFoundException)->setModel(MarketActivity::class);
+        }
+    }
+
+    private function assertMayStillPublish(int $agentId): void
+    {
+        $agent = User::query()->findOrFail($agentId);
+
+        if ($agent->isSuspended()) {
+            Response::deny('Your account has been suspended.', 'ACCOUNT_SUSPENDED')->authorize();
+        }
+
+        if ($agent->profile?->publishing_enabled_at === null) {
+            Response::deny('Your agent account is awaiting approval. You can prepare listings, but not publish them yet.', 'AGENT_NOT_APPROVED')->authorize();
+        }
     }
 
     private function tileEagerLoads(): array

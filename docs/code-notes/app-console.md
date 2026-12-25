@@ -281,4 +281,6 @@ warning it logs means photos of hidden listings may still be public.
 ## `VerifyProductionSafety`: the queue
 
 `sync` runs jobs inside the request: people wait for R2, and nothing is retried
-(#303). The check only accepts drivers that hand jobs to a worker.
+(#303). The check only accepts drivers that hand jobs to a worker, and only with
+`after_commit` on: a fast worker could otherwise look for a photo that isn't
+saved yet, and the job would be dropped without an error.

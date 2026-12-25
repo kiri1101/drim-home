@@ -341,6 +341,9 @@ exactly like bad credentials.
 
 ## `config/queue.php`
 
+`after_commit` is on for every worker queue, so moving from `database` to `redis`
+later can't start a job before its data is saved.
+
 **`'database' => [`**
 
 after_commit: hold every dispatch until the surrounding database

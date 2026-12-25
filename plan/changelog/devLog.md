@@ -13,6 +13,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 - Only one job at a time works on a photo's files. A change made during a move wins.
 - Temporary copies left by a killed worker are removed hourly and by the next photo job.
 - After a separate review: two listings of one property taken down together no longer leave the photos public, a lost lock is repaired by the sweep, local disks raise an error on a failed save, and the deploy guard refuses a queue without a worker.
+- After a second review: a listing or property can't be deleted while it goes live, a publish that had to wait checks again that the agent may publish and that nothing was deleted, creating and publishing a listing no longer deadlock, and every worker queue waits for the commit.
 - The in-memory test bucket now handles files over 16 MB and records file types.
 
 ---

@@ -117,7 +117,7 @@ class VerifyProductionSafety extends Command
         }
 
         if (! $this->queueRunsInTheBackground()) {
-            $this->error('[FAIL] QUEUE_CONNECTION does not hand jobs to a worker. People would wait for file storage and emails, and a failed job would not run again: use database.');
+            $this->error('[FAIL] QUEUE_CONNECTION does not hand jobs to a worker once the change is saved. People would wait, failed jobs would not run again, or a job could start too early: use database.');
             $failed = true;
         } else {
             $this->info('[PASS] Jobs go to a queue worker.');
@@ -158,9 +158,10 @@ class VerifyProductionSafety extends Command
 
     private function queueRunsInTheBackground(): bool
     {
-        $driver = config('queue.connections.'.config('queue.default').'.driver');
+        $connection = config('queue.connections.'.config('queue.default'));
 
-        return in_array($driver, ['database', 'redis', 'sqs', 'beanstalkd'], true);
+        return in_array($connection['driver'] ?? null, ['database', 'redis', 'sqs', 'beanstalkd'], true)
+            && ($connection['after_commit'] ?? false) === true;
     }
 
     private function reverbSecretIsUnsafe(): bool

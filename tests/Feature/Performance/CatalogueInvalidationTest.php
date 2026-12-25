@@ -98,6 +98,7 @@ it('empties the listings cache when a listing is concluded', function (): void {
 
 it('empties the listings cache when a listing is deleted', function (): void {
     $listing = liveListingOf(catalogueAgent());
+    app(ListingService::class)->archive($listing);
 
     expectToEmpty(CatalogueCache::LISTINGS, fn () => app(ListingService::class)->delete($listing));
 });

@@ -952,6 +952,13 @@ And the property, which photo changes lock too (#243), so a photo
 deleted or swapped mid-publish waits instead of slipping past the
 gates below. Users before properties, on every path.
 
+**`reread()` and `assertMayStillPublish()`**
+
+A publish can wait for the locks above. Meanwhile the listing or its property
+may be deleted (404), or an admin may suspend the agent or revoke their right to
+publish (403). The checks made before the wait no longer count, so they run
+again. The codes and messages match the two middlewares.
+
 **`if ($listing->status === MarketActivityStatus::ACTIVE) {`**
 
 The only refused source is "already live" (#53). Publishing from
@@ -1187,6 +1194,12 @@ no lock.
 
 The property a photo belongs to: its own, or its listing's. Null for an
 avatar.
+
+## `ListingService::store()`: the agent first
+
+Saving a listing makes PostgreSQL lock its property, then its agent, to check the
+two references. `publish()` locks them the other way round, so the two could block
+each other and one failed with an error. `store()` now locks the agent first.
 
 ## `app/Services/Listing/PropertyService.php`
 
@@ -1604,6 +1617,10 @@ listing, then calls this service, all in one transaction. Two listings of one
 property archived together would otherwise each see the other as still live, and
 neither would hide the photos. Always keep that order: the reverse can deadlock
 with `publish()`. Bulk paths use `Property::lockAllOwnedBy()`.
+
+Deleting a listing or a property takes the same lock and checks again that
+nothing is live. The policy checks before the lock, so a publish could finish in
+between. The photos would then stay public with nothing left to hide them.
 
 ## Two marks (#303)
 
