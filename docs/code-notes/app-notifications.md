@@ -397,3 +397,7 @@ In-app notice to the party penalised for a no-show: their scheduled visit
 aged past the confirmation window, so it was expired and their trust score
 took a no-show hit. Dispatched from a listener on
 {@see VisitNoShow}.
+
+## `app/Notifications/AdminTwoFactorNotification.php`
+
+Sent when the protection is turned on or reset, or when a recovery code is used. Email only, and it can't be switched off: it is how an admin learns that someone else did it.

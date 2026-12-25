@@ -14,7 +14,7 @@ class ReportResource extends JsonResource
     public function toArray(Request $request): array
     {
         $viewer = $request->user();
-        $isAdmin = $viewer?->hasRole('admin') ?? false;
+        $isAdmin = $viewer?->actsAsAdmin() ?? false;
 
         return [
             'id' => $this->uuid,

@@ -22,6 +22,22 @@ return [
         'outro' => 'Si vous n’êtes pas à l’origine de cette demande, ignorez cet e-mail : votre mot de passe n’a pas changé.',
     ],
 
+    'two_factor' => [
+        'enabled' => [
+            'subject' => 'La connexion en deux étapes est activée',
+            'intro' => 'Votre compte administrateur DrymHome demande maintenant un code de votre téléphone à chaque connexion.',
+        ],
+        'reset' => [
+            'subject' => 'La connexion en deux étapes a été remise à zéro',
+            'intro' => 'La protection par code de votre compte administrateur DrymHome a été remise à zéro, et toutes vos sessions ont été fermées. Vous devrez l’activer de nouveau à la prochaine connexion.',
+        ],
+        'recovery_used' => [
+            'subject' => 'Un code de secours a été utilisé',
+            'intro' => 'Quelqu’un vient de se connecter à votre compte administrateur DrymHome avec un code de secours. Ce code ne fonctionnera plus.',
+        ],
+        'if_not' => '**Si ce n’est pas vous**, changez votre mot de passe tout de suite et prévenez le superadministrateur.',
+    ],
+
     'password_changed' => [
         'subject' => 'Votre mot de passe DrymHome a été modifié',
         'intro' => 'Le mot de passe de votre compte DrymHome vient d’être modifié, et toutes vos sessions ont été fermées.',

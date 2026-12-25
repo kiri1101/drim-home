@@ -4,6 +4,19 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Admins need a second sign-in step (#295)
+
+### TL;DR
+
+**One migration, two new packages.** Run `composer install --no-dev`, `php artisan migrate`, `php artisan config:cache` and `php artisan route:cache`.
+
+- **Every admin must turn on the second step at their next sign-in.** Until then, no admin route answers them.
+- New optional variables: `TWO_FACTOR_RATE_LIMIT_PER_MINUTE` (5), `TWO_FACTOR_RATE_LIMIT_PER_HOUR` (20), `TWO_FACTOR_CONFIRMED_MINUTES` (480), `TWO_FACTOR_ISSUER`.
+- **Keep `APP_KEY`.** Changing it without `APP_PREVIOUS_KEYS` locks every admin out until a reset.
+- A superadmin who lost the phone and the codes: `php artisan two-factor:reset <email>` on the server.
+
+---
+
 ## [2026-12-25] Admin identity queue: longest wait first, and one request on its own (#291)
 
 ### TL;DR

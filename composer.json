@@ -7,6 +7,7 @@
     "license": "MIT",
     "require": {
         "php": "^8.4.29",
+        "bacon/bacon-qr-code": "^3.1",
         "geoip2/geoip2": "^3.3",
         "giggsey/libphonenumber-for-php": "^9.0",
         "intervention/image": "^4.3",
@@ -16,7 +17,8 @@
         "laravel/socialite": "^5.26",
         "laravel/tinker": "^3.0",
         "league/flysystem-aws-s3-v3": "^3.0",
-        "minishlink/web-push": "^11.0"
+        "minishlink/web-push": "^11.0",
+        "pragmarx/google2fa": "^9.0"
     },
     "require-dev": {
         "dedoc/scramble": "^0.13.22",

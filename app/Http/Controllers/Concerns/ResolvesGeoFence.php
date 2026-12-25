@@ -15,7 +15,7 @@ trait ResolvesGeoFence
         $user = Auth::guard('sanctum')->user();
 
         if ($user !== null) {
-            if ($user->hasRole('admin')) {
+            if ($user->actsAsAdmin()) {
                 return null;
             }
 

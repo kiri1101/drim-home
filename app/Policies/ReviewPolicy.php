@@ -14,6 +14,6 @@ class ReviewPolicy
         return $review->is_visible
             || $review->reviewer_id === $user->id
             || $review->agent_id === $user->id
-            || $user->hasRole('admin');
+            || $user->actsAsAdmin();
     }
 }

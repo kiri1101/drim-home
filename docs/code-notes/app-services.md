@@ -2713,3 +2713,14 @@ deleted with one row.
 
 Archiving moves the public sizes to the private disk. The agent still has to
 see them to edit the listing, so this looks in both places.
+
+## `app/Services/Auth/TwoFactorService.php`
+
+The second sign-in step of admins (#295): a six-digit code from an authenticator app, or one of eight recovery codes.
+
+- Every change runs with the user's row locked. Two requests sent together can't both use the same code.
+- A code is accepted from one step (30 seconds) before or after, and `last_used_step` refuses it a second time. That includes the code that turned the protection on.
+- `begin()` refuses once the protection is on. Otherwise someone who only knows the password could replace the key with theirs.
+- The key is encrypted and the recovery codes are hashed with `APP_KEY`. If `APP_KEY` changes without `APP_PREVIOUS_KEYS`, every admin needs a reset.
+- `reset()` also deletes every session, because a lost phone may still be signed in.
+- **Known limit:** until an admin turns the protection on, whoever holds the password can turn it on instead. The email sent at that moment is the warning. New admins should do it right after they get the role.

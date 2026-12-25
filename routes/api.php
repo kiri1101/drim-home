@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
 use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlanController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
+use App\Http\Controllers\Api\V1\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Agent\PublicAgentController;
@@ -16,6 +17,7 @@ use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
 use App\Http\Controllers\Api\V1\Auth\PasswordController;
 use App\Http\Controllers\Api\V1\Auth\SessionController;
 use App\Http\Controllers\Api\V1\Auth\SocialAuthController;
+use App\Http\Controllers\Api\V1\Auth\TwoFactorController;
 use App\Http\Controllers\Api\V1\Chat\ConversationController;
 use App\Http\Controllers\Api\V1\Chat\MessageController;
 use App\Http\Controllers\Api\V1\Listing\AmenityController;
@@ -117,6 +119,13 @@ Route::prefix('v1')->group(function () {
     });
 
     Route::middleware(['auth:sanctum', 'active', 'throttle:api', 'verified.email'])->group(function () {
+        Route::prefix('auth/two-factor')->middleware('role:admin')->group(function () {
+            Route::get('/', [TwoFactorController::class, 'show']);
+            Route::post('/', [TwoFactorController::class, 'store'])->middleware('throttle:sensitive');
+            Route::post('/confirm', [TwoFactorController::class, 'confirm'])->middleware('throttle:two-factor');
+            Route::post('/challenge', [TwoFactorController::class, 'challenge'])->middleware('throttle:two-factor');
+        });
+
         Route::get('/profile', [ProfileController::class, 'show']);
         Route::patch('/profile', [ProfileController::class, 'update']);
         Route::post('/profile/avatar', [ProfileController::class, 'storeAvatar']);
@@ -214,69 +223,70 @@ Route::prefix('v1')->group(function () {
             Route::get('/status', [VerificationController::class, 'status']);
         });
 
-        Route::prefix('admin/metrics')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/metrics')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/overview', [AdminMetricsController::class, 'overview']);
         });
 
-        Route::prefix('admin/audit-logs')->middleware('role:superadmin')->group(function () {
+        Route::prefix('admin/audit-logs')->middleware(['role:superadmin', 'two-factor'])->group(function () {
             Route::get('/', [AuditLogController::class, 'index']);
         });
 
-        Route::prefix('admin/users')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/users')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [AdminUserController::class, 'index']);
             Route::get('/{user}', [AdminUserController::class, 'show']);
             Route::post('/{user}/suspend', [AdminUserController::class, 'suspend']);
+            Route::post('/{user}/two-factor/reset', [AdminTwoFactorController::class, 'reset'])->middleware('role:superadmin');
             Route::post('/{user}/reactivate', [AdminUserController::class, 'reactivate']);
             Route::post('/{user}/roles', [AdminUserController::class, 'assignRole']);
             Route::delete('/{user}/roles/{role}', [AdminUserController::class, 'stripRole']);
             Route::get('/{user}/grants', [AdminGrantController::class, 'forUser']);
         });
 
-        Route::prefix('admin/agents')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/agents')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::post('/{user}/publishing/revoke', [AdminAgentPublishingController::class, 'revoke']);
             Route::post('/{user}/publishing/restore', [AdminAgentPublishingController::class, 'restore']);
         });
 
-        Route::prefix('admin/campaigns')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/campaigns')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [AdminCampaignController::class, 'index']);
             Route::get('/{campaign}', [AdminCampaignController::class, 'show']);
             Route::patch('/{campaign}', [AdminCampaignController::class, 'update']);
         });
-        Route::prefix('admin/grants')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/grants')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::post('/', [AdminGrantController::class, 'store']);
         });
 
-        Route::prefix('admin/notification-types')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/notification-types')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [AdminNotificationTypeController::class, 'index']);
             Route::patch('/{notificationType}', [AdminNotificationTypeController::class, 'update']);
         });
 
-        Route::prefix('admin/plans')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/plans')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [AdminPlanController::class, 'index']);
             Route::patch('/{plan}/features/{feature:slug}', [AdminPlanController::class, 'updateFeature'])
                 ->withoutScopedBindings();
         });
 
-        Route::prefix('admin/settings')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/settings')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [AdminPlatformSettingController::class, 'index']);
             Route::patch('/{platformSetting}', [AdminPlatformSettingController::class, 'update']);
         });
 
-        Route::prefix('admin/visits')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/visits')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::post('/{visit}/resolve-dispute', [VisitController::class, 'resolveDispute']);
         });
 
-        Route::prefix('admin/reports')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/reports')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [ReportController::class, 'index']);
             Route::post('/{report}/review', [ReportController::class, 'review']);
         });
 
-        Route::prefix('admin/reviews')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/reviews')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [ReviewController::class, 'adminIndex']);
             Route::patch('/{review}/visibility', [ReviewController::class, 'toggleVisibility']);
         });
 
-        Route::prefix('admin/verifications')->middleware('role:admin')->group(function () {
+        Route::prefix('admin/verifications')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::get('/', [VerificationController::class, 'pending']);
             Route::get('/{verification}', [VerificationController::class, 'show']);
             Route::post('/{verification}/review', [VerificationController::class, 'review']);

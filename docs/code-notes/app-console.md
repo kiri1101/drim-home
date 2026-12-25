@@ -267,3 +267,7 @@ host:port of a Redis connection, from its URL when it has one; "localhost" is th
 
 One setting from a Redis instance (CONFIG GET), or null when the instance
 cannot be reached or refuses the command (some managed services do).
+
+## `app/Console/Commands/ResetTwoFactor.php`
+
+For a superadmin who lost both the phone and the recovery codes. The audit line has no actor, which means it was run on the server.

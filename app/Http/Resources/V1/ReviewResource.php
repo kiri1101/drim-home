@@ -22,7 +22,7 @@ class ReviewResource extends JsonResource
             'overall_rating' => $this->overall_rating,
             'comment' => $this->comment,
             'is_visible' => $this->when(
-                $request->user()?->hasRole('admin'),
+                $request->user()?->actsAsAdmin(),
                 $this->is_visible,
             ),
             'created_at' => $this->created_at,

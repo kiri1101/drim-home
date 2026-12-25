@@ -1462,3 +1462,11 @@ Format a date to UTC timezone.
 **`formatFromUtc()`**
 
 Format a date from UTC to user's timezone.
+
+## `app/Http/Middleware/EnsureTwoFactorConfirmed.php`
+
+On every `/admin` route, after the role check. `AdminTwoFactorTest` reads the route list and fails if a new admin route forgets it. The two codes tell the admin app which screen to show: `TWO_FACTOR_SETUP_REQUIRED` or `TWO_FACTOR_REQUIRED`.
+
+## `app/Http/Controllers/Api/V1/Admin/AdminTwoFactorController.php`
+
+The superadmin can't reset their own account here: a stolen session could then remove the protection. They use `php artisan two-factor:reset` on the server.
