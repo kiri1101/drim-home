@@ -14,6 +14,16 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Photos of drafts stay private until publication (#306)
+
+**Scope:** `MediaService`, `Property::photosOnTheirWay()`, `PropertyResource`, `ListingService`, `ListingController`, `DraftPhotosStayPrivateTest` (new).
+
+- A new property photo is marked hidden when it is saved, so its sizes go to the private disk. Publishing makes them public.
+- `media_pending_count` (listing feed and listing page) says how many photos are still on their way, for the client's "Photos bientôt disponibles".
+- Pipeline tests that read public files now publish the photo first. Their checks are unchanged.
+
+---
+
 ## [2026-12-25] Photo files are hidden, shown and deleted in the background (#303)
 
 **Scope:** `SettlePhotoFiles`, `DeletePhotoFiles`, `OnePhotoAtATime`, `media:settle-files` (all new), `MediaVisibilityService`, `MediaFiles`, `MediaPipeline`, `MediaService`, `ListingService`, `AgentPublishingService`, `UserModerationService`, `ListingQuotaService`, `media.files_pending_since`.

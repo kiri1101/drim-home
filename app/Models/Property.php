@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\MarketActivityStatus;
+use App\Enums\MediaType;
 use App\Models\Concerns\BumpsCatalogueCache;
 use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
@@ -68,6 +69,14 @@ class Property extends Model
     public function media(): MorphMany
     {
         return $this->morphMany(Media::class, 'mediable');
+    }
+
+    public function photosOnTheirWay(): MorphMany
+    {
+        return $this->media()
+            ->where('type', MediaType::IMAGE)
+            ->whereNotNull('concealed_at')
+            ->whereNotNull('files_pending_since');
     }
 
     public static function lockAllOwnedBy(int $ownerId): void

@@ -29,6 +29,10 @@ class PropertyResource extends JsonResource
                 $this->media_count !== null,
                 fn (): int => (int) $this->media_count,
             ),
+            'media_pending_count' => $this->when(
+                $this->photos_on_their_way_count !== null,
+                fn (): int => (int) $this->photos_on_their_way_count,
+            ),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
         ];

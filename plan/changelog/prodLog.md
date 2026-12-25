@@ -10,6 +10,16 @@ No migration and no new variable. An edit sent while the same listing goes live 
 
 ---
 
+## [2026-12-25] Photos of drafts stay private until publication (#306)
+
+### TL;DR
+
+**No migration, no new variable.** Every first publication now moves its photos, so they appear a few seconds after the text.
+
+- Only new uploads are covered. A server that already holds drafts with photos: archive or publish them once, or their photos stay public.
+
+---
+
 ## [2026-12-25] Photo files are hidden, shown and deleted in the background (#303)
 
 ### TL;DR

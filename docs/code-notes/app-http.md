@@ -438,7 +438,8 @@ PostgreSQL returns rows in whatever order the plan produces — which can
 change with table size, so a gallery or amenity list captured at 50 rows
 could reorder at 5,000. Galleries lead with the agent's chosen cover
 (`is_primary`), then follow their display position, with `id` as the final
-tiebreaker; concealed rows are moderated images and never ship (#113).
+tiebreaker; concealed rows never ship (#113): they are hidden photos, or photos
+still on their way after a publication (#306).
 
 The ordering lives in these load closures rather than on
 `Property::media()`: an ordered relation breaks a plain `->count()` on it
