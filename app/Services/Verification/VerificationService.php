@@ -171,9 +171,15 @@ class VerificationService
         $perPage = min((int) ($filters['per_page'] ?? 15), 100);
 
         return IdentityVerification::where('status', VerificationStatus::PENDING)
-            ->with('user')
-            ->latest()
+            ->with(['user.roles', 'user.profile.avatarMedia'])
+            ->oldest()
+            ->oldest('id')
             ->paginate($perPage);
+    }
+
+    public function loadForReview(IdentityVerification $verification): IdentityVerification
+    {
+        return $verification->load(['user.roles', 'user.profile.avatarMedia', 'reviewer']);
     }
 
     private function assertDocumentNotAlreadyApproved(IdentityVerification $verification): void

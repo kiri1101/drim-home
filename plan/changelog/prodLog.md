@@ -4,6 +4,14 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-25] Admin identity queue: longest wait first, and one request on its own (#291)
+
+### TL;DR
+
+**No migration, no new variable.** One new admin route: run `php artisan route:cache` again. The admin list of identity requests now starts with the longest wait.
+
+---
+
 ## [2026-12-25] Emailed links and social sign-in no longer share one limit (#288)
 
 ### TL;DR

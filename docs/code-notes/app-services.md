@@ -2457,7 +2457,14 @@ Get the latest verification for a user.
 
 **`listPending()`**
 
-List all pending verifications (admin view).
+List all pending verifications (admin view), longest wait first (#291). The id
+breaks ties: without it, two requests from the same second could swap places
+between pages, and one would be skipped. Roles and profile are loaded for every
+row because the resource reads both.
+
+**`loadForReview()`**
+
+What the admin resource needs for a single request, including who decided it.
 
 **`assertDocumentNotAlreadyApproved()`**
 

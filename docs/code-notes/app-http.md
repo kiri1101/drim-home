@@ -741,6 +741,11 @@ Get the current user's latest verification status.
 
 List pending verifications (admin).
 
+**`show()`**
+
+One verification, whatever its status, so a review page can be opened from a
+link and can say when a colleague has already decided (#291).
+
 **`review()`**
 
 Approve or reject a verification (admin).

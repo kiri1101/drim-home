@@ -57,6 +57,14 @@ class VerificationController extends Controller
         );
     }
 
+    #[Endpoint(title: 'Show one verification, whatever its status (admin)')]
+    public function show(IdentityVerification $verification): JsonResponse
+    {
+        return response()->json([
+            'data' => new IdentityVerificationResource($this->verificationService->loadForReview($verification)),
+        ]);
+    }
+
     #[Endpoint(title: 'Approve or reject a verification (admin)')]
     public function review(ReviewVerificationRequest $request, IdentityVerification $verification): JsonResponse
     {
