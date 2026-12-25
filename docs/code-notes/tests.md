@@ -469,6 +469,21 @@ The issued state must verify cleanly via the service.
 
 The local account must not be silently linked.
 
+## `tests/Feature/Chat/ChannelAuthorisationTest.php`
+
+**`'broadcasting.default' => 'reverb',`**
+
+The suite's `null` driver, like the local `log` driver, answers without checking
+the channel, so these tests would pass on nothing.
+
+**`require base_path('routes/channels.php');`**
+
+Channels are registered on the driver that is active at startup. After the
+switch to `reverb` they must be registered again, or every request is refused.
+
+Each test sends a real token. `actingAs()` would hide the bug, because it signs
+the user in on the session guard too.
+
 ## `tests/Feature/Chat/ChatBroadcastTest.php`
 
 **`it('dispatches TypingStarted for a participant', function () {`**

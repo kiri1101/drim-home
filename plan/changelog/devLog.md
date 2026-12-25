@@ -4,6 +4,22 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Private channels accept API tokens (#256)
+
+**Scope:** `bootstrap/app.php`, `ChannelAuthorisationTest` (new).
+
+### Why
+
+The channel authorisation route only knew browser sessions. Our clients send tokens, so every one of them got a 403 and no message ever arrived live. No test called the route.
+
+### What
+
+- The route is now `/api/v1/broadcasting/auth`, with `auth:sanctum`, `active` and `throttle:api`.
+- `/broadcasting/auth` is gone. Neither Nuxt app used it.
+- The new tests use the `reverb` driver and real tokens.
+
+---
+
 ## [2026-12-25] Names and phone can be edited (#275, #279)
 
 **Scope:** `UpdateProfileRequest`, `ProfileService`, `lang/fr.json`, `AccountDetailsTest` (new).
