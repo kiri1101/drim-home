@@ -91,6 +91,8 @@ class AppServiceProvider extends ServiceProvider
     {
         RateLimiter::for('api', fn (Request $request): array => $this->visitorLimits($request, (int) config('throttle.api_per_minute')));
 
+        RateLimiter::for('own-media', fn (Request $request): array => $this->visitorLimits($request, (int) config('throttle.own_media_per_minute')));
+
         RateLimiter::for('public', fn (Request $request): array => $this->visitorLimits($request, (int) config('throttle.public_per_minute')));
 
         RateLimiter::for('sensitive', fn (Request $request) => Limit::perMinute((int) config('throttle.sensitive_per_minute'))->by((string) ($request->user()?->id ?? $request->ip())));

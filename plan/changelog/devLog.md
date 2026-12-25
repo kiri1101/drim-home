@@ -4,6 +4,23 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-25] Backend support for the agent listing screens (#202, #220)
+
+**Scope:** the agent's own listings and photos, the publish gate, photo deletion, property types.
+
+- `GET /my-listings/{listing}`: the agent's own listing, whatever its status.
+- `GET /my-listings`: the property's photos, what each listing still needs, a `status[]` filter, `meta.counts` and `meta.active_limit`.
+- `GET /properties/{property}/media`: each photo with its `problem` and `duplicate_of`.
+- `GET /media/{medium}/preview`: the owner sees photos that archiving hides from the public.
+- **Changed decision:** publishing now waits for photos still being prepared, with its own code, `LISTING_PHOTOS_PROCESSING`. They used to be skipped.
+- Publish refusals carry `meta.photos` (every photo to fix) or `meta.limit` and `meta.active`.
+- Deleting a photo deletes all its files (#202), also when it is deleted while being prepared.
+- "Room" is split into "Chambre simple" and "Chambre moderne" (#220).
+
+**Tests:** 24 more tests, and 18 deliberate breaks, all caught.
+
+---
+
 ## [2026-12-25] Screenshots of private people removed
 
 **Scope:** `plan/assets/estateAds` (deleted), `plan/context.md`.

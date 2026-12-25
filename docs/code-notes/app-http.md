@@ -400,6 +400,14 @@ List amenity categories with their amenities.
 
 ## `app/Http/Controllers/Api/V1/Listing/ListingController.php`
 
+**`myListings()`, `myListing()`**
+
+The agent's own view. `show()` answers 404 for anything not live, so a draft
+needs its own route. Photos belong to the property, so `property.media` is
+loaded. `photos` says what the listing still needs before it can be published,
+`meta.counts` fills the tabs, and `meta.active_limit` is null when the plan
+has no limit.
+
 **`map()`**
 
 Lightweight pin data for map rendering (public).
@@ -494,6 +502,12 @@ market moves a count.
 Recursively build tree with listing counts bubbled up from leaves.
 
 ## `app/Http/Controllers/Api/V1/Listing/MediaController.php`
+
+**`index()`, `preview()`**
+
+For the owner only. `preview()` streams the file, because the photos of a
+listing that isn't live are not on the public disk. The answer may be cached
+by the browser only (`private`).
 
 **`store()`**
 

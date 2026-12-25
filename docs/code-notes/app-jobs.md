@@ -2,6 +2,17 @@
 
 ## `app/Jobs/ProcessMediaUpload.php`
 
+**`failed()`**
+
+Marks the photo in `processing_failed_at`, so the agent is told to replace it.
+Without the mark, a photo that can't be read says "being prepared" for ever.
+It also runs when the uploaded file is missing. A later success clears it.
+
+**`handle()`**
+
+If the photo was deleted while it was being prepared, the files just written
+are deleted too. Nobody else would ever remove them.
+
 **`ProcessMediaUpload`**
 
 Runs the derivative ladder off the request.

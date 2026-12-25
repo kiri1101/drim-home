@@ -37,6 +37,7 @@ class MediaPipeline
             'width' => $dimensions['width'],
             'height' => $dimensions['height'],
             'processed_at' => now(),
+            'processing_failed_at' => null,
 
             'perceptual_hash' => $this->signature->perceptualHash($source),
             'sharpness' => $this->signature->sharpness($source),
@@ -72,6 +73,11 @@ class MediaPipeline
     public static function poolVariantPath(string $poolKey, int $width, string $format): string
     {
         return "demo/{$poolKey}/{$width}.{$format}";
+    }
+
+    public static function originalPath(Media $media): string
+    {
+        return "originals/{$media->uuid}.jpg";
     }
 
     private function assertDecodable(array $dimensions): void
@@ -124,7 +130,7 @@ class MediaPipeline
     private function archiveOriginal(Media $media, string $source): string
     {
         $disk = Storage::disk(config('media.disks.originals'));
-        $path = "originals/{$media->uuid}.jpg";
+        $path = self::originalPath($media);
 
         $disk->put($path, $this->processor->stripMetadata($source, 92));
 

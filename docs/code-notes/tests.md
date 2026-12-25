@@ -3194,3 +3194,8 @@ test starts clean: platform settings are re-read from their freshly seeded
 state (not an override a prior test wrote), and rate-limiter counters reset
 — otherwise `throttle:` hits keyed by the auto-incremented (and per-test
 reset) user id would accumulate across tests and trip spurious 429s.
+
+## `tests/Feature/Performance/ListingEagerLoadTest.php`
+
+The `my-listings` test sends one request before it counts, because the first
+one fills the platform settings cache.

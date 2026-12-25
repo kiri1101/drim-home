@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Database\Factories;
 
 use App\Enums\MediaType;
+use App\Models\Media;
 use App\Models\Property;
 use Illuminate\Database\Eloquent\Factories\Factory;
 
@@ -30,6 +31,16 @@ class MediaFactory extends Factory
         return $this->state(fn () => [
             'is_primary' => true,
         ]);
+    }
+
+    public function processed(array $attributes = []): static
+    {
+        return $this->afterCreating(fn (Media $media) => $media->forceFill([
+            'processed_at' => now(),
+            'width' => 1600,
+            'height' => 1200,
+            ...$attributes,
+        ])->save());
     }
 
     public function video(): static

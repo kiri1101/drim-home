@@ -23,7 +23,7 @@ beforeEach(function (): void {
 function minPhotosDraft(User $agent, int $images, int $videos = 0): MarketActivity
 {
     $property = Property::factory()->create(['owner_id' => $agent->id]);
-    Media::factory()->count($images)->forProperty($property)->create();
+    Media::factory()->count($images)->processed()->forProperty($property)->create();
     Media::factory()->count($videos)->video()->forProperty($property)->create();
 
     return MarketActivity::factory()->draft()->create([
@@ -55,7 +55,7 @@ it('refuses a listing with too few photos and says how many are missing', functi
     expect($listing->refresh()->status)->toBe(MarketActivityStatus::DRAFT);
 });
 
-it('publishes with exactly the minimum, counting photos the pipeline has not processed yet', function () {
+it('publishes with exactly the minimum', function () {
     $agent = minPhotosAgent();
     $listing = minPhotosDraft($agent, 3);
 
@@ -76,7 +76,7 @@ it('does not count video toward the minimum', function () {
 it('counts photos on the listing as well as on its property', function () {
     $agent = minPhotosAgent();
     $listing = minPhotosDraft($agent, 2);
-    Media::factory()->create(['mediable_type' => MarketActivity::class, 'mediable_id' => $listing->id]);
+    Media::factory()->processed()->create(['mediable_type' => MarketActivity::class, 'mediable_id' => $listing->id]);
 
     minPhotosPublish($agent, $listing)->assertOk();
 });

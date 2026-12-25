@@ -135,6 +135,7 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('properties', PropertyController::class);
 
             Route::get('/my-listings', [ListingController::class, 'myListings']);
+            Route::get('/my-listings/{listing}', [ListingController::class, 'myListing']);
             Route::post('/listings', [ListingController::class, 'store']);
             Route::put('/listings/{listing}', [ListingController::class, 'update']);
             Route::post('/listings/{listing}/publish', [ListingController::class, 'publish'])
@@ -143,7 +144,11 @@ Route::prefix('v1')->group(function () {
             Route::post('/listings/{listing}/archive', [ListingController::class, 'archive']);
             Route::delete('/listings/{listing}', [ListingController::class, 'destroy']);
 
+            Route::get('/properties/{property}/media', [MediaController::class, 'index']);
             Route::post('/properties/{property}/media', [MediaController::class, 'store']);
+            Route::get('/media/{medium}/preview', [MediaController::class, 'preview'])
+                ->withoutMiddleware('throttle:api')
+                ->middleware('throttle:own-media');
             Route::post('/media/{medium}/primary', [MediaController::class, 'setPrimary']);
             Route::delete('/media/{medium}', [MediaController::class, 'destroy']);
         });

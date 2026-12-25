@@ -2,6 +2,9 @@
 
 ## `routes/api.php`
 
+`/media/{medium}/preview` has its own limit, `throttle:own-media`: a page of
+thumbnails would use up the ordinary 60 requests a minute.
+
 **`Route::prefix('auth')->group(function () {`**
 
 Auth routes (public, rate-limited). Login and register carry their own

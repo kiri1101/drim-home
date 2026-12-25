@@ -51,6 +51,18 @@ class ListingService
         return $listing->fresh(['property.propertyType', 'property.location', 'property.amenities', 'media']);
     }
 
+    public function countsByStatus(User $agent): array
+    {
+        $found = $agent->marketActivities()->toBase()
+            ->groupBy('status')
+            ->selectRaw('status, COUNT(*) AS total')
+            ->pluck('total', 'status');
+
+        return collect(MarketActivityStatus::cases())
+            ->mapWithKeys(fn (MarketActivityStatus $status): array => [$status->value => (int) ($found[$status->value] ?? 0)])
+            ->all();
+    }
+
     public function publish(MarketActivity $listing): MarketActivity
     {
         DB::transaction(function () use ($listing): void {

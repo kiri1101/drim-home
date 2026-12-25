@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 return [
     'api_per_minute' => (int) env('API_RATE_LIMIT_PER_MINUTE', 60),
+    'own_media_per_minute' => (int) env('OWN_MEDIA_RATE_LIMIT_PER_MINUTE', 300),
     'public_per_minute' => (int) env('PUBLIC_RATE_LIMIT_PER_MINUTE', 120),
     'per_ip_per_minute' => (int) env('API_RATE_LIMIT_PER_IP_PER_MINUTE', 1000),
     'sensitive_per_minute' => (int) env('SENSITIVE_RATE_LIMIT_PER_MINUTE', 5),

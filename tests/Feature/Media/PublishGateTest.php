@@ -119,12 +119,42 @@ it('tolerates a merely soft photo, because low light is not a defect', function 
     expect(publish(draftFor($agent, $property))->status)->toBe(MarketActivityStatus::ACTIVE);
 });
 
-it('does not block on photos the pipeline has not reached yet', function () {
+it('waits for photos the pipeline has not reached yet, and says so', function (bool $gatesOn) {
+    config(['media.gates.enabled' => $gatesOn]);
+
     $agent = gateAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
-    photo($property, ['processed_at' => null, 'perceptual_hash' => null, 'sharpness' => null, 'width' => null]);
+    photo($property);
+    $waiting = photo($property, ['processed_at' => null, 'perceptual_hash' => null, 'sharpness' => null, 'width' => null]);
+    $draft = draftFor($agent, $property);
 
-    expect(publish(draftFor($agent, $property))->status)->toBe(MarketActivityStatus::ACTIVE);
+    $this->actingAs($agent)->postJson("/api/v1/listings/{$draft->uuid}/publish")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'LISTING_PHOTOS_PROCESSING')
+        ->assertJsonPath('meta.photos', [['id' => $waiting->uuid, 'problem' => 'processing', 'duplicate_of' => null]]);
+
+    expect($draft->refresh()->status)->toBe(MarketActivityStatus::DRAFT);
+
+    $waiting->forceFill(['processed_at' => now(), 'width' => 1600])->save();
+
+    expect(publish($draft)->status)->toBe(MarketActivityStatus::ACTIVE);
+})->with(['quality checks on' => true, 'quality checks off' => false]);
+
+it('lists every photo to fix, not only the first', function () {
+    $agent = gateAgent();
+    $property = Property::factory()->create(['owner_id' => $agent->id]);
+    $first = photo($property);
+    $copy = photo($property);
+    $small = photo($property, ['width' => 320, 'height' => 240, 'perceptual_hash' => '0f0f0f0ff0f0f0f0']);
+    $draft = draftFor($agent, $property);
+
+    $this->actingAs($agent)->postJson("/api/v1/listings/{$draft->uuid}/publish")
+        ->assertUnprocessable()
+        ->assertJsonPath('code', 'LISTING_PHOTO_TOO_SMALL')
+        ->assertJsonPath('meta.photos', [
+            ['id' => $copy->uuid, 'problem' => 'duplicate', 'duplicate_of' => $first->uuid],
+            ['id' => $small->uuid, 'problem' => 'too_small', 'duplicate_of' => null],
+        ]);
 });
 
 it('has no quality objection to a listing with no photos', function () {

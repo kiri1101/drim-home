@@ -47,12 +47,13 @@ it('does not scale queries with listing count on the public browse', function ()
 it('does not scale queries with listing count on my-listings', function () {
     $agent = User::factory()->withRole('agent')->create();
 
-    MarketActivity::factory()->active()->count(2)->create(['user_id' => $agent->id]);
+    MarketActivity::factory()->active()->withPhotos()->count(2)->create(['user_id' => $agent->id]);
+    $this->actingAs($agent->fresh())->getJson('/api/v1/my-listings?per_page=50')->assertSuccessful();
 
     $few = queryCountFor(fn () => $this->actingAs($agent->fresh())
         ->getJson('/api/v1/my-listings?per_page=50')->assertSuccessful());
 
-    MarketActivity::factory()->active()->count(6)->create(['user_id' => $agent->id]);
+    MarketActivity::factory()->active()->withPhotos()->count(6)->create(['user_id' => $agent->id]);
 
     $many = queryCountFor(fn () => $this->actingAs($agent->fresh())
         ->getJson('/api/v1/my-listings?per_page=50')->assertSuccessful());

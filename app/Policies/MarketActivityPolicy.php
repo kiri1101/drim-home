@@ -14,6 +14,11 @@ class MarketActivityPolicy
 {
     use FreezesPublishedContent;
 
+    public function view(User $user, MarketActivity $listing): bool
+    {
+        return $user->id === $listing->user_id;
+    }
+
     public function update(User $user, MarketActivity $listing): Response|bool
     {
         if ($user->id !== $listing->user_id) {

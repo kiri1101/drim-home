@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Media;
 
 use App\Enums\MediaType;
+use App\Enums\PhotoProblem;
 use App\Exceptions\BusinessRuleException;
 use App\Models\MarketActivity;
 use App\Models\Media;
@@ -14,31 +15,86 @@ class ListingMediaGate
 {
     public function assertPublishable(MarketActivity $listing): void
     {
-        $this->assertEnoughPhotos($listing);
+        $photos = $this->photosOf($listing);
 
-        if (! config('media.gates.enabled', true)) {
-            return;
+        $this->assertEnoughPhotos($photos->count());
+
+        $problems = $this->problems($photos);
+
+        foreach (PhotoProblem::cases() as $kind) {
+            foreach ($problems as $uuid => $found) {
+                if ($found['problem'] === $kind) {
+                    throw new BusinessRuleException(
+                        $this->explain($photos->firstWhere('uuid', $uuid), $found),
+                        $kind->errorCode(),
+                        ['photos' => $this->describe($problems)],
+                    );
+                }
+            }
         }
-
-        $photos = $this->judgeable($listing);
-
-        if ($photos->isEmpty()) {
-            return;
-        }
-
-        $this->assertLargeEnough($photos);
-        $this->assertSharpEnough($photos);
-        $this->assertNoNearDuplicates($photos);
     }
 
-    private function assertEnoughPhotos(MarketActivity $listing): void
+    public function photosOf(MarketActivity $listing): Collection
     {
-        $required = (int) platform_setting('media.min_photos_to_publish', 3);
+        return $this->photosAmong(($listing->property?->media ?? collect())->merge($listing->media));
+    }
 
-        $current = ($listing->property?->media ?? collect())
-            ->merge($listing->media)
+    public function photosAmong(Collection $media): Collection
+    {
+        return $media
             ->filter(fn (Media $m): bool => $m->type === MediaType::IMAGE)
-            ->count();
+            ->sortBy([['order', 'asc'], ['id', 'asc']])
+            ->values();
+    }
+
+    public function problems(Collection $photos): array
+    {
+        $qualityChecks = (bool) config('media.gates.enabled', true);
+        $problems = [];
+        $compared = [];
+
+        foreach ($photos as $photo) {
+            $original = $qualityChecks && $photo->isProcessed() ? $this->firstLookalike($photo, $compared) : null;
+            $problem = $this->unavailable($photo)
+                ?? ($qualityChecks ? $this->poorQuality($photo) : null)
+                ?? ($original === null ? null : PhotoProblem::DUPLICATE);
+
+            if ($photo->isProcessed()) {
+                $compared[] = $photo;
+            }
+
+            if ($problem !== null) {
+                $problems[$photo->uuid] = [
+                    'problem' => $problem,
+                    'duplicate_of' => $problem === PhotoProblem::DUPLICATE ? $original?->uuid : null,
+                ];
+            }
+        }
+
+        return $problems;
+    }
+
+    public function summary(Collection $photos): array
+    {
+        $problems = collect($this->problems($photos));
+        $processing = $problems->where('problem', PhotoProblem::PROCESSING)->count();
+
+        return [
+            'required' => $this->required(),
+            'current' => $photos->count(),
+            'processing' => $processing,
+            'to_fix' => $problems->count() - $processing,
+        ];
+    }
+
+    private function required(): int
+    {
+        return (int) platform_setting('media.min_photos_to_publish', 3);
+    }
+
+    private function assertEnoughPhotos(int $current): void
+    {
+        $required = $this->required();
 
         if ($current >= $required) {
             return;
@@ -53,69 +109,78 @@ class ListingMediaGate
         );
     }
 
-    private function judgeable(MarketActivity $listing): Collection
+    private function unavailable(Media $photo): ?PhotoProblem
     {
-        $media = $listing->property?->media ?? collect();
-
-        return $media
-            ->merge($listing->media)
-            ->filter(fn (Media $m): bool => $m->type === MediaType::IMAGE && $m->isProcessed())
-            ->values();
+        return match (true) {
+            $photo->isProcessed() => null,
+            $photo->processing_failed_at !== null => PhotoProblem::UNREADABLE,
+            default => PhotoProblem::PROCESSING,
+        };
     }
 
-    private function assertLargeEnough(Collection $photos): void
+    private function poorQuality(Media $photo): ?PhotoProblem
     {
-        $min = (int) config('media.gates.min_long_edge', 800);
+        $longEdge = $this->longEdge($photo);
 
-        foreach ($photos as $photo) {
-            $longEdge = max((int) $photo->width, (int) $photo->height);
-
-            if ($longEdge > 0 && $longEdge < $min) {
-                throw new BusinessRuleException(
-                    "Photo {$photo->uuid} is {$longEdge}px on its longest side. Listings need at least {$min}px so the photo stays sharp on a large screen.",
-                    'LISTING_PHOTO_TOO_SMALL',
-                );
-            }
+        if ($longEdge > 0 && $longEdge < $this->minLongEdge()) {
+            return PhotoProblem::TOO_SMALL;
         }
-    }
 
-    private function assertSharpEnough(Collection $photos): void
-    {
-        $min = (float) config('media.gates.min_sharpness', 12.0);
-
-        foreach ($photos as $photo) {
-            if ($photo->sharpness === null) {
-                continue;
-            }
-
-            if ((float) $photo->sharpness < $min) {
-                throw new BusinessRuleException(
-                    "Photo {$photo->uuid} is too blurred to publish. Retake it, or remove it from the listing.",
-                    'LISTING_PHOTO_TOO_BLURRED',
-                );
-            }
+        if ($photo->sharpness !== null && (float) $photo->sharpness < (float) config('media.gates.min_sharpness', 12.0)) {
+            return PhotoProblem::TOO_BLURRED;
         }
+
+        return null;
     }
 
-    private function assertNoNearDuplicates(Collection $photos): void
+    private function firstLookalike(Media $photo, array $earlier): ?Media
     {
+        if ($photo->perceptual_hash === null) {
+            return null;
+        }
+
         $threshold = (int) config('media.gates.duplicate_distance', 6);
-        $hashed = $photos->filter(fn (Media $m): bool => $m->perceptual_hash !== null)->values();
 
-        for ($i = 0; $i < $hashed->count(); $i++) {
-            for ($j = $i + 1; $j < $hashed->count(); $j++) {
-                $a = $hashed[$i];
-                $b = $hashed[$j];
-
-                if (ImageSignature::distance($a->perceptual_hash, $b->perceptual_hash) > $threshold) {
-                    continue;
-                }
-
-                throw new BusinessRuleException(
-                    "Photos {$a->uuid} and {$b->uuid} are the same image. Remove one, or replace it with a different view.",
-                    'LISTING_PHOTO_DUPLICATE',
-                );
+        foreach ($earlier as $candidate) {
+            if ($candidate->perceptual_hash !== null
+                && ImageSignature::distance($candidate->perceptual_hash, $photo->perceptual_hash) <= $threshold) {
+                return $candidate;
             }
         }
+
+        return null;
+    }
+
+    private function longEdge(Media $photo): int
+    {
+        return max((int) $photo->width, (int) $photo->height);
+    }
+
+    private function minLongEdge(): int
+    {
+        return (int) config('media.gates.min_long_edge', 800);
+    }
+
+    private function explain(Media $photo, array $found): string
+    {
+        return match ($found['problem']) {
+            PhotoProblem::UNREADABLE => "Photo {$photo->uuid} could not be read. Remove it, or upload it again.",
+            PhotoProblem::PROCESSING => 'Some photos are still being prepared. Try again in a moment.',
+            PhotoProblem::TOO_SMALL => "Photo {$photo->uuid} is {$this->longEdge($photo)}px on its longest side. Listings need at least {$this->minLongEdge()}px so the photo stays sharp on a large screen.",
+            PhotoProblem::TOO_BLURRED => "Photo {$photo->uuid} is too blurred to publish. Retake it, or remove it from the listing.",
+            PhotoProblem::DUPLICATE => "Photos {$found['duplicate_of']} and {$photo->uuid} are the same image. Remove one, or replace it with a different view.",
+        };
+    }
+
+    private function describe(array $problems): array
+    {
+        return collect($problems)
+            ->map(fn (array $found, string $uuid): array => [
+                'id' => $uuid,
+                'problem' => $found['problem']->value,
+                'duplicate_of' => $found['duplicate_of'],
+            ])
+            ->values()
+            ->all();
     }
 }
