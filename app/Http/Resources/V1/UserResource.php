@@ -6,6 +6,7 @@ namespace App\Http\Resources\V1;
 
 use App\Enums\PublishingStatus;
 use App\Enums\UserRole;
+use App\Services\Agreement\AgreementService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -23,6 +24,7 @@ class UserResource extends JsonResource
             'social_provider' => $this->social_provider?->value,
             'has_password' => $this->password !== null,
             'pending_email' => $this->pending_email,
+            'agreements_needed' => app(AgreementService::class)->neededFrom($this->resource),
             'publishing' => $this->publishing(),
             'zones' => $this->isAgent() ? ($this->profile?->zones() ?? []) : null,
             'zone_proposals' => $this->isAgent() ? ($this->profile?->zone_proposals ?? []) : null,

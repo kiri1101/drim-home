@@ -3018,3 +3018,11 @@ it can run before the job that warns everyone.
 Removing a saved listing only soft-deletes its row, and that row still holds the unique
 `(user_id, market_activity_id)`. Saving again therefore restores it (#312). It gets a new
 creation date, because the list shows the latest saves first.
+
+## `app/Services/Agreement/AgreementService.php`
+
+An agreement counts when the newest line for that document is "given" and carries the current version. Older lines stay as history.
+
+`assertCompleteForSignUp()` protects Google sign-up: it runs before the account is created, so nothing about the person is stored without their agreement. The register routes do the same check in their form requests.
+
+Changing a version makes everyone agree again. Change it only when the meaning of the text changes, not for a typing mistake.

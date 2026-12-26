@@ -162,6 +162,24 @@ return [
         'email' => [
             'unique' => 'Cette adresse e-mail est déjà utilisée.',
         ],
+        'agreements' => [
+            'terms' => [
+                'required' => 'Acceptez les conditions d’utilisation pour continuer.',
+                'in' => 'Les conditions d’utilisation ont changé. Rechargez la page pour lire la nouvelle version.',
+            ],
+            'privacy' => [
+                'required' => 'Acceptez la politique de confidentialité pour continuer.',
+                'in' => 'La politique de confidentialité a changé. Rechargez la page pour lire la nouvelle version.',
+            ],
+            'adult' => [
+                'required' => 'Confirmez que vous avez 18 ans ou plus.',
+                'in' => 'Confirmez que vous avez 18 ans ou plus.',
+            ],
+        ],
+        'identity_agreement' => [
+            'required' => 'Acceptez l’utilisation de vos documents d’identité pour les envoyer.',
+            'in' => 'Ce texte a changé. Rechargez la page pour lire la nouvelle version.',
+        ],
         'zone_coverage' => [
             'at_least_one_area' => 'Choisissez au moins un quartier, ou proposez-en un s’il n’est pas dans la liste.',
         ],

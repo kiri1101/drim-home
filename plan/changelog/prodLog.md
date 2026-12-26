@@ -4,6 +4,17 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-26] A record of what people agree to (#302, step 1)
+
+### TL;DR
+
+**One migration, four new variables.** Run `php artisan migrate` and `php artisan config:cache`.
+
+- `app:verify-production-safety` now fails until `AGREEMENTS_REQUIRED=true` and the three versions `AGREEMENT_TERMS_VERSION`, `AGREEMENT_PRIVACY_VERSION`, `AGREEMENT_IDENTITY_VERSION` name final texts.
+- Turn the rule on only with a client app that has the agreement screens, otherwise nobody can sign up.
+
+---
+
 ## [2026-12-26] Two email fixes after the promotion rehearsal (#319, #320)
 
 ### TL;DR

@@ -134,3 +134,19 @@ it('accepts every worker queue as it is configured', function (string $connectio
         ->expectsOutputToContain('[PASS] Jobs go to a queue worker')
         ->assertFailed();
 })->with(['redis', 'sqs', 'beanstalkd']);
+
+it('checks that people agree to final texts', function (bool $required, string $terms, string $expected) {
+    config([
+        'agreements.required' => $required,
+        'agreements.versions' => ['terms' => $terms, 'privacy' => '2027-01-15', 'identity' => '2027-01-15', 'adult' => '18'],
+    ]);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain($expected)
+        ->assertFailed();
+})->with([
+    'final texts' => [true, '2027-01-15', '[PASS] People agree to final texts'],
+    'rule switched off' => [false, '2027-01-15', '[FAIL] AGREEMENTS_REQUIRED'],
+    'provisional text' => [true, 'provisoire-1', '[FAIL] The text "terms"'],
+    'no version' => [true, '', '[FAIL] The text "terms"'],
+]);
