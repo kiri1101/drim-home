@@ -3012,3 +3012,9 @@ extra days alone, because the nightly check must also handle a run that starts l
 Counts as the reminder for the number of extra days (7), so the next ones are 3 and 1
 days before. The daily reminder records the same number for a stopped promotion, because
 it can run before the job that warns everyone.
+
+## `ListingService::saveListing()`
+
+Removing a saved listing only soft-deletes its row, and that row still holds the unique
+`(user_id, market_activity_id)`. Saving again therefore restores it (#312). It gets a new
+creation date, because the list shows the latest saves first.

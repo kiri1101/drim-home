@@ -67,6 +67,24 @@ it('unsaves a listing', function () {
     ]);
 });
 
+it('saves a listing again after it was removed, on top of the list', function () {
+    $user = User::factory()->create();
+    [$removed, $other] = MarketActivity::factory()->active()->count(2)->create()->all();
+    $stranger = SavedListing::factory()->create(['market_activity_id' => $removed->id]);
+    $stranger->delete();
+
+    $this->actingAs($user)->postJson("/api/v1/saved-listings/{$removed->uuid}")->assertCreated();
+    $this->travel(1)->hours();
+    $this->actingAs($user)->postJson("/api/v1/saved-listings/{$other->uuid}")->assertCreated();
+    $this->actingAs($user)->deleteJson("/api/v1/saved-listings/{$removed->uuid}")->assertNoContent();
+    $this->travel(1)->hours();
+
+    $this->actingAs($user)->postJson("/api/v1/saved-listings/{$removed->uuid}")->assertCreated();
+
+    expect($user->savedListings()->latest()->pluck('market_activity_id')->all())->toBe([$removed->id, $other->id])
+        ->and($stranger->fresh()->trashed())->toBeTrue();
+});
+
 it('requires authentication for saved listings', function () {
     $response = $this->getJson('/api/v1/saved-listings');
 

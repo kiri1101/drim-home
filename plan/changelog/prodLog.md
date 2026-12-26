@@ -16,6 +16,12 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-26] A removed listing can be saved again (#312)
+
+No migration and no new variable.
+
+---
+
 ## [2026-12-26] A fair end for promotions and subscriptions (#301, step 1)
 
 ### TL;DR
