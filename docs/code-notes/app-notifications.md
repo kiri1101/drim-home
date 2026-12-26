@@ -409,8 +409,8 @@ only, and not listed in `notification_types`, for the same reason as
 `ListingsUnpublishedNotification`: it can't be silenced. It holds plain values, not
 models, so a late worker sends what was true when the reminder was decided.
 
-The button opens "Mes annonces". It will open the choice page once the client app has
-it (step 4 of #301).
+The button opens the client app's choice page, `/agent/annonces/garder`. An agent who is
+signed out signs in first, then lands there.
 
 ## `app/Notifications/PromotionStartedNotification.php`
 

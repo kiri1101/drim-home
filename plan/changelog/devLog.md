@@ -4,6 +4,14 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-26] The reminder opens the choice page (#301, step 4)
+
+**Scope:** `PlanEndingNotification`.
+
+- The button "Choisir mes annonces" opens `/agent/annonces/garder` in the client app instead of the list of listings.
+
+---
+
 ## [2026-12-26] Admins create promotions (#301, step 2)
 
 **Scope:** `PromotionGroup`, `PromotionForecast`, `PromotionDeliveryService`, `PromotionService`, `AdminPromotionController`, `GivePromotion`, `WarnOfStoppedPromotion`, `promotions:give`, `PromotionStartedNotification` (all new), `PlanCoverage`, `PlanCoverageService`, `PlanEndReminderService`, `CampaignService`.

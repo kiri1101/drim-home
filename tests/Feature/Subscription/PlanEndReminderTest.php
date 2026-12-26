@@ -271,6 +271,7 @@ it('says in French what ends, until when, and what will be kept', function (): v
         ->map(fn (PlanEndingNotification $mail) => $mail->toMail($agent))->all();
 
     expect($first->subject)->toBe('Choisissez les annonces à garder')
+        ->and([$first->actionUrl, $last->actionUrl])->each->toEndWith('/agent/annonces/garder')
         ->and($first->introLines[0])->toBe('« Offre de lancement » se termine le 30 juin. Vos 3 annonces restent en ligne jusqu’au 7 juillet, puis la formule gratuite en permet 2.')
         ->and($last->subject)->toBe('Dernier jour pour choisir vos annonces')
         ->and($last->introLines[0])->toBe('Demain, 1 de vos 3 annonces passera en brouillon. Sans choix de votre part, nous garderons « Duplex à Bonapriso » et « Villa à Makepe ».');

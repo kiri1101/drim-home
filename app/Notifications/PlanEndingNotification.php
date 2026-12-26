@@ -50,7 +50,7 @@ class PlanEndingNotification extends QueuedNotification
 
         $message = $this->daysLeft === 1 ? $this->lastCall($message) : $this->notice($message, $ending);
 
-        return $message->action(__('notifications.plan_end.choose'), $this->page('/agent/annonces'));
+        return $message->action(__('notifications.plan_end.choose'), $this->page('/agent/annonces/garder'));
     }
 
     private function notice(MailMessage $message, string $ending): MailMessage
