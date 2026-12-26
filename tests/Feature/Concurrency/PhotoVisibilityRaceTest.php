@@ -9,6 +9,7 @@ use App\Models\Property;
 use App\Models\User;
 use App\Services\Admin\AgentPublishingService;
 use App\Services\Admin\UserModerationService;
+use App\Services\Listing\KeptListingsService;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
 use App\Services\Listing\PropertyService;
@@ -143,7 +144,8 @@ it('locks the properties before the listings when an agent loses them all', func
     'suspended' => [fn ($test) => app(UserModerationService::class)->suspend($test->agent, User::factory()->withRole('admin')->create(), 'Fraud.')],
     'publishing revoked' => [fn ($test) => app(AgentPublishingService::class)->revoke($test->agent, User::factory()->withRole('admin')->create(), 'Fraud.', takeDownListings: true)],
     'over the limit' => [function ($test): void {
-        MarketActivity::factory()->active()->create(['user_id' => $test->agent->id, 'property_id' => $test->property->id]);
+        $kept = Property::factory()->create(['owner_id' => $test->agent->id]);
+        MarketActivity::factory()->active()->count(2)->create(['user_id' => $test->agent->id, 'property_id' => $kept->id]);
         app(ListingQuotaService::class)->sweepOverLimitAgents();
     }],
 ]);
@@ -232,6 +234,25 @@ it('locks the agent before their properties when publishing is revoked', functio
         ->and($properties)->toBeGreaterThan($agent);
 });
 
+it('locks the agent before their properties when the nightly check takes listings down', function (): void {
+    MarketActivity::factory()->active()->count(2)->create(['user_id' => $this->agent->id, 'property_id' => $this->property->id]);
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = strtolower($query->sql);
+    });
+
+    app(ListingQuotaService::class)->sweepOverLimitAgents();
+
+    $agent = array_find_key($statements, fn (string $sql): bool => str_contains($sql, 'from "users"') && str_ends_with($sql, 'for update'));
+    $properties = array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'select "id" from "properties"') && str_ends_with($sql, 'for update'));
+
+    $ranking = array_find_key($statements, fn (string $sql): bool => str_contains($sql, 'saves_count'));
+
+    expect($agent)->not->toBeNull()
+        ->and($properties)->toBeGreaterThan($agent)
+        ->and($ranking)->toBeGreaterThan($properties);
+});
+
 it('makes a publish wait while a change checks that nothing is live', function (string $check, Closure $change): void {
     MarketActivity::query()->update(['status' => MarketActivityStatus::DRAFT->value]);
     $change = $change($this);
@@ -304,4 +325,21 @@ it('locks the agent before the new listing locks its property', function (): voi
 
     expect($lock)->not->toBeNull()
         ->and($insert)->toBeGreaterThan($lock);
+});
+
+it('locks the agent and their properties before saving the listings to keep', function (): void {
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = strtolower($query->sql);
+    });
+
+    app(KeptListingsService::class)->choose($this->agent, [$this->rental->uuid]);
+
+    $agent = array_find_key($statements, fn (string $sql): bool => str_contains($sql, 'from "users"') && str_ends_with($sql, 'for update'));
+    $properties = array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'select "id" from "properties"') && str_ends_with($sql, 'for update'));
+    $update = array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'update "market_activities" set "kept_at"'));
+
+    expect($agent)->not->toBeNull()
+        ->and($properties)->toBeGreaterThan($agent)
+        ->and($update)->toBeGreaterThan($properties);
 });

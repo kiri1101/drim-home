@@ -62,4 +62,44 @@ return [
         'if_not' => 'Si ce n’est pas vous, annulez le changement puis changez votre mot de passe : quelqu’un d’autre est peut-être connecté à votre compte.',
     ],
 
+    'plan_end' => [
+        'ending' => [
+            'subscription' => 'Votre abonnement :name se termine le :date.',
+            'promotion' => '« :name » se termine le :date.',
+            'offer' => 'Votre offre :name se termine le :date.',
+        ],
+        'ended' => [
+            'subscription' => 'Votre abonnement :name s’est terminé le :date.',
+            'promotion' => '« :name » s’est terminée le :date.',
+            'offer' => 'Votre offre :name s’est terminée le :date.',
+        ],
+        'over' => [
+            'subscription' => 'Votre abonnement :name est terminé.',
+            'promotion' => '« :name » est terminée.',
+            'offer' => 'Votre offre :name est terminée.',
+        ],
+        'choose_subject' => 'Choisissez les annonces à garder',
+        'last_call_subject' => 'Dernier jour pour choisir vos annonces',
+        'none_kept_subject' => 'Vos annonces vont passer en brouillon',
+        'unchanged_subject' => 'Rien ne change pour vos annonces',
+        'online_until' => '{1} Votre annonce reste en ligne jusqu’au :date|[2,*] Vos :count annonces restent en ligne jusqu’au :date',
+        'free_allows' => '{0} puis la formule gratuite n’en permet aucune.|[1,*] puis la formule gratuite en permet :count.',
+        'days_left' => 'Il vous reste :days jours pour choisir. Sans choix de votre part, nous gardons les plus enregistrées, puis celles qui reçoivent le plus de demandes de visite.',
+        'choice_saved' => 'Vous garderez :titles. Vous pouvez encore changer d’avis.',
+        'tomorrow' => '{1} Demain, 1 de vos :live annonces passera en brouillon.|[2,*] Demain, :count de vos :live annonces passeront en brouillon.',
+        'will_keep' => 'Nous garderons :titles.',
+        'will_keep_unchosen' => 'Sans choix de votre part, nous garderons :titles.',
+        'unchanged' => '{0} Votre compte passera ensuite à la formule gratuite.|{1} Votre annonce reste en ligne avec la formule gratuite.|[2,*] Vos :count annonces restent en ligne avec la formule gratuite.',
+        'choose' => 'Choisir mes annonces',
+    ],
+
+    'listings_unpublished' => [
+        'subject' => '{1} 1 annonce est passée en brouillon|[2,*] :count annonces sont passées en brouillon',
+        'limit' => '{0} Votre formule ne permet aucune annonce en ligne.|{1} Votre formule permet 1 annonce en ligne.|[2,*] Votre formule permet :count annonces en ligne.',
+        'kept' => '{0} Vous n’avez plus d’annonce en ligne.|{1} Vous gardez 1 annonce en ligne.|[2,*] Vous gardez :count annonces en ligne.',
+        'drafted' => '{1} L’autre est dans vos brouillons et rien n’est supprimé.|[2,*] Les :count autres sont dans vos brouillons et rien n’est supprimé.',
+        'all_drafted' => '{1} Votre annonce est dans vos brouillons et rien n’est supprimé.|[2,*] Vos :count annonces sont dans vos brouillons et rien n’est supprimé.',
+        'action' => 'Voir mes brouillons',
+    ],
+
 ];

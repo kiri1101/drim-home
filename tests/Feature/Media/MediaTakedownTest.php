@@ -117,7 +117,8 @@ it('hides photos when the quota sweep unpublishes an agent', function () {
     $agent = takedownAgent();
     $property = Property::factory()->create(['owner_id' => $agent->id]);
 
-    [, $media] = propertyWithPhoto($agent, liveListings: 3);
+    [, $media] = propertyWithPhoto($agent, liveListings: 1);
+    MarketActivity::factory()->active()->count(2)->create(['user_id' => $agent->id, 'property_id' => $property->id]);
 
     app(ListingQuotaService::class)->sweepOverLimitAgents();
 

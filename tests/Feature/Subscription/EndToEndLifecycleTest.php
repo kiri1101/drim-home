@@ -5,18 +5,19 @@ declare(strict_types=1);
 use App\Enums\GrantSource;
 use App\Enums\PaymentStatus;
 use App\Enums\PlanAudience;
+use App\Enums\PlanEndKind;
 use App\Enums\SubscriptionStatus;
-use App\Events\Subscriptions\SubscriptionExpiring;
 use App\Models\PaymentTransaction;
 use App\Models\Plan;
 use App\Models\User;
 use App\Models\UserGrant;
 use App\Models\UserSubscription;
+use App\Notifications\PlanEndingNotification;
 use App\Services\Subscription\FeatureGateService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
 
@@ -171,7 +172,8 @@ it('webhook replay does not duplicate the subscription or reset ends_at', functi
     expect($rows->first()->ends_at->equalTo($firstEndsAt))->toBeTrue();
 });
 
-it('activated sub enters the 3-day window → check-expiring fires SubscriptionExpiring', function () {
+it('reminds an agent whose activated subscription is about to end', function () {
+    $this->travelTo('2027-05-01 12:00:00');
     $user = User::factory()->create();
     $plan = Plan::query()->where('slug', 'agent-pro')->firstOrFail();
 
@@ -189,12 +191,11 @@ it('activated sub enters the 3-day window → check-expiring fires SubscriptionE
 
     $this->travel(28)->days();
 
-    Event::fake([SubscriptionExpiring::class]);
-    $this->artisan('subscriptions:check-expiring')->assertSuccessful();
+    Notification::fake();
+    $this->artisan('plans:remind-ending')->assertSuccessful();
 
-    Event::assertDispatched(SubscriptionExpiring::class, function (SubscriptionExpiring $event) use ($user): bool {
-        return $event->subscription->user_id === $user->id;
-    });
+    Notification::assertSentTo($user, PlanEndingNotification::class,
+        fn (PlanEndingNotification $mail): bool => $mail->kind === PlanEndKind::SUBSCRIPTION && $mail->daysLeft === 10);
 });
 
 it('referral signup gives both inviter and invitee a referral grant visible on /current', function () {

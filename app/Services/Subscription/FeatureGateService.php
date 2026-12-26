@@ -152,7 +152,7 @@ class FeatureGateService
 
         $active = $this->resolveActive($user, $audience, $at);
 
-        if ($active !== null) {
+        if ($active !== null && $active['plan']->tier_rank > 0) {
             return $this->resolutionCache[$key] = [
                 'plan' => $active['plan'],
                 'ends_at' => $active['ends_at'],
@@ -171,6 +171,15 @@ class FeatureGateService
                 'ends_at' => $grace['ends_at'],
                 'in_grace' => true,
                 'grace_until' => $grace['ends_at']->copy()->addDays($graceDays),
+            ];
+        }
+
+        if ($active !== null) {
+            return $this->resolutionCache[$key] = [
+                'plan' => $active['plan'],
+                'ends_at' => $active['ends_at'],
+                'in_grace' => false,
+                'grace_until' => null,
             ];
         }
 
@@ -196,6 +205,7 @@ class FeatureGateService
             ->whereNull('plans.deleted_at')
             ->whereNull('user_subscriptions.deleted_at')
             ->orderByDesc('plans.tier_rank')
+            ->orderByDesc('user_subscriptions.ends_at')
             ->with('plan')
             ->first();
 
@@ -212,6 +222,7 @@ class FeatureGateService
             ->whereNull('plans.deleted_at')
             ->whereNull('user_grants.deleted_at')
             ->orderByDesc('plans.tier_rank')
+            ->orderByDesc('user_grants.expires_at')
             ->with('plan')
             ->first();
 
@@ -223,7 +234,7 @@ class FeatureGateService
             return null;
         }
 
-        usort($candidates, fn (array $a, array $b): int => $b['plan']->tier_rank <=> $a['plan']->tier_rank);
+        usort($candidates, fn (array $a, array $b): int => [$b['plan']->tier_rank, $b['ends_at']->getTimestamp()] <=> [$a['plan']->tier_rank, $a['ends_at']->getTimestamp()]);
 
         return $candidates[0];
     }
@@ -239,6 +250,7 @@ class FeatureGateService
             ->where('user_subscriptions.ends_at', '<=', $at)
             ->where('user_subscriptions.ends_at', '>', $cutoff)
             ->where('plans.audience', $audience->value)
+            ->where('plans.tier_rank', '>', 0)
             ->whereNull('plans.deleted_at')
             ->whereNull('user_subscriptions.deleted_at')
             ->orderByDesc('user_subscriptions.ends_at')
@@ -256,6 +268,7 @@ class FeatureGateService
             ->where('user_grants.expires_at', '<=', $at)
             ->where('user_grants.expires_at', '>', $cutoff)
             ->where('plans.audience', $audience->value)
+            ->where('plans.tier_rank', '>', 0)
             ->whereNull('plans.deleted_at')
             ->whereNull('user_grants.deleted_at')
             ->orderByDesc('user_grants.expires_at')

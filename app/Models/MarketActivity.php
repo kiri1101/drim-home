@@ -39,6 +39,8 @@ class MarketActivity extends Model
             'status' => MarketActivityStatus::class,
             'available_from' => 'date',
             'visit_fee' => 'decimal:2',
+            'published_at' => 'datetime',
+            'kept_at' => 'datetime',
         ];
     }
 

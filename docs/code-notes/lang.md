@@ -15,6 +15,9 @@ The account emails (#223), the first messages a new renter or agent gets.
 Wording avoids gendered agreements ("toutes vos sessions ont été fermées",
 never "vous avez été déconnecté"), because the reader's gender is unknown.
 
+In `plan_end`, the sentences are split by kind (`subscription`, `promotion`, `offer`),
+because "terminé" and "terminée" follow the noun.
+
 ## `lang/fr/passwords.php`
 
 **`return [`**

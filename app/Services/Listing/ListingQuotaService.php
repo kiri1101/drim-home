@@ -9,11 +9,15 @@ use App\Enums\MarketActivityStatus;
 use App\Enums\PlanAudience;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Plan;
+use App\Models\PlanEnd;
 use App\Models\User;
 use App\Notifications\ListingsUnpublishedNotification;
 use App\Services\Media\MediaVisibilityService;
 use App\Services\Subscription\FeatureGateService;
+use App\Services\Subscription\PlanCoverage;
+use App\Services\Subscription\PlanCoverageService;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class ListingQuotaService
 {
@@ -27,6 +31,7 @@ class ListingQuotaService
         private FeatureGateService $featureGate,
         private ListingTakedownService $takedown,
         private MediaVisibilityService $mediaVisibility,
+        private PlanCoverageService $coverage,
     ) {}
 
     public function assertCanPublish(User $agent): void
@@ -62,9 +67,11 @@ class ListingQuotaService
         );
     }
 
-    private function freePlanLimit(): int
+    public function freeLimit(): ?int
     {
-        return $this->limitFromPlan($this->freePlan());
+        $limit = $this->limitFromPlan($this->freePlan());
+
+        return $limit === self::UNLIMITED ? null : $limit;
     }
 
     private function limitFromPlan(?Plan $plan): int
@@ -96,60 +103,94 @@ class ListingQuotaService
     public function sweepOverLimitAgents(): int
     {
         $swept = 0;
+        $failed = [];
 
         User::query()
             ->whereHas('marketActivities', fn ($q) => $q->where('status', MarketActivityStatus::ACTIVE->value))
             ->with('profile')
-            ->chunkById(self::SWEEP_CHUNK_SIZE, function ($agents) use (&$swept): void {
+            ->chunkById(self::SWEEP_CHUNK_SIZE, function ($agents) use (&$swept, &$failed): void {
                 foreach ($agents as $agent) {
-                    $swept += $this->sweepAgent($agent) ? 1 : 0;
+                    try {
+                        $swept += $this->isOverLimit($agent) && $this->sweepAgent($agent) ? 1 : 0;
+                    } catch (Throwable $e) {
+                        report($e);
+                        $failed[] = $agent->id;
+                    }
                 }
 
                 $this->featureGate->flush();
             });
 
+        PlanEnd::query()
+            ->whereNull('closed_at')
+            ->where('comes_down_on', '<=', $this->coverage->today()->toDateString())
+            ->whereNotIn('user_id', $failed)
+            ->update(['closed_at' => now()]);
+
         return $swept;
+    }
+
+    private function isOverLimit(User $agent): bool
+    {
+        $limit = $this->publicLimitFor($agent);
+
+        return $limit !== null && $this->activeListingCount($agent) > $limit;
     }
 
     private function sweepAgent(User $agent): bool
     {
-        $limit = $this->limitFor($agent);
+        return DB::transaction(function () use ($agent): bool {
+            User::query()->whereKey($agent->id)->lockForUpdate()->first();
+            $this->featureGate->flush();
 
-        if ($limit === self::UNLIMITED) {
-            return false;
-        }
+            $lapsed = $this->coverage->lapsed($agent);
 
-        if ($this->activeListingCount($agent) <= $limit) {
-            return false;
-        }
+            if (! $this->isOverLimit($agent) || $lapsed?->comesDownOn()->greaterThan($this->coverage->today())) {
+                return false;
+            }
 
-        $uuids = DB::transaction(function () use ($agent): array {
-            $uuids = $this->takedown->returnLiveListingsToDraft($agent);
+            $limit = $this->limitFor($agent);
+            $drafted = count($this->takedown->returnExtraListingsToDraft($agent, $limit));
+
+            if ($drafted === 0) {
+                return false;
+            }
+
             $this->mediaVisibility->syncForAgent($agent->id);
 
-            return $uuids;
-        });
+            $end = $this->endBehind($agent, $lapsed);
+            $end?->fill(['kept_count' => $limit, 'drafted_count' => $drafted, 'closed_at' => now()])->save();
+            PlanEnd::query()->where('user_id', $agent->id)->whereNull('closed_at')->update(['closed_at' => now()]);
 
-        if ($uuids === []) {
-            return false;
+            $agent->notify(new ListingsUnpublishedNotification($drafted, $limit, $end?->kind, $end?->name));
+
+            return true;
+        });
+    }
+
+    private function endBehind(User $agent, ?PlanCoverage $lapsed): ?PlanEnd
+    {
+        $oldest = $this->coverage->today()->subDays((int) config('subscription.end_notice_days'));
+
+        if ($lapsed === null || $lapsed->comesDownOn()->lessThan($oldest)) {
+            return null;
         }
 
-        $agent->notify(new ListingsUnpublishedNotification(count($uuids), $limit));
+        $end = PlanEnd::query()->firstOrNew([
+            'user_id' => $agent->id,
+            'comes_down_on' => $lapsed->comesDownOn()->toDateString(),
+        ]);
 
-        return true;
+        return $end->closed_at === null
+            ? $end->fill(['kind' => $lapsed->kind, 'name' => $lapsed->name])
+            : null;
     }
 
     public function listingsAtRiskOnLapse(User $agent): int
     {
-        $freeLimit = $this->freePlanLimit();
+        $freeLimit = $this->freeLimit();
 
-        if ($freeLimit === self::UNLIMITED) {
-            return 0;
-        }
-
-        $active = $this->activeListingCount($agent);
-
-        return $active > $freeLimit ? $active : 0;
+        return $freeLimit === null ? 0 : max(0, $this->activeListingCount($agent) - $freeLimit);
     }
 
     private function freePlan(): ?Plan

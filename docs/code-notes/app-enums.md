@@ -166,3 +166,9 @@ Get the human-readable label for this role.
 What stops a photo from being published. The order of the cases is the order
 in which the publish refusal picks its code. `PROCESSING` is not a fault: it
 asks the agent to wait.
+
+## `app/Enums/PlanEndKind.php`
+
+What an ending plan came from. `promotion` is a campaign an admin created, shown by its
+name. `offer` is an automatic offer (sign-up trial, identity bonus, referral) or a manual
+one, shown by the plan's name, because its campaign name is internal and in English.

@@ -7,6 +7,7 @@ namespace App\Http\Controllers\Api\V1\Listing;
 use App\Enums\MarketActivityStatus;
 use App\Http\Controllers\Concerns\ResolvesGeoFence;
 use App\Http\Controllers\Controller;
+use App\Http\Requests\Listing\KeepListingsRequest;
 use App\Http\Requests\Listing\MapListingRequest;
 use App\Http\Requests\Listing\MyListingsRequest;
 use App\Http\Requests\Listing\SearchListingRequest;
@@ -17,8 +18,10 @@ use App\Http\Resources\V1\OwnListingResource;
 use App\Models\MarketActivity;
 use App\Services\Country\CountryInferenceService;
 use App\Services\Listing\CatalogueCache;
+use App\Services\Listing\KeptListingsService;
 use App\Services\Listing\ListingQuotaService;
 use App\Services\Listing\ListingService;
+use App\Services\Listing\LiveListingRanking;
 use Dedoc\Scramble\Attributes\Endpoint;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -39,6 +42,8 @@ class ListingController extends Controller
         private CountryInferenceService $countryInference,
         private ListingQuotaService $quota,
         private CatalogueCache $catalogue,
+        private KeptListingsService $kept,
+        private LiveListingRanking $ranking,
     ) {}
 
     #[Endpoint(title: 'List map pins for active listings')]
@@ -120,8 +125,7 @@ class ListingController extends Controller
         $agent = $request->user();
         $statuses = $request->validated('status', []);
 
-        $listings = $agent
-            ->marketActivities()
+        $listings = $this->ranking->withPopularity($agent->marketActivities()->getQuery())
             ->with(self::OWN_RELATIONS)
             ->when($statuses !== [], fn (Builder $query): Builder => $query->whereIn('status', $statuses))
             ->latest()
@@ -133,10 +137,22 @@ class ListingController extends Controller
                 ->additional(['meta' => [
                     'counts' => $this->listingService->countsByStatus($agent),
                     'active_limit' => $this->quota->publicLimitFor($agent),
+                    'plan_end' => $this->kept->planEnd($agent),
+                    'last_plan_end' => $this->kept->lastPlanEnd($agent),
                 ]])
                 ->response()
                 ->getData(true),
         );
+    }
+
+    #[Endpoint(title: 'Choose the listings that stay online when the plan ends')]
+    public function keep(KeepListingsRequest $request): JsonResponse
+    {
+        $uuids = array_map('strtolower', $request->validated('listings'));
+
+        $this->kept->choose($request->user(), $uuids);
+
+        return response()->json(['data' => ['kept' => $uuids]]);
     }
 
     #[Endpoint(title: 'Show one of the authenticated agent\'s listings, whatever its status')]

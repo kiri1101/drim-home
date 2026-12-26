@@ -992,13 +992,13 @@ Listings sharing one property — MarketActivityFactory otherwise creates a
 PropertyType per listing from a small faker pool with a unique index on it,
 which collides at volume (it survived locally and failed in CI once already).
 
-**`it('returns every active listing to draft when an agent is over the allowance', function …`**
+**`it('returns only the extra listings to draft when an agent is over the allowance', function …`**
 
----- The core rule: over the limit loses everything -------------------------
+---- The core rule: over the limit loses only the extra ones ----------------
 
 **`$agent = sweepAgent();`**
 
-Free allowance is 2. Three live listings means all three come down — not one.
+Free allowance is 2. With three live listings, one comes down.
 
 **`it('sweeps an agent whose paid plan lapsed and grace closed', function () {`**
 
@@ -1012,7 +1012,7 @@ Day 45: grant expired at 30, grace (7) closed at 37. Falls to the free floor.
 
 exactly at the seeded allowance — safe today
 
-**`expect(activeCount($agent))->toBe(0);`**
+**`expect(activeCount($agent))->toBe(1);`**
 
 The condition is "active > current limit", not "plan expired" — which is the
 only form that covers an admin moving the line rather than a plan lapsing.
@@ -1035,9 +1035,9 @@ three days earlier, who did nothing, is a different situation entirely. The
 expiry reminder already reaches the right people at roughly the right time, so
 it carries the warning rather than a new notification competing with it.
 
-**`expect($notification->toArray($agent)['listings_at_risk'])->toBe(5);`**
+**`expect($notification->toArray($agent)['listings_at_risk'])->toBe(3);`**
 
-5 live, free allowance 2 — all 5 come down, so that is the number to state.
+5 live, free allowance 2: the 3 extra ones come down.
 
 **`$subscription = UserSubscription::factory()->create([`**
 
@@ -3210,3 +3210,13 @@ An S3 bucket held in memory. `Storage::fake()` gives a local folder, where
 `path()` returns a file that can be opened, so it hides exactly the mistakes
 that break R2. Here Laravel's real S3 code runs, and only the network is
 replaced. `writesAllowed` makes later saves fail; `bytesSent` cuts files short.
+
+## `tests/Feature/Listing/KeepBestListingsTest.php`
+
+Each ranking rule has a listing that another rule would put first, so removing one rule
+changes the result.
+
+## `tests/Feature/Subscription/PlanEndReminderTest.php`
+
+The dates are counted by hand from the example the user approved: the last day is
+30 June, seven more days, and the listings come down on 8 July.

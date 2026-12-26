@@ -144,6 +144,7 @@ Route::prefix('v1')->group(function () {
             Route::apiResource('properties', PropertyController::class);
 
             Route::get('/my-listings', [ListingController::class, 'myListings']);
+            Route::put('/my-listings/kept', [ListingController::class, 'keep']);
             Route::get('/my-listings/{listing}', [ListingController::class, 'myListing']);
             Route::post('/listings', [ListingController::class, 'store']);
             Route::put('/listings/{listing}', [ListingController::class, 'update']);
