@@ -25,7 +25,6 @@ class ListingTakedownService
 
     public function returnExtraListingsToDraft(User $agent, int $limit): array
     {
-        User::query()->whereKey($agent->id)->lockForUpdate()->first();
         Property::lockAllOwnedBy($agent->id);
 
         return $this->returnToDraftExcept($agent, $this->ranking->bestFirst($agent)->limit($limit)->get()->modelKeys());

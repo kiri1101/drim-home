@@ -8,16 +8,20 @@ use App\Enums\PlanAudience;
 use App\Enums\PlanEndKind;
 use App\Enums\ProfileStatus;
 use App\Enums\SubscriptionStatus;
+use App\Models\Feature;
 use App\Models\MarketActivity;
 use App\Models\Plan;
 use App\Models\PlanEnd;
 use App\Models\PlatformSetting;
 use App\Models\PromotionalCampaign;
 use App\Models\Property;
+use App\Models\SavedListing;
 use App\Models\User;
 use App\Models\UserGrant;
 use App\Models\UserSubscription;
+use App\Notifications\ListingsUnpublishedNotification;
 use App\Notifications\PlanEndingNotification;
+use App\Notifications\SubscriptionExpiringNotification;
 use App\Services\Setting\PlatformSettingService;
 use App\Services\Subscription\FeatureGateService;
 use App\Services\Subscription\PlanCoverageService;
@@ -290,3 +294,131 @@ it('reports the later end when two offers or subscriptions give the same plan', 
     'the offer lasts longer' => [['2027-07-30 12:00:00'], ['2027-06-10 12:00:00']],
     'the subscription lasts longer' => [['2027-06-10 12:00:00'], ['2027-07-30 12:00:00']],
 ]);
+
+function checkAt(string $moment): void
+{
+    test()->travelTo($moment);
+    app(FeatureGateService::class)->flush();
+    test()->artisan('listings:enforce-quota')->assertSuccessful();
+}
+
+function liveCount(User $agent): int
+{
+    return $agent->marketActivities()->where('status', 'active')->count();
+}
+
+it('follows a paid subscription through the extra days, although it is marked expired', function (): void {
+    $agent = endingAgent(5);
+    subscribedUntil($agent, '2027-06-30 14:00:00');
+
+    foreach (['2027-06-24', '2027-07-01', '2027-07-05', '2027-07-07'] as $day) {
+        $this->travelTo("{$day} 03:00:00");
+        $this->artisan('subscriptions:expire-lapsed')->assertSuccessful();
+        checkAt("{$day} 04:00:00");
+        expect(liveCount($agent))->toBe(5);
+        remindOn($day);
+    }
+    checkAt('2027-07-08 04:00:00');
+
+    expect(daysTold($agent))->toBe([14, 7, 3, 1])
+        ->and(liveCount($agent))->toBe(2);
+});
+
+it('keeps the extra days when the agent also has the free plan', function (string $freeUntil): void {
+    $agent = endingAgent(5);
+    offerUntil($agent, '2027-06-30 23:00:00');
+    offerUntil($agent, $freeUntil, 'agent-free');
+
+    checkAt('2027-07-07 04:00:00');
+    expect(liveCount($agent))->toBe(5);
+
+    checkAt('2027-07-08 04:00:00');
+    expect(liveCount($agent))->toBe(2);
+})->with([
+    'still running' => ['2027-12-31 23:00:00'],
+    'ended after the paid one' => ['2027-07-03 23:00:00'],
+]);
+
+it('never takes listings down before the announced day, even when the check runs late', function (): void {
+    $agent = endingAgent(5);
+    offerUntil($agent, '2027-06-30 04:00:30');
+    expect(app(PlanCoverageService::class)->current($agent)->comesDownOn()->toDateString())->toBe('2027-07-08');
+
+    checkAt('2027-07-07 04:00:45');
+    expect(liveCount($agent))->toBe(5);
+
+    checkAt('2027-07-08 04:00:45');
+    expect(liveCount($agent))->toBe(2);
+});
+
+it('explains the end when no reminder prepared it, and closes the outdated ones', function (): void {
+    $agent = endingAgent(5);
+    $offer = offerUntil($agent, '2027-07-02 23:00:00');
+    remindOn('2027-06-27');
+    $offer->update(['expires_at' => '2027-06-18 23:00:00']);
+
+    checkAt('2027-06-28 04:00:00');
+
+    Notification::assertSentTo($agent, ListingsUnpublishedNotification::class,
+        fn (ListingsUnpublishedNotification $mail): bool => str_contains($mail->toMail($agent)->introLines[0], 'Votre offre Agent Pro est terminée'));
+    expect(PlanEnd::query()->where('drafted_count', 3)->sole()->comes_down_on->toDateString())->toBe('2027-06-26')
+        ->and(PlanEnd::query()->whereNull('closed_at')->count())->toBe(0);
+});
+
+it('does not blame an old plan end when an admin lowers the limit later', function (): void {
+    $agent = endingAgent(2);
+    offerUntil($agent, '2027-06-30 23:00:00');
+    remindOn('2027-06-24');
+    checkAt('2027-07-08 04:00:00');
+    Plan::query()->where('slug', 'agent-free')->sole()->features()->updateExistingPivot(
+        Feature::query()->where('slug', 'max_active_listings')->value('id'), ['value' => json_encode(1)],
+    );
+
+    checkAt('2027-07-12 04:00:00');
+
+    expect(liveCount($agent))->toBe(1);
+    Notification::assertSentTo($agent, ListingsUnpublishedNotification::class,
+        fn (ListingsUnpublishedNotification $mail): bool => $mail->toMail($agent)->introLines[0] === 'Votre formule permet 1 annonce en ligne. Vous gardez 1 annonce en ligne.');
+});
+
+it('tells the agent their own choice, best listing first', function (): void {
+    $agent = endingAgent(0);
+    [$first, $second, $third] = array_map(fn (string $title): MarketActivity => MarketActivity::factory()->active()->create([
+        'user_id' => $agent->id,
+        'property_id' => Property::factory()->create(['owner_id' => $agent->id, 'title' => $title])->id,
+    ]), ['Un', 'Deux', 'Trois']);
+    SavedListing::factory()->count(2)->create(['market_activity_id' => $first->id]);
+    offerUntil($agent, '2027-06-30 23:00:00');
+    $this->actingAs($agent)->putJson('/api/v1/my-listings/kept', ['listings' => [$second->uuid, $first->uuid]])->assertOk();
+
+    remindOn('2027-06-24');
+
+    $mail = Notification::sent($agent, PlanEndingNotification::class)->sole()->toMail($agent);
+    expect($mail->introLines[1])->toBe('Vous garderez « Un » et « Deux ». Vous pouvez encore changer d’avis.');
+});
+
+it('asks for no choice when the free plan allows no listing', function (): void {
+    $agent = endingAgent(3);
+    Plan::query()->where('slug', 'agent-free')->sole()->features()->updateExistingPivot(
+        Feature::query()->where('slug', 'max_active_listings')->value('id'), ['value' => json_encode(0)],
+    );
+    offerUntil($agent, '2027-06-30 23:00:00');
+
+    remindOn('2027-06-24');
+    checkAt('2027-07-08 04:00:00');
+
+    $before = Notification::sent($agent, PlanEndingNotification::class)->sole()->toMail($agent);
+    $after = Notification::sent($agent, ListingsUnpublishedNotification::class)->sole()->toMail($agent);
+    expect($before->subject)->toBe('Vos annonces vont passer en brouillon')
+        ->and($before->introLines)->toHaveCount(1)
+        ->and($before->actionText)->toBeNull()
+        ->and($after->introLines[1])->toBe('Vos 3 annonces sont dans vos brouillons et rien n’est supprimé.');
+});
+
+it('does not warn about agent listings when a renter plan ends', function (): void {
+    $agent = endingAgent(5);
+    offerUntil($agent, '2028-06-30 23:00:00');
+    $renterPlan = subscribedUntil($agent, '2027-06-03 12:00:00', 'renter-explorer');
+
+    expect((new SubscriptionExpiringNotification($renterPlan, 2))->toArray($agent)['listings_at_risk'])->toBe(0);
+});

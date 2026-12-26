@@ -80,6 +80,7 @@ return [
         ],
         'choose_subject' => 'Choisissez les annonces à garder',
         'last_call_subject' => 'Dernier jour pour choisir vos annonces',
+        'none_kept_subject' => 'Vos annonces vont passer en brouillon',
         'unchanged_subject' => 'Rien ne change pour vos annonces',
         'online_until' => '{1} Votre annonce reste en ligne jusqu’au :date|[2,*] Vos :count annonces restent en ligne jusqu’au :date',
         'free_allows' => '{0} puis la formule gratuite n’en permet aucune.|[1,*] puis la formule gratuite en permet :count.',
@@ -97,6 +98,7 @@ return [
         'limit' => '{0} Votre formule ne permet aucune annonce en ligne.|{1} Votre formule permet 1 annonce en ligne.|[2,*] Votre formule permet :count annonces en ligne.',
         'kept' => '{0} Vous n’avez plus d’annonce en ligne.|{1} Vous gardez 1 annonce en ligne.|[2,*] Vous gardez :count annonces en ligne.',
         'drafted' => '{1} L’autre est dans vos brouillons et rien n’est supprimé.|[2,*] Les :count autres sont dans vos brouillons et rien n’est supprimé.',
+        'all_drafted' => '{1} Votre annonce est dans vos brouillons et rien n’est supprimé.|[2,*] Vos :count annonces sont dans vos brouillons et rien n’est supprimé.',
         'action' => 'Voir mes brouillons',
     ],
 

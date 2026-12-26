@@ -992,13 +992,13 @@ Listings sharing one property — MarketActivityFactory otherwise creates a
 PropertyType per listing from a small faker pool with a unique index on it,
 which collides at volume (it survived locally and failed in CI once already).
 
-**`it('returns every active listing to draft when an agent is over the allowance', function …`**
+**`it('returns only the extra listings to draft when an agent is over the allowance', function …`**
 
----- The core rule: over the limit loses everything -------------------------
+---- The core rule: over the limit loses only the extra ones ----------------
 
 **`$agent = sweepAgent();`**
 
-Free allowance is 2. Three live listings means all three come down — not one.
+Free allowance is 2. With three live listings, one comes down.
 
 **`it('sweeps an agent whose paid plan lapsed and grace closed', function () {`**
 
@@ -1012,7 +1012,7 @@ Day 45: grant expired at 30, grace (7) closed at 37. Falls to the free floor.
 
 exactly at the seeded allowance — safe today
 
-**`expect(activeCount($agent))->toBe(0);`**
+**`expect(activeCount($agent))->toBe(1);`**
 
 The condition is "active > current limit", not "plan expired" — which is the
 only form that covers an admin moving the line rather than a plan lapsing.

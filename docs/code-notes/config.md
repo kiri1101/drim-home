@@ -448,7 +448,7 @@ SubscriptionResource exposes `is_in_grace_period=true` so the frontend
 can render an upgrade banner. Once the window closes the feature is
 hard-locked.
 
-**`'reminder_days'`, `'end_notice_days'`, `'sweep_time'`, `'timezone'`**
+**`'reminder_days'`, `'end_notice_days'`, `'sweep_time'`, `'reminder_time'`, `'timezone'`**
 
 See `docs/environment.md`. The nightly check and the date in the emails read the same
 `sweep_time`, so they can't disagree.

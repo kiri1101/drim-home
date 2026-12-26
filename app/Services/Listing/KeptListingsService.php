@@ -7,6 +7,7 @@ namespace App\Services\Listing;
 use App\Enums\MarketActivityStatus;
 use App\Exceptions\BusinessRuleException;
 use App\Models\PlanEnd;
+use App\Models\Property;
 use App\Models\User;
 use App\Services\Subscription\PlanCoverageService;
 use Illuminate\Support\Collection;
@@ -30,6 +31,7 @@ class KeptListingsService
 
         DB::transaction(function () use ($agent, $uuids): void {
             User::query()->whereKey($agent->id)->lockForUpdate()->first();
+            Property::lockAllOwnedBy($agent->id);
 
             $chosen = $agent->marketActivities()
                 ->where('status', MarketActivityStatus::ACTIVE->value)

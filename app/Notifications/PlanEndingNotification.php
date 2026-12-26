@@ -42,6 +42,12 @@ class PlanEndingNotification extends QueuedNotification
                 ->line($ending.' '.trans_choice('notifications.plan_end.unchanged', $this->live));
         }
 
+        if ($this->limit === 0) {
+            return $message
+                ->subject(__('notifications.plan_end.none_kept_subject'))
+                ->line($this->schedule($ending));
+        }
+
         $message = $this->daysLeft === 1 ? $this->lastCall($message) : $this->notice($message, $ending);
 
         return $message->action(__('notifications.plan_end.choose'), $this->page('/agent/annonces'));
@@ -49,26 +55,28 @@ class PlanEndingNotification extends QueuedNotification
 
     private function notice(MailMessage $message, string $ending): MailMessage
     {
-        $online = trans_choice('notifications.plan_end.online_until', $this->live, ['date' => $this->day($this->onlineUntil)]);
-        $allowed = trans_choice('notifications.plan_end.free_allows', $this->limit);
-
         return $message
             ->subject(__('notifications.plan_end.choose_subject'))
-            ->line("{$ending} {$online}, {$allowed}")
-            ->line($this->chosen >= $this->limit && $this->limit > 0
+            ->line($this->schedule($ending))
+            ->line($this->chosen >= $this->limit
                 ? __('notifications.plan_end.choice_saved', ['titles' => $this->titles()])
                 : __('notifications.plan_end.days_left', ['days' => $this->daysLeft]));
     }
 
     private function lastCall(MailMessage $message): MailMessage
     {
-        $line = trans_choice('notifications.plan_end.tomorrow', $this->live - $this->limit, ['live' => $this->live]);
+        $tomorrow = trans_choice('notifications.plan_end.tomorrow', $this->live - $this->limit, ['live' => $this->live]);
+        $kept = __('notifications.plan_end.'.($this->chosen > 0 ? 'will_keep' : 'will_keep_unchosen'), ['titles' => $this->titles()]);
 
-        if ($this->limit > 0) {
-            $line .= ' '.__('notifications.plan_end.'.($this->chosen > 0 ? 'will_keep' : 'will_keep_unchosen'), ['titles' => $this->titles()]);
-        }
+        return $message->subject(__('notifications.plan_end.last_call_subject'))->line("{$tomorrow} {$kept}");
+    }
 
-        return $message->subject(__('notifications.plan_end.last_call_subject'))->line($line);
+    private function schedule(string $ending): string
+    {
+        $online = trans_choice('notifications.plan_end.online_until', $this->live, ['date' => $this->day($this->onlineUntil)]);
+        $allowed = trans_choice('notifications.plan_end.free_allows', $this->limit);
+
+        return "{$ending} {$online}, {$allowed}";
     }
 
     private function titles(): string

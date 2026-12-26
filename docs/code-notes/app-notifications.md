@@ -353,6 +353,9 @@ How many live listings this user loses if the plan lapses, or 0.
 
 Only the extra listings: the best ones stay online (#301).
 
+Always 0 for a renter plan: it doesn't affect the listings of a renter who is also an
+agent.
+
 Scoped rather than blanket. Most expiring subscribers are already inside the
 free allowance and lose nothing, and a warning that does not apply teaches
 people to ignore the ones that do. Renters resolve to 0 — they have no

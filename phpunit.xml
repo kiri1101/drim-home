@@ -55,6 +55,12 @@
         <env name="TWO_FACTOR_RATE_LIMIT_PER_MINUTE" value="5"/>
         <env name="TWO_FACTOR_RATE_LIMIT_PER_HOUR" value="20"/>
         <env name="TWO_FACTOR_CONFIRMED_MINUTES" value="480"/>
+        <env name="SUBSCRIPTION_GRACE_DAYS" value="7"/>
+        <env name="SUBSCRIPTION_REMINDER_DAYS" value="14,7,3,1"/>
+        <env name="SUBSCRIPTION_END_NOTICE_DAYS" value="30"/>
+        <env name="SUBSCRIPTION_SWEEP_TIME" value="04:00"/>
+        <env name="SUBSCRIPTION_REMINDER_TIME" value="09:00"/>
+        <env name="SUBSCRIPTION_TIMEZONE" value="Africa/Douala"/>
         <env name="SLOW_QUERY_THRESHOLD_MS" value="60000"/>
         <env name="QUERY_BUDGET_MS" value="600000"/>
         <env name="SANCTUM_TOKEN_TTL_MINUTES" value="43200"/>

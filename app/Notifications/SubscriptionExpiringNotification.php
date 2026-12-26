@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Enums\PlanAudience;
 use App\Models\User;
 use App\Models\UserSubscription;
 use App\Services\Listing\ListingQuotaService;
@@ -34,7 +35,7 @@ class SubscriptionExpiringNotification extends QueuedNotification
 
     private function listingsAtRisk(object $notifiable): int
     {
-        if (! $notifiable instanceof User) {
+        if (! $notifiable instanceof User || $this->subscription->plan->audience !== PlanAudience::AGENT) {
             return 0;
         }
 

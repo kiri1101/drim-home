@@ -10,7 +10,7 @@ use Illuminate\Console\Attributes\Signature;
 use Illuminate\Console\Command;
 
 #[Signature('listings:enforce-quota')]
-#[Description('Return every over-limit agent\'s live listings to draft and notify them. Covers both a lapsed plan and an admin lowering an allowance.')]
+#[Description('Return the extra listings of every over-limit agent to draft and notify them. Covers both a lapsed plan and an admin lowering an allowance.')]
 class EnforceListingQuota extends Command
 {
     public function handle(ListingQuotaService $quota): int

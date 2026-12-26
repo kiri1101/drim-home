@@ -11,5 +11,7 @@ return [
 
     'sweep_time' => env('SUBSCRIPTION_SWEEP_TIME', '04:00'),
 
+    'reminder_time' => env('SUBSCRIPTION_REMINDER_TIME', '09:00'),
+
     'timezone' => env('SUBSCRIPTION_TIMEZONE', 'Africa/Douala'),
 ];

@@ -44,7 +44,7 @@ class ListingsUnpublishedNotification extends QueuedNotification
             ->subject(trans_choice('notifications.listings_unpublished.subject', $this->unpublishedCount))
             ->greeting(__('notifications.greeting', ['name' => $notifiable->first_name]))
             ->line($reason.' '.trans_choice('notifications.listings_unpublished.kept', $this->allowance))
-            ->line(trans_choice('notifications.listings_unpublished.drafted', $this->unpublishedCount))
+            ->line(trans_choice('notifications.listings_unpublished.'.($this->allowance === 0 ? 'all_drafted' : 'drafted'), $this->unpublishedCount))
             ->action(__('notifications.listings_unpublished.action'), $this->page('/agent/annonces?etat=brouillons'));
     }
 }

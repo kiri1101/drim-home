@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Enums\GrantSource;
 use App\Enums\MarketActivityStatus;
+use App\Enums\SubscriptionStatus;
 use App\Enums\VisitStatus;
 use App\Models\MarketActivity;
 use App\Models\Media;
@@ -13,11 +14,16 @@ use App\Models\Property;
 use App\Models\SavedListing;
 use App\Models\User;
 use App\Models\UserGrant;
+use App\Models\UserSubscription;
 use App\Models\Visit;
 use App\Notifications\ListingsUnpublishedNotification;
+use App\Services\Media\MediaVisibilityService;
 use App\Services\Subscription\FeatureGateService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Database\Events\QueryExecuted;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Exceptions;
 use Illuminate\Support\Facades\Notification;
 
 uses(RefreshDatabase::class);
@@ -106,6 +112,17 @@ it('separates equally saved listings by visit requests, then by the newest publi
     expect(stillLive($agent))->toBe([$newer->id, $visited->id])
         ->and($older->fresh()->status)->toBe(MarketActivityStatus::DRAFT)
         ->and($oldest->fresh()->status)->toBe(MarketActivityStatus::DRAFT);
+});
+
+it('uses the creation date of a listing published before the date was recorded', function (): void {
+    $agent = keepAgent();
+    $undated = keepListing($agent, ['published_at' => null, 'created_at' => now()->subDays(20)]);
+    keepListing($agent, ['published_at' => now()->subDays(5)]);
+    keepListing($agent, ['published_at' => now()->subDays(6)]);
+
+    sweepNow();
+
+    expect($undated->fresh()->status)->toBe(MarketActivityStatus::DRAFT);
 });
 
 it('ignores the agent\'s own interest, repeated requests and removed saves', function (): void {
@@ -304,4 +321,103 @@ it('does not reveal the choice or the counts to the public', function (): void {
         ->getJson("/api/v1/listings/{$listing->uuid}")->assertOk()
         ->assertJsonMissingPath('data.is_kept')
         ->assertJsonMissingPath('data.saves_count');
+});
+
+it('touches only the agent concerned when choosing, sweeping and reporting', function (): void {
+    $this->travelTo('2027-07-08 04:00:00');
+    [$agent, $other] = [keepAgent(), keepAgent()];
+    foreach ([$agent, $other] as $someone) {
+        UserGrant::factory()->create([
+            'user_id' => $someone->id,
+            'plan_id' => Plan::query()->where('slug', 'agent-pro')->value('id'),
+            'expires_at' => '2027-06-30 23:00:00',
+        ]);
+    }
+    $others = [keepListing($other), keepListing($other)];
+    $own = [keepListing($agent), keepListing($agent), keepListing($agent)];
+    keepChoice($other, [$others[0]])->assertOk();
+    keepChoice($agent, [$own[0]])->assertOk();
+    expect($others[0]->fresh()->kept_at)->not->toBeNull();
+
+    sweepNow();
+
+    expect(PlanEnd::query()->where('drafted_count', '>', 0)->pluck('user_id')->all())->toBe([$agent->id])
+        ->and(stillLive($other))->toHaveCount(2);
+    $this->actingAs($agent)->getJson('/api/v1/my-listings')->assertJsonPath('meta.last_plan_end.drafted_count', 1);
+    $this->actingAs($other)->getJson('/api/v1/my-listings')->assertJsonPath('meta.last_plan_end', null);
+});
+
+it('gives no place to a popular draft, and never shows it as kept', function (): void {
+    $agent = keepAgent();
+    $draft = keepListing($agent, ['status' => MarketActivityStatus::DRAFT->value, 'kept_at' => now()]);
+    savedBy($draft, 5);
+    keepListing($agent);
+    keepListing($agent);
+    keepListing($agent);
+
+    sweepNow();
+
+    expect(stillLive($agent))->toHaveCount(2);
+    $this->actingAs($agent)->getJson("/api/v1/my-listings/{$draft->uuid}")->assertOk()->assertJsonPath('data.is_kept', false);
+});
+
+it('leaves alone an agent who pays while the nightly check looks at them', function (): void {
+    $agent = keepAgent();
+    collect(range(1, 5))->each(fn () => keepListing($agent));
+    $paid = false;
+    DB::listen(function (QueryExecuted $query) use ($agent, &$paid): void {
+        if ($paid || ! str_contains($query->sql, 'count(*)') || ! str_contains($query->sql, 'market_activities')) {
+            return;
+        }
+
+        $paid = true;
+        UserSubscription::factory()->create([
+            'user_id' => $agent->id,
+            'plan_id' => Plan::query()->where('slug', 'agent-pro')->value('id'),
+            'status' => SubscriptionStatus::ACTIVE,
+            'ends_at' => now()->addDays(30),
+        ]);
+    });
+
+    sweepNow();
+
+    expect($paid)->toBeTrue()
+        ->and(stillLive($agent))->toHaveCount(5);
+    Notification::assertNothingSent();
+});
+
+it('stops showing the last plan end after a while, or once a new plan starts', function (): void {
+    $agent = keepAgent();
+    PlanEnd::factory()->create(['user_id' => $agent->id, 'kept_count' => 2, 'drafted_count' => 3, 'closed_at' => now()]);
+    $shown = fn () => $this->actingAs($agent)->getJson('/api/v1/my-listings')->json('meta.last_plan_end');
+    expect($shown())->not->toBeNull();
+
+    $grant = UserGrant::factory()->create(['user_id' => $agent->id, 'plan_id' => Plan::query()->where('slug', 'agent-pro')->value('id'), 'expires_at' => now()->addDays(10)]);
+    expect($shown())->toBeNull()
+        ->and($this->actingAs($agent)->getJson('/api/v1/my-listings')->json('meta.plan_end.is_near'))->toBeFalse();
+    $this->travel(5)->days();
+    expect($this->actingAs($agent)->getJson('/api/v1/my-listings')->json('meta.plan_end.is_near'))->toBeTrue();
+
+    $grant->forceDelete();
+    expect($shown())->not->toBeNull();
+    $this->travel(26)->days();
+    expect($shown())->toBeNull();
+});
+
+it('checks the other agents when one of them fails', function (): void {
+    [$first, $second] = [keepAgent(), keepAgent()];
+    foreach ([$first, $second] as $agent) {
+        collect(range(1, 3))->each(fn () => keepListing($agent));
+    }
+    PlanEnd::factory()->create(['user_id' => $first->id]);
+    Exceptions::fake();
+    $this->partialMock(MediaVisibilityService::class)->shouldReceive('syncForAgent')
+        ->andReturnUsing(fn (int $id) => $id === $first->id ? throw new RuntimeException('Storage is down.') : null);
+
+    sweepNow();
+
+    expect(stillLive($first))->toHaveCount(3)
+        ->and(stillLive($second))->toHaveCount(2)
+        ->and(PlanEnd::query()->where('user_id', $first->id)->sole()->closed_at)->toBeNull();
+    Exceptions::assertReported(RuntimeException::class);
 });

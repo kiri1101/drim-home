@@ -15,7 +15,7 @@ Schedule::command('geoip:update')->tuesdays()->at('03:00')->withoutOverlapping()
 
 Schedule::command('subscriptions:check-expiring')->dailyAt('09:00')->withoutOverlapping();
 
-Schedule::command('plans:remind-ending')->dailyAt('09:00')->withoutOverlapping();
+Schedule::command('plans:remind-ending')->dailyAt(config('subscription.reminder_time'))->withoutOverlapping();
 
 Schedule::command('visits:process-confirmations')->dailyAt('02:00')->withoutOverlapping();
 

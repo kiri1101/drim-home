@@ -900,14 +900,27 @@ container singleton, so its cache is unbounded across a sweep of
 every agent on the platform. Flushing per chunk keeps peak memory
 proportional to the chunk rather than to the agent count.
 
-**`$this->duePlanEnds()->update(['closed_at' => now()]);`**
+**`PlanEnd::query()->whereNull('closed_at')`**
 
 An agent who lost nothing gets a closed row too. An open one could be blamed
-months later, when an admin lowers the free limit.
+months later, when an admin lowers the free limit. The row of an agent whose check
+failed stays open, so the next night can still name what ended.
 
 **`sweepAgent()`**
 
 - Returns whether this agent was over the limit and swept
+
+Everything is checked again once the agent is locked, with an empty plan cache: an
+agent can pay while the check waits. The listings also stay up until the announced day
+when the check runs a little late and the plan ends a few seconds after its usual time.
+
+An error on one agent is reported and the others are still checked.
+
+**`endBehind()`**
+
+What to name in the email. The row is created when no reminder prepared it, for example
+when an admin moved the end date into the past. A closed row means that end is already
+settled, so a limit lowered later is not blamed on it.
 
 **`$this->mediaVisibility->syncForAgent($agent->id);`**
 
@@ -1118,9 +1131,9 @@ reserved for the terminal ban path.
 
 **`returnExtraListingsToDraft()`**
 
-Keeps the best listings up to the limit (#301, decided 2026-12-26). It locks the
-agent first, then the properties, in the same order as publishing: another order
-could deadlock. The ranking is read after the locks, so a listing published in
+Keeps the best listings up to the limit (#301, decided 2026-12-26). The caller locks
+the agent first, then the properties are locked, in the same order as publishing:
+another order could deadlock. The ranking is read after the locks, so a listing published in
 between is counted. `returnLiveListingsToDraft()` still takes everything, for a
 revoked right to publish.
 
@@ -2429,6 +2442,12 @@ Numeric limit for the feature. `-1` is the "unlimited" sentinel.
 Returns 0 when the user has no effective plan or the plan does not
 declare the feature.
 
+**`$active['plan']->tier_rank > 0`**
+
+A running free plan doesn't cancel the extra days of a paid one. An admin can give the
+free plan to anyone, and the listings would then come down before the announced day.
+For the same reason, a free plan that ended is never counted as the last plan.
+
 **`resolveActive()`**
 
 Pulls the highest-tier currently-active plan from subscriptions + grants.
@@ -2874,7 +2893,8 @@ visit still counts, because it shows interest. A listing published before
 
 The agent's own choice, saved as `kept_at` on the listing. A choice only counts
 while the listing is online, and publishing clears it, so an old choice never comes
-back. A partial choice is completed by the ranking. The update skips the model
+back. A partial choice is completed by the ranking. `choose()` locks the agent, then the
+properties: without the second lock, a suspension at the same moment could deadlock. The update skips the model
 events, because the public catalogue doesn't show the choice.
 
 `planEnd()` and `lastPlanEnd()` feed the message above "Mes annonces". The second

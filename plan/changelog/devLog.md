@@ -13,6 +13,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 - Reminders go out 14, 7, 3 and 1 days before listings come down, for promotions, offers and subscriptions. One email if nothing changes for the agent.
 - Fixed: with two offers of the same plan, the end date shown could be the earlier one.
 - `subscriptions:check-expiring` now covers renters only. Tests that expected every listing to come down follow the new rule.
+- After a separate review: an agent who pays during the nightly check keeps their listings, choosing while being suspended no longer deadlocks, a free plan no longer cancels the extra days, one failing agent no longer stops the others, and listings never come down before the announced day.
 - Found: saving a listing again after removing it fails (#312, not fixed here).
 
 ---

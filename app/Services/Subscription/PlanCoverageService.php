@@ -18,13 +18,22 @@ class PlanCoverageService
 {
     public function current(User $agent): ?PlanCoverage
     {
+        return $this->latest($agent, CarbonImmutable::now()->subDays($this->graceDays()));
+    }
+
+    public function lapsed(User $agent): ?PlanCoverage
+    {
+        return $this->current($agent) === null ? $this->latest($agent) : null;
+    }
+
+    private function latest(User $agent, ?CarbonImmutable $since = null): ?PlanCoverage
+    {
         $now = CarbonImmutable::now();
         $graceDays = $this->graceDays();
-        $since = $now->subDays($graceDays);
 
         $subscription = $agent->subscriptions()
             ->whereHas('plan', $this->paidAgentPlan(...))
-            ->where('ends_at', '>', $since)
+            ->when($since, fn (Builder $query): Builder => $query->where('ends_at', '>', $since))
             ->where(fn (Builder $query): Builder => $query
                 ->where('status', SubscriptionStatus::ACTIVE->value)
                 ->orWhere('ends_at', '<=', $now))
@@ -34,7 +43,7 @@ class PlanCoverageService
 
         $grant = $agent->grants()
             ->whereHas('plan', $this->paidAgentPlan(...))
-            ->where('expires_at', '>', $since)
+            ->when($since, fn (Builder $query): Builder => $query->where('expires_at', '>', $since))
             ->with(['plan', 'campaign'])
             ->orderByDesc('expires_at')
             ->first();

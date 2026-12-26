@@ -197,9 +197,9 @@ never evicts (#201), and deploy check 9 refuses to pass until it doesn't.
 Daily 09:00 UTC — fire SubscriptionExpiring events for paid renter subscriptions
 ending in the next 3 days.
 
-**`Schedule::command('plans:remind-ending')->dailyAt('09:00')->withoutOverlapping();`**
+**`Schedule::command('plans:remind-ending')->dailyAt(config('subscription.reminder_time'))->withoutOverlapping();`**
 
-Daily 09:00 UTC, after the nightly check. An agent whose listings came down that night
+Daily 09:00 UTC by default, after the nightly check. An agent whose listings came down that night
 is no longer covered, so they get no late reminder (#301).
 
 **`Schedule::command('visits:process-confirmations')->dailyAt('02:00')->withoutOverlapping();`**

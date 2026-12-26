@@ -11,6 +11,7 @@ use App\Services\Listing\KeptListingsService;
 use App\Services\Listing\ListingQuotaService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
+use Throwable;
 
 class PlanEndReminderService
 {
@@ -25,31 +26,35 @@ class PlanEndReminderService
     public function remindAll(): int
     {
         $days = $this->coverage->reminderDays();
+        $limit = $this->quota->freeLimit();
         $sent = 0;
 
-        if ($days === []) {
+        if ($days === [] || $limit === null) {
             return $sent;
         }
 
         $this->coverage->agentsEndingWithin(max($days))
             ->with('profile')
-            ->chunkById(self::SCAN_CHUNK_SIZE, function ($agents) use ($days, &$sent): void {
+            ->chunkById(self::SCAN_CHUNK_SIZE, function ($agents) use ($days, $limit, &$sent): void {
                 foreach ($agents as $agent) {
-                    $sent += $this->remind($agent, $days) ? 1 : 0;
+                    try {
+                        $sent += $this->remind($agent, $days, $limit) ? 1 : 0;
+                    } catch (Throwable $e) {
+                        report($e);
+                    }
                 }
             });
 
         return $sent;
     }
 
-    private function remind(User $agent, array $days): bool
+    private function remind(User $agent, array $days, int $limit): bool
     {
         $coverage = $agent->isSuspended() ? null : $this->coverage->current($agent);
-        $limit = $this->quota->freeLimit();
         $daysLeft = $coverage?->daysLeft() ?? 0;
         $due = collect($days)->first(fn (int $day): bool => $day >= $daysLeft);
 
-        if ($coverage === null || $limit === null || $daysLeft < 1 || $due === null) {
+        if ($coverage === null || $daysLeft < 1 || $due === null) {
             return false;
         }
 

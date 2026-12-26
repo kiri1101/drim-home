@@ -8,10 +8,10 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ### TL;DR
 
-**Two migrations, four optional variables.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
+**Two migrations, five optional variables.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
 
 - Agents get new emails. The scheduler, the queue worker and the mailer must be running.
-- New variables, all with a default: `SUBSCRIPTION_REMINDER_DAYS`, `SUBSCRIPTION_END_NOTICE_DAYS`, `SUBSCRIPTION_SWEEP_TIME`, `SUBSCRIPTION_TIMEZONE`.
+- New variables, all with a default: `SUBSCRIPTION_REMINDER_DAYS`, `SUBSCRIPTION_END_NOTICE_DAYS`, `SUBSCRIPTION_SWEEP_TIME`, `SUBSCRIPTION_REMINDER_TIME`, `SUBSCRIPTION_TIMEZONE`.
 - Going back to the previous version is safe: only columns and a table are added.
 
 ---
