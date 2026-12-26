@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace App\Services\Subscription;
 
 use App\Enums\GrantSource;
+use App\Enums\PlanAudience;
 use App\Models\PromotionalCampaign;
 use App\Models\User;
 use App\Models\UserGrant;
 use App\Notifications\PromotionStartedNotification;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Throwable;
@@ -26,16 +26,16 @@ class PromotionDeliveryService
 
     public function giveNextBatch(PromotionalCampaign $promotion): bool
     {
-        $agents = DB::transaction(function () use ($promotion): Collection {
+        $given = DB::transaction(function () use ($promotion): int {
             $current = PromotionalCampaign::query()->whereKey($promotion->id)->lock('for no key update')->first();
 
-            return $current?->isLive() ? $this->give($current) : new Collection;
+            return $current?->isLive() ? $this->give($current) : 0;
         });
 
         $this->featureGate->flush();
-        $agents->each(fn (User $agent) => $this->safely(fn () => $this->announce($promotion, $agent)));
+        $announced = $this->announceNextBatch($promotion);
 
-        return $agents->count() === $this->batchSize();
+        return max($given, $announced) === $this->batchSize();
     }
 
     public function warnNextBatch(PromotionalCampaign $promotion, int $afterUserId): ?int
@@ -53,7 +53,7 @@ class PromotionDeliveryService
         return $agents->count() === $this->batchSize() ? $agents->last()->id : null;
     }
 
-    private function give(PromotionalCampaign $promotion): Collection
+    private function give(PromotionalCampaign $promotion): int
     {
         $agents = $this->group->agents($promotion->config ?? [])
             ->whereDoesntHave('grants', fn (Builder $grant): Builder => $grant->withTrashed()->where('campaign_id', $promotion->id))
@@ -73,14 +73,48 @@ class PromotionDeliveryService
             'updated_at' => now(),
         ])->all());
 
-        return $agents;
+        return $agents->count();
     }
 
-    private function announce(PromotionalCampaign $promotion, User $agent): void
+    private function announceNextBatch(PromotionalCampaign $promotion): int
     {
-        if ($this->coverage->current($agent)?->campaignId === $promotion->id) {
-            $agent->notify(new PromotionStartedNotification($promotion));
+        return $promotion->grants()
+            ->whereNull('announced_at')
+            ->with('user')
+            ->orderBy('id')
+            ->limit($this->batchSize())
+            ->get()
+            ->filter(fn (UserGrant $grant): bool => $this->announce($promotion, $grant))
+            ->count();
+    }
+
+    private function announce(PromotionalCampaign $promotion, UserGrant $grant): bool
+    {
+        $unannounced = UserGrant::query()->whereKey($grant->id);
+
+        if ($unannounced->clone()->whereNull('announced_at')->update(['announced_at' => now()]) === 0) {
+            return false;
         }
+
+        try {
+            if ($this->changesSomethingFor($grant->user, $promotion)) {
+                $grant->user->notify(new PromotionStartedNotification($promotion));
+            }
+        } catch (Throwable $e) {
+            $unannounced->update(['announced_at' => null]);
+            report($e);
+
+            return false;
+        }
+
+        return true;
+    }
+
+    private function changesSomethingFor(User $agent, PromotionalCampaign $promotion): bool
+    {
+        $isPaying = $this->featureGate->paidPlan($agent, PlanAudience::AGENT)?->tier_rank > 0;
+
+        return ! $isPaying && $this->coverage->current($agent)?->campaignId === $promotion->id;
     }
 
     private function safely(callable $work): void
@@ -94,6 +128,6 @@ class PromotionDeliveryService
 
     private function batchSize(): int
     {
-        return (int) config('subscription.promotion_batch');
+        return max(1, (int) config('subscription.promotion_batch'));
     }
 }

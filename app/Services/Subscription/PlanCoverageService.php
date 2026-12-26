@@ -44,6 +44,7 @@ class PlanCoverageService
                 ->orWhere('ends_at', '<=', $now))
             ->with('plan')
             ->orderByDesc('ends_at')
+            ->orderByDesc('id')
             ->first();
 
         $grant = $agent->grants()
@@ -51,6 +52,7 @@ class PlanCoverageService
             ->when($since, fn (Builder $query): Builder => $query->where('expires_at', '>', $since))
             ->with(['plan', 'campaign'])
             ->orderByDesc('expires_at')
+            ->orderByDesc('id')
             ->first();
 
         if ($subscription === null && $grant === null) {

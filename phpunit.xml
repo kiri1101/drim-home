@@ -61,6 +61,7 @@
         <env name="SUBSCRIPTION_SWEEP_TIME" value="04:00"/>
         <env name="SUBSCRIPTION_REMINDER_TIME" value="09:00"/>
         <env name="SUBSCRIPTION_PROMOTION_BATCH" value="200"/>
+        <env name="SUBSCRIPTION_PROMOTION_MAX_DAYS" value="731"/>
         <env name="SUBSCRIPTION_TIMEZONE" value="Africa/Douala"/>
         <env name="SLOW_QUERY_THRESHOLD_MS" value="60000"/>
         <env name="QUERY_BUDGET_MS" value="600000"/>

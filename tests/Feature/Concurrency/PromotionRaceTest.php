@@ -50,7 +50,7 @@ function isLockedFor(string $lock, int $promotionId): bool
     return false;
 }
 
-it('lets nobody change a promotion while its plan is being given or moved', function (string $statement, Closure $work): void {
+it('lets nobody change a promotion while its plan is being given, moved or stopped', function (string $statement, Closure $work): void {
     app(PromotionDeliveryService::class)->giveNextBatch($this->promotion);
     User::factory()->withRole('agent')->create();
     $seen = [];
@@ -67,6 +67,7 @@ it('lets nobody change a promotion while its plan is being given or moved', func
 })->with([
     'given' => ['insert into "user_grants"', fn (PromotionalCampaign $promotion) => app(PromotionDeliveryService::class)->giveNextBatch($promotion)],
     'checked' => ['select * from "promotional_campaigns"', fn (PromotionalCampaign $promotion, User $admin) => app(PromotionService::class)->stop($promotion, $admin)],
+    'stopped' => ['update "user_grants"', fn (PromotionalCampaign $promotion, User $admin) => app(PromotionService::class)->stop($promotion, $admin)],
     'moved' => ['update "user_grants"', fn (PromotionalCampaign $promotion, User $admin) => app(PromotionService::class)->changeLastDay($promotion, now()->addDays(60)->toDateString(), $admin)],
 ]);
 

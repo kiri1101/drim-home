@@ -6,6 +6,7 @@ namespace App\Http\Requests\Admin;
 
 use App\Enums\LocationType;
 use App\Services\Subscription\PlanCoverageService;
+use Carbon\CarbonImmutable;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -32,9 +33,14 @@ class PreviewPromotionRequest extends FormRequest
             'neighbourhoods.*' => ['uuid', 'distinct', Rule::exists('locations', 'uuid')
                 ->where('type', LocationType::Neighborhood->value)
                 ->withoutTrashed()],
-            'registered_from' => ['nullable', 'date_format:Y-m-d'],
-            'registered_until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:registered_from'],
+            'registered_from' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:2000-01-01'],
+            'registered_until' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:2000-01-01', 'after_or_equal:registered_from'],
         ];
+    }
+
+    protected function latestLastDay(string $firstDay): string
+    {
+        return CarbonImmutable::parse($firstDay)->addDays((int) config('subscription.promotion_max_days') - 1)->toDateString();
     }
 
     protected function today(): string

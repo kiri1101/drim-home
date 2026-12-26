@@ -53,7 +53,7 @@ class PromotionForecast
 
         $endsAt = $promotion->ends_at->toImmutable();
 
-        if ($this->coverage->ofPromotion('', $endsAt)->comesDownOn()->lessThanOrEqualTo($this->coverage->today())) {
+        if (! $this->coverage->ofPromotion('', $endsAt)->comesDownAt()->isFuture()) {
             $ends = PlanEnd::query()->where('campaign_id', $promotion->id)->where('drafted_count', '>', 0);
 
             return ['done' => true, 'agents' => $ends->count(), 'listings' => (int) $ends->sum('drafted_count')];

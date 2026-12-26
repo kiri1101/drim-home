@@ -6,6 +6,7 @@ use App\Enums\GrantSource;
 use App\Enums\MarketActivityStatus;
 use App\Enums\ProfileStatus;
 use App\Enums\SubscriptionStatus;
+use App\Jobs\WarnOfStoppedPromotion;
 use App\Models\AuditLog;
 use App\Models\Location;
 use App\Models\MarketActivity;
@@ -18,9 +19,12 @@ use App\Models\UserSubscription;
 use App\Notifications\PlanEndingNotification;
 use App\Notifications\PromotionStartedNotification;
 use App\Services\Subscription\FeatureGateService;
+use App\Services\Subscription\PromotionDeliveryService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Contracts\Notifications\Dispatcher;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Queue;
 use Illuminate\Testing\TestResponse;
 
 uses(RefreshDatabase::class);
@@ -214,6 +218,10 @@ it('refuses a promotion that makes no sense', function (array $fields, string $e
     'a renter plan' => [['plan' => fn (): string => tap(promoPlan('renter-premium'))->update(['is_active' => true])->uuid], 'plan'],
     'the free plan' => [['plan' => fn (): string => promoPlan('agent-free')->uuid], 'plan'],
     'a plan off sale' => [['plan' => fn (): string => promoPlan('agent-premium')->uuid], 'plan'],
+    'a name with a hidden character' => [['name' => "Off\u{0}re"], 'name'],
+    'longer than allowed' => [['last_day' => '2029-01-15'], 'last_day'],
+    'sign-up days before the calendar' => [['registered_from' => '0000-01-01'], 'registered_from'],
+    'sign-up end before the calendar' => [['registered_until' => '0000-01-01'], 'registered_until'],
     'a town' => [['neighbourhoods' => fn (): array => [Location::factory()->city()->create()->uuid]], 'neighbourhoods.0'],
     'sign-up days reversed' => [['registered_from' => '2026-12-02', 'registered_until' => '2026-12-01'], 'registered_until'],
 ]);
@@ -221,7 +229,9 @@ it('refuses a promotion that makes no sense', function (array $fields, string $e
 it('creates one promotion when the same form is sent twice', function (): void {
     $promotion = createPromo();
 
-    promoCall('POST', '', promoFields())->assertUnprocessable()->assertJsonValidationErrors(['name']);
+    promoCall('POST', '', promoFields(['name' => ' offre  DE lancement ']))->assertUnprocessable()->assertJsonValidationErrors(['name']);
+    createPromo(['name' => 'Offre de lancement +']);
+    createPromo(['name' => str_repeat('щ', 100)]);
     createPromo(['first_day' => '2027-01-16']);
 
     promoCall('DELETE', "/{$promotion->uuid}")->assertNoContent();
@@ -269,6 +279,7 @@ it('moves the end for every agent who has the promotion, and for those who join 
         ->and($ends->map(fn (UserGrant $grant): string => $grant->expires_at->toDateTimeString())->unique()->all())->toBe(['2027-08-31 23:00:00'])
         ->and($other->fresh()->expires_at->toDateString())->toBe('2027-02-01');
 
+    promoCall('PUT', "/{$promotion->uuid}/last-day", ['last_day' => '2029-01-10'])->assertUnprocessable()->assertJsonValidationErrors(['last_day']);
     promoCall('PUT', "/{$promotion->uuid}/last-day", ['last_day' => '2027-07-14'])->assertUnprocessable()->assertJsonValidationErrors(['last_day']);
     promoCall('PUT', "/{$promotion->uuid}/last-day", ['last_day' => '2027-07-15'])->assertOk();
     $this->travelTo('2027-07-15 23:00:00');
@@ -429,4 +440,74 @@ it('switches an automatic offer off without taking anything back, and refuses ab
     $patch(['config' => ['days_from_signup' => 0]])->assertUnprocessable()->assertJsonValidationErrors(['config.days_from_signup']);
     $patch(['config' => ['surprise' => 1]])->assertUnprocessable()->assertJsonValidationErrors(['config']);
     expect($offer->fresh()->config)->toBe(['days_from_signup' => 30]);
+});
+
+it('sends one email the day a promotion stops, even if the daily reminder runs first', function (): void {
+    $agent = promoAgent(5);
+    $promotion = createPromo(['first_day' => '2027-01-10']);
+    $this->travelTo('2027-03-03 08:30:00');
+    Queue::fake();
+    promoCall('POST', "/{$promotion->uuid}/stop")->assertOk();
+    Queue::assertPushed(WarnOfStoppedPromotion::class);
+
+    foreach (range(3, 10) as $day) {
+        $this->travelTo("2027-03-{$day} 09:00:00");
+        $this->artisan('plans:remind-ending')->assertSuccessful();
+        app(PromotionDeliveryService::class)->warnNextBatch($promotion->fresh(), 0);
+    }
+
+    expect(Notification::sent($agent, PlanEndingNotification::class)->map->daysLeft->all())->toBe([8, 3, 1]);
+});
+
+it('does not write "nothing to pay" to an agent who is paying', function (): void {
+    $paying = promoAgent();
+    UserSubscription::factory()->create(['user_id' => $paying->id, 'plan_id' => promoPlan()->id, 'status' => SubscriptionStatus::ACTIVE, 'ends_at' => '2027-02-05 12:00:00']);
+    $free = promoAgent();
+    UserSubscription::factory()->create(['user_id' => $free->id, 'plan_id' => promoPlan('agent-free')->id, 'status' => SubscriptionStatus::ACTIVE, 'ends_at' => '2027-12-31 12:00:00']);
+    $promotion = createPromo(['first_day' => '2027-01-10']);
+
+    expect(promoGrants($promotion))->toBe([$paying->id, $free->id]);
+    Notification::assertSentTo($free, PromotionStartedNotification::class);
+    hourlyCheck('2027-02-06 10:00:00');
+    Notification::assertNotSentTo($paying, PromotionStartedNotification::class);
+});
+
+it('sends a start email later when it could not be queued the first time', function (): void {
+    [$first, $second] = [promoAgent(), promoAgent()];
+    $failing = true;
+    $this->mock(Dispatcher::class)->shouldReceive('send')->andReturnUsing(function ($to, $notification) use (&$failing, $first): void {
+        if ($failing && $to->is($first)) {
+            throw new RuntimeException('The queue is down.');
+        }
+
+        Notification::send($to, $notification);
+    });
+    createPromo(['first_day' => '2027-01-10']);
+    Notification::assertNotSentTo($first, PromotionStartedNotification::class);
+
+    $failing = false;
+    hourlyCheck('2027-01-10 11:00:00');
+    hourlyCheck('2027-01-10 12:00:00');
+
+    Notification::assertSentToTimes($first, PromotionStartedNotification::class, 1);
+    Notification::assertSentToTimes($second, PromotionStartedNotification::class, 1);
+});
+
+it('never shows a reminder older than the change of the last day, nor an end that has not happened', function (): void {
+    promoAgent(5);
+    $promotion = createPromo(['first_day' => '2027-01-10']);
+    $this->travelTo('2027-03-03 08:00:00');
+
+    promoCall('PUT', "/{$promotion->uuid}/last-day", ['last_day' => '2027-03-05'])
+        ->assertJsonPath('data.schedule.reminders', ['2027-03-03', '2027-03-06', '2027-03-10', '2027-03-12']);
+
+    $this->travelTo('2027-03-13 03:59:59');
+    promoCall('GET', "/{$promotion->uuid}")->assertJsonPath('data.impact', ['done' => false, 'agents' => 1, 'listings' => 3]);
+});
+
+it('never queues itself forever when the batch size is wrong', function (): void {
+    config(['subscription.promotion_batch' => 0]);
+    promoAgent();
+
+    expect(promoGrants(createPromo(['first_day' => '2027-01-10'])))->toHaveCount(1);
 });

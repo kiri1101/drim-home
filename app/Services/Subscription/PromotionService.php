@@ -63,8 +63,10 @@ class PromotionService
         return DB::transaction(function () use ($promotion, $admin): PromotionalCampaign {
             $promotion = $this->lockRunning($promotion);
 
-            $promotion->forceFill(['ends_at' => now(), 'stopped_at' => now(), 'slug' => $this->retiredSlug($promotion)])->save();
-            $agents = UserGrant::query()->where('campaign_id', $promotion->id)->update(['expires_at' => $promotion->ends_at]);
+            $now = now();
+
+            $agents = UserGrant::query()->where('campaign_id', $promotion->id)->update(['expires_at' => $now]);
+            $promotion->forceFill(['ends_at' => $now, 'stopped_at' => $now, 'slug' => $this->retiredSlug($promotion)])->save();
             $this->audit->record($admin, AuditAction::PromotionStopped->value, $promotion, ['name' => $promotion->name, 'agents' => $agents]);
             WarnOfStoppedPromotion::dispatch($promotion)->afterCommit();
 
@@ -98,7 +100,7 @@ class PromotionService
         $group = $this->group->fromInput($input);
 
         $promotion->fill([
-            'slug' => 'promotion-'.Str::slug($input['name']).'-'.$input['first_day'],
+            'slug' => 'promotion-'.sha1(Str::lower(Str::squish($input['name'])).'|'.$input['first_day']),
             'name' => $input['name'],
             'plan_id' => $plan->id,
             'config' => $group,

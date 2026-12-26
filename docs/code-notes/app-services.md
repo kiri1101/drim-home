@@ -2944,6 +2944,9 @@ The end is the next midnight, not included.
 The dates and numbers the admin sees before deciding. They come from `PlanCoverage`, the
 same code that decides when listings come down, so the screen can't promise another day.
 
+After a change of the last day, no reminder is shown before the day of that change: it was
+never sent.
+
 `impact()` leaves out agents who are covered longer by a subscription or another offer.
 Once the listings came down, it reads what really happened from `plan_ends`.
 
@@ -2967,8 +2970,14 @@ At most once per agent: a grant an admin removed isn't given again an hour later
 
 **`announce()`**
 
-No email to an agent whose subscription or other offer lasts longer: nothing changes for
-them. They still have the grant, in case the subscription ends first.
+`announced_at` is written before the email is queued and removed again if that fails, so
+the hourly task retries it and nobody gets two.
+
+**`changesSomethingFor()`**
+
+No start email to an agent with a running paid subscription: "nothing to pay" would be
+wrong for them. None either when another offer lasts longer. They still have the grant, so
+the promotion takes over if the subscription ends first.
 
 ## `app/Services/Subscription/PromotionService.php`
 
@@ -2977,11 +2986,16 @@ day, or stop. Each action locks the promotion before it checks its status.
 
 **`'slug' => 'promotion-'.…`**
 
-Name and first day. The unique index on the slug is what refuses a form sent twice, which
-would give two promotions and two emails to everyone. A stopped or deleted promotion gives
+A hash of the name and the first day. The unique index on the slug is what refuses a form
+sent twice, which would give two promotions and two emails to everyone. Capitals and extra
+spaces don't make another name. A readable slug could be too long, or the same for two
+names made of symbols. A stopped or deleted promotion gives
 its slug back, so the same name can be used again.
 
 **`stop()`**
+
+The grants change before the promotion: its slug is unique, so writing it takes a lock that
+makes reminders wait.
 
 Ends the promotion now. The 7 extra days that every plan has do the rest. The email leaves
 the same day through `WarnOfStoppedPromotion`.
@@ -2996,4 +3010,5 @@ extra days alone, because the nightly check must also handle a run that starts l
 ## `PlanEndReminderService::warnOfStop()`
 
 Counts as the reminder for the number of extra days (7), so the next ones are 3 and 1
-days before.
+days before. The daily reminder records the same number for a stopped promotion, because
+it can run before the job that warns everyone.

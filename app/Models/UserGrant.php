@@ -35,6 +35,7 @@ class UserGrant extends Model
             'source' => GrantSource::class,
             'granted_at' => 'datetime',
             'expires_at' => 'datetime',
+            'announced_at' => 'datetime',
         ];
     }
 

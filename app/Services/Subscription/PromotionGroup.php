@@ -12,6 +12,7 @@ use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Validation\ValidationException;
 
 class PromotionGroup
 {
@@ -31,14 +32,19 @@ class PromotionGroup
     public function fromInput(array $input): array
     {
         $chosen = $input['neighbourhoods'] ?? [];
+        $found = $chosen === [] ? [] : Location::query()
+            ->where('type', LocationType::Neighborhood->value)
+            ->whereIn('uuid', $chosen)
+            ->orderBy('id')
+            ->pluck('id')
+            ->all();
+
+        if (count($found) !== count($chosen)) {
+            throw ValidationException::withMessages(['neighbourhoods' => __('validation.neighbourhood_reference')]);
+        }
 
         return array_filter([
-            'neighbourhoods' => $chosen === [] ? [] : Location::query()
-                ->where('type', LocationType::Neighborhood->value)
-                ->whereIn('uuid', $chosen)
-                ->orderBy('id')
-                ->pluck('id')
-                ->all(),
+            'neighbourhoods' => $found,
             'registered_from' => $input['registered_from'] ?? null,
             'registered_until' => $input['registered_until'] ?? null,
         ]);

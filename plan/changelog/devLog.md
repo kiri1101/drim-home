@@ -12,6 +12,7 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 - A promotion is for all agents, or for neighbourhoods and sign-up days. Agents who join later get it within the hour, once each.
 - Changing the last day moves it for every agent. Stopping leaves the 7 extra days and warns agents the same day, then 3 and 1 days before.
 - `/admin/campaigns` now holds automatic offers only, says since when one is off, and refuses unknown settings.
+- After a separate review: one email the day a promotion stops, a start email that fails is sent later, no "nothing to pay" to a paying agent, odd dates and names are refused, and a promotion lasts two years at most.
 - Fixed: a plan ending early in the morning lost its last reminder and the choice of listings on the last day.
 
 ---

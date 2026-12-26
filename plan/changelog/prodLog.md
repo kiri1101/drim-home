@@ -8,10 +8,10 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ### TL;DR
 
-**Two migrations, one optional variable.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
+**Three migrations, two optional variables.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
 
 - The scheduler must run: `promotions:give` starts promotions every hour.
-- New variable, with a default: `SUBSCRIPTION_PROMOTION_BATCH`.
+- New variables, with a default: `SUBSCRIPTION_PROMOTION_BATCH`, `SUBSCRIPTION_PROMOTION_MAX_DAYS`.
 - Going back to the previous version is safe only while no promotion exists: the old code doesn't know the type `promotion`.
 
 ---

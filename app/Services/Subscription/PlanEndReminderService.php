@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Subscription;
 
+use App\Enums\PlanEndKind;
 use App\Models\PlanEnd;
 use App\Models\PromotionalCampaign;
 use App\Models\User;
@@ -71,7 +72,9 @@ class PlanEndReminderService
             return false;
         }
 
-        return $this->send($agent, $coverage, $limit, $due);
+        $wasStopped = $coverage->kind === PlanEndKind::PROMOTION && $coverage->hasEnded();
+
+        return $this->send($agent, $coverage, $limit, $wasStopped ? min($due, $this->coverage->graceDays()) : $due);
     }
 
     private function send(User $agent, PlanCoverage $coverage, int $limit, int $due): bool

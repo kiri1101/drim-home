@@ -17,7 +17,7 @@ class PromotionResource extends JsonResource
     {
         $forecast = app(PromotionForecast::class);
         $status = $this->status();
-        $schedule = $forecast->schedule($this->starts_at->toImmutable(), $this->ends_at->toImmutable(), $this->stopped_at !== null);
+        $schedule = $forecast->schedule($this->starts_at->toImmutable()->max($this->updated_at), $this->ends_at->toImmutable(), $this->stopped_at !== null);
 
         return [
             'id' => $this->uuid,
