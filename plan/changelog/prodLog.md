@@ -4,6 +4,14 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-26] The reminder opens the choice page (#301, step 4)
+
+### TL;DR
+
+**Deploy the client app first.** The button in the reminder email opens a page that older versions of the client app don't have. Then run `php artisan queue:restart`.
+
+---
+
 ## [2026-12-26] Admins create promotions (#301, step 2)
 
 ### TL;DR
