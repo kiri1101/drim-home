@@ -4,6 +4,14 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-26] A removed listing can be saved again (#312)
+
+**Scope:** `ListingService::saveListing()`, `SavedListingTest`.
+
+- Saving a listing again after removing it answered 500. The removed row is now restored, with today's date.
+
+---
+
 ## [2026-12-26] A fair end for promotions and subscriptions (#301, step 1)
 
 **Scope:** `LiveListingRanking`, `KeptListingsService`, `PlanCoverage`, `PlanCoverageService`, `PlanEndReminderService`, `PlanEndingNotification`, `plans:remind-ending`, `plan_ends` (all new), `ListingQuotaService`, `ListingTakedownService`, `FeatureGateService`, `ListingController`, `ListingsUnpublishedNotification`.

@@ -427,9 +427,15 @@ class ListingService
 
     public function saveListing(User $user, MarketActivity $listing): SavedListing
     {
-        return $user->savedListings()->firstOrCreate([
+        $saved = $user->savedListings()->withTrashed()->firstOrCreate([
             'market_activity_id' => $listing->id,
         ]);
+
+        if ($saved->trashed()) {
+            $saved->setCreatedAt(now())->restore();
+        }
+
+        return $saved;
     }
 
     public function unsaveListing(User $user, MarketActivity $listing): void
