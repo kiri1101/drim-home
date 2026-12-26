@@ -86,6 +86,7 @@ return [
             'offer' => 'Votre offre :name est terminée.',
         ],
         'choose_subject' => 'Choisissez les annonces à garder',
+        'chosen_subject' => 'Votre choix d’annonces est enregistré',
         'last_call_subject' => 'Dernier jour pour choisir vos annonces',
         'none_kept_subject' => 'Vos annonces vont passer en brouillon',
         'unchanged_subject' => 'Rien ne change pour vos annonces',
@@ -98,6 +99,7 @@ return [
         'will_keep_unchosen' => 'Sans choix de votre part, nous garderons :titles.',
         'unchanged' => '{0} Votre compte passera ensuite à la formule gratuite.|{1} Votre annonce reste en ligne avec la formule gratuite.|[2,*] Vos :count annonces restent en ligne avec la formule gratuite.',
         'choose' => 'Choisir mes annonces',
+        'change' => 'Changer mon choix',
     ],
 
     'listings_unpublished' => [

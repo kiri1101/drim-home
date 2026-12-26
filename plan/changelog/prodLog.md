@@ -4,6 +4,14 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-26] Two email fixes after the promotion rehearsal (#319, #320)
+
+### TL;DR
+
+No migration, no new variable. Run `php artisan view:cache` and `php artisan queue:restart`. Emails use `FRONTEND_URL` for the link on the name at the top.
+
+---
+
 ## [2026-12-26] The reminder opens the choice page (#301, step 4)
 
 ### TL;DR

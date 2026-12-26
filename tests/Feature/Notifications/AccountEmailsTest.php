@@ -57,3 +57,16 @@ it('sends the reset link to the French page on the client', function (): void {
 
     expect($mail->actionUrl)->toStartWith(rtrim((string) config('app.frontend_url'), '/').'/nouveau-mot-de-passe?token=a-reset-token');
 });
+
+it('links the name at the top of an email to the client app, in both versions', function (): void {
+    config(['app.url' => 'https://api.drymhome.test', 'app.frontend_url' => 'https://drymhome.test/']);
+    $user = User::factory()->create();
+
+    $user->notifyNow(new PasswordChangedNotification);
+    $sent = app('mailer')->getSymfonyTransport()->messages()->sole()->getOriginalMessage();
+
+    expect($sent->getHtmlBody())->toMatch('#<a href="https://drymhome\.test"[^>]*>\s*'.config('app.name').'\s*</a>#')
+        ->not->toContain('https://api.drymhome.test')
+        ->and($sent->getTextBody())->toContain(config('app.name').': https://drymhome.test')
+        ->not->toContain('https://api.drymhome.test');
+});

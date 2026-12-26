@@ -394,8 +394,28 @@ it('tells the agent their own choice, best listing first', function (): void {
 
     remindOn('2027-06-24');
 
-    $mail = Notification::sent($agent, PlanEndingNotification::class)->sole()->toMail($agent);
-    expect($mail->introLines[1])->toBe('Vous garderez « Un » et « Deux ». Vous pouvez encore changer d’avis.');
+    remindOn('2027-07-07');
+
+    [$mail, $last] = Notification::sent($agent, PlanEndingNotification::class)
+        ->map(fn (PlanEndingNotification $sent) => $sent->toMail($agent))->all();
+    expect($mail->introLines[1])->toBe('Vous garderez « Un » et « Deux ». Vous pouvez encore changer d’avis.')
+        ->and([$mail->subject, $last->subject])->each->toBe('Votre choix d’annonces est enregistré')
+        ->and([$mail->actionText, $last->actionText])->each->toBe('Changer mon choix');
+});
+
+it('still asks to choose when only part of the choice is made', function (): void {
+    $agent = endingAgent(3);
+    offerUntil($agent, '2027-06-30 23:00:00');
+    $this->actingAs($agent)->putJson('/api/v1/my-listings/kept', ['listings' => [$agent->marketActivities()->first()->uuid]])->assertOk();
+
+    remindOn('2027-06-24');
+    remindOn('2027-07-07');
+
+    [$first, $last] = Notification::sent($agent, PlanEndingNotification::class)
+        ->map(fn (PlanEndingNotification $sent) => $sent->toMail($agent))->all();
+    expect($first->subject)->toBe('Choisissez les annonces à garder')
+        ->and($last->subject)->toBe('Dernier jour pour choisir vos annonces')
+        ->and([$first->actionText, $last->actionText])->each->toBe('Choisir mes annonces');
 });
 
 it('asks for no choice when the free plan allows no listing', function (): void {

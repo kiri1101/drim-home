@@ -50,15 +50,15 @@ class PlanEndingNotification extends QueuedNotification
 
         $message = $this->daysLeft === 1 ? $this->lastCall($message) : $this->notice($message, $ending);
 
-        return $message->action(__('notifications.plan_end.choose'), $this->page('/agent/annonces/garder'));
+        return $message->action(__('notifications.plan_end.'.($this->hasChosen() ? 'change' : 'choose')), $this->page('/agent/annonces/garder'));
     }
 
     private function notice(MailMessage $message, string $ending): MailMessage
     {
         return $message
-            ->subject(__('notifications.plan_end.choose_subject'))
+            ->subject($this->subject('choose_subject'))
             ->line($this->schedule($ending))
-            ->line($this->chosen >= $this->limit
+            ->line($this->hasChosen()
                 ? __('notifications.plan_end.choice_saved', ['titles' => $this->titles()])
                 : __('notifications.plan_end.days_left', ['days' => $this->daysLeft]));
     }
@@ -68,7 +68,17 @@ class PlanEndingNotification extends QueuedNotification
         $tomorrow = trans_choice('notifications.plan_end.tomorrow', $this->live - $this->limit, ['live' => $this->live]);
         $kept = __('notifications.plan_end.'.($this->chosen > 0 ? 'will_keep' : 'will_keep_unchosen'), ['titles' => $this->titles()]);
 
-        return $message->subject(__('notifications.plan_end.last_call_subject'))->line("{$tomorrow} {$kept}");
+        return $message->subject($this->subject('last_call_subject'))->line("{$tomorrow} {$kept}");
+    }
+
+    private function hasChosen(): bool
+    {
+        return $this->chosen >= $this->limit;
+    }
+
+    private function subject(string $unchosen): string
+    {
+        return __('notifications.plan_end.'.($this->hasChosen() ? 'chosen_subject' : $unchosen));
     }
 
     private function schedule(string $ending): string
