@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\AgreementDocument;
 use App\Services\Security\PhpSecurityFloor;
 use App\Services\Security\StorageSafety;
 use Dedoc\Scramble\Scramble;
@@ -18,7 +19,7 @@ class VerifyProductionSafety extends Command
 
     protected $signature = 'app:verify-production-safety';
 
-    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins, files in the right buckets, a patched PHP)';
+    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins, files in the right buckets, final texts to agree to, a patched PHP)';
 
     public function handle(PhpSecurityFloor $php, StorageSafety $storage): int
     {
@@ -134,6 +135,17 @@ class VerifyProductionSafety extends Command
             $this->info('[PASS] Files go to separate buckets, and only the photo sizes are public.');
         }
 
+        $agreementProblems = $this->agreementProblems();
+
+        foreach ($agreementProblems as $agreementProblem) {
+            $this->error("[FAIL] {$agreementProblem}");
+            $failed = true;
+        }
+
+        if ($agreementProblems === []) {
+            $this->info('[PASS] People agree to final texts before using their account.');
+        }
+
         $phpProblem = $php->problem();
 
         if ($phpProblem !== null) {
@@ -154,6 +166,21 @@ class VerifyProductionSafety extends Command
         $this->info('All production safety checks passed.');
 
         return self::SUCCESS;
+    }
+
+    private function agreementProblems(): array
+    {
+        $problems = config('agreements.required')
+            ? []
+            : ['AGREEMENTS_REQUIRED is off: people could sign up without agreeing to anything. Set it to true.'];
+
+        foreach (AgreementDocument::cases() as $document) {
+            if ($document->isProvisional()) {
+                $problems[] = "The text \"{$document->value}\" is provisional or has no version. Publish the final text and set its version.";
+            }
+        }
+
+        return $problems;
     }
 
     private function queueRunsInTheBackground(): bool

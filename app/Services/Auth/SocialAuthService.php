@@ -11,6 +11,7 @@ use App\Enums\UserRole;
 use App\Exceptions\Auth\EmailAlreadyExistsException;
 use App\Models\Country;
 use App\Models\User;
+use App\Services\Agreement\AgreementService;
 use App\Services\Subscription\GrantService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -24,6 +25,7 @@ class SocialAuthService
         private OAuthStateService $stateService,
         private GrantService $grantService,
         private AccessTokenIssuer $tokenIssuer,
+        private AgreementService $agreements,
     ) {}
 
     public function generateRedirectUrl(SocialProvider $provider): array
@@ -50,6 +52,7 @@ class SocialAuthService
         ?string $deviceName = null,
         ?string $userAgent = null,
         ?string $deviceId = null,
+        array $agreements = [],
     ): array {
         $codeVerifier = $this->stateService->consume($state);
 
@@ -58,8 +61,8 @@ class SocialAuthService
             ->with(['code_verifier' => $codeVerifier])
             ->user();
 
-        return DB::transaction(function () use ($provider, $socialUser, $deviceName, $userAgent, $deviceId): array {
-            [$user, $isNew] = $this->resolveUser($provider, $socialUser);
+        return DB::transaction(function () use ($provider, $socialUser, $deviceName, $userAgent, $deviceId, $agreements): array {
+            [$user, $isNew] = $this->resolveUser($provider, $socialUser, $agreements);
 
             $token = $this->tokenIssuer->issue($user, $deviceName, $userAgent, $deviceId);
 
@@ -71,7 +74,7 @@ class SocialAuthService
         });
     }
 
-    private function resolveUser(SocialProvider $provider, SocialiteUser $socialUser): array
+    private function resolveUser(SocialProvider $provider, SocialiteUser $socialUser, array $agreements): array
     {
         $user = $this->findExisting($provider, $socialUser);
 
@@ -79,8 +82,10 @@ class SocialAuthService
             return [$user, false];
         }
 
+        $this->agreements->assertCompleteForSignUp($agreements);
+
         try {
-            return [DB::transaction(fn (): User => $this->createUserFromSocial($provider, $socialUser)), true];
+            return [DB::transaction(fn (): User => $this->createUserFromSocial($provider, $socialUser, $agreements)), true];
         } catch (UniqueConstraintViolationException $violation) {
             return [$this->findExisting($provider, $socialUser) ?? throw $violation, false];
         }
@@ -115,7 +120,7 @@ class SocialAuthService
         return null;
     }
 
-    private function createUserFromSocial(SocialProvider $provider, SocialiteUser $socialUser): User
+    private function createUserFromSocial(SocialProvider $provider, SocialiteUser $socialUser, array $agreements): User
     {
         $nameParts = $this->parseFullName($socialUser->getName() ?? '');
         $country = $this->defaultCountry();
@@ -128,6 +133,8 @@ class SocialAuthService
             'social_provider' => $provider,
             'social_provider_id' => $socialUser->getId(),
         ]);
+
+        $this->agreements->record($user, $agreements);
 
         $user->assignRole(UserRole::Renter->value);
 

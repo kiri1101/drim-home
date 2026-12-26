@@ -9,6 +9,7 @@ use App\Enums\ProfileStatus;
 use App\Enums\UserRole;
 use App\Models\Profile;
 use App\Models\User;
+use App\Services\Agreement\AgreementService;
 use App\Services\Country\CountryInferenceResult;
 use App\Services\Country\CountryInferenceService;
 use App\Services\Subscription\GrantService;
@@ -31,6 +32,7 @@ class AuthService
         private CountryInferenceService $countryInference,
         private GrantService $grantService,
         private AccessTokenIssuer $tokenIssuer,
+        private AgreementService $agreements,
     ) {}
 
     private static function failedLoginKey(string $email): string
@@ -77,6 +79,8 @@ class AuthService
                 'phone' => $data['phone'] ?? null,
                 'phone_code' => $data['phone_code'] ?? null,
             ]);
+
+            $this->agreements->record($user, $data['agreements'] ?? []);
 
             $user->assignRole($role->value);
 

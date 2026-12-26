@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
 use App\Http\Controllers\Api\V1\Agent\PublicAgentController;
+use App\Http\Controllers\Api\V1\Agreement\AgreementController;
 use App\Http\Controllers\Api\V1\Auth\AuthController;
 use App\Http\Controllers\Api\V1\Auth\EmailChangeController;
 use App\Http\Controllers\Api\V1\Auth\EmailVerificationController;
@@ -91,6 +92,8 @@ Route::prefix('v1')->group(function () {
 
         Route::get('/plans', [PlanController::class, 'index']);
 
+        Route::get('/agreements', [AgreementController::class, 'documents']);
+
         Route::get('/listings/map', [ListingController::class, 'map']);
         Route::get('/listings', [ListingController::class, 'index']);
         Route::get('/listings/{listing}', [ListingController::class, 'show']);
@@ -104,6 +107,10 @@ Route::prefix('v1')->group(function () {
     Route::middleware(['auth:sanctum', 'active', 'throttle:api'])->prefix('auth')->group(function () {
         Route::post('/logout', [AuthController::class, 'logout']);
         Route::get('/me', [AuthController::class, 'me']);
+
+        Route::get('/agreements', [AgreementController::class, 'index']);
+        Route::post('/agreements', [AgreementController::class, 'store']);
+        Route::delete('/agreements/{document}', [AgreementController::class, 'destroy']);
 
         Route::get('/sessions', [SessionController::class, 'index']);
         Route::delete('/sessions/{id}', [SessionController::class, 'destroy'])->whereNumber('id');
@@ -119,7 +126,7 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:sensitive');
     });
 
-    Route::middleware(['auth:sanctum', 'active', 'throttle:api', 'verified.email'])->group(function () {
+    Route::middleware(['auth:sanctum', 'active', 'throttle:api', 'verified.email', 'agreements'])->group(function () {
         Route::prefix('auth/two-factor')->middleware('role:admin')->group(function () {
             Route::get('/', [TwoFactorController::class, 'show']);
             Route::post('/', [TwoFactorController::class, 'store'])->middleware('throttle:sensitive');

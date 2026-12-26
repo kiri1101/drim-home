@@ -193,6 +193,16 @@ give a plan away forever.
 
 The number of extra days is a setting in the admin app (`subscription.grace_days`).
 
+## `AGREEMENTS_REQUIRED`, `AGREEMENT_TERMS_VERSION`, `AGREEMENT_PRIVACY_VERSION`, `AGREEMENT_IDENTITY_VERSION`
+
+`AGREEMENTS_REQUIRED`: people must accept the texts to sign up, to use their account and
+to send identity documents (default `false`). Turn it on once the client app has the
+screens. Production needs `true`.
+
+The versions name the published texts, for example `2027-01-15` (40 characters at most).
+A version starting with `provisoire` is a draft and production refuses it. Changing the
+terms or privacy version asks everyone to agree again.
+
 ## `VERIFICATION_HASH_PEPPER`
 
 Identity verification — HMAC pepper for document number hashing.

@@ -1481,3 +1481,17 @@ On every `/admin` route, after the role check. `AdminTwoFactorTest` reads the ro
 ## `app/Http/Controllers/Api/V1/Admin/AdminTwoFactorController.php`
 
 The superadmin can't reset their own account here: a stolen session could then remove the protection. They use `php artisan two-factor:reset` on the server.
+
+## `app/Http/Middleware/EnsureAgreements.php`
+
+On every signed-in route except `/auth/*`, which people need to read and accept the texts, or to sign out. Staff pass: the admin app has no screen for these texts.
+
+While `AGREEMENTS_REQUIRED` is off, it reads nothing from the database.
+
+## `app/Http/Requests/Concerns/ValidatesAgreements.php`
+
+The client sends the version it displayed, not only "yes". If the text changed while the page was open, the request is refused and the person reads the new text.
+
+## `app/Http/Controllers/Api/V1/Agreement/AgreementController.php`
+
+`identity` can't be given here: it is asked for with the documents themselves, in the same request. `adult` can't be withdrawn: it is a statement, not a consent.

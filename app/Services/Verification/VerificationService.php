@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Services\Verification;
 
+use App\Enums\AgreementDocument;
 use App\Enums\VerificationAction;
 use App\Enums\VerificationStatus;
 use App\Events\Grants\IdentityVerified;
@@ -12,6 +13,7 @@ use App\Models\IdentityVerification;
 use App\Models\User;
 use App\Models\VerificationAuditLog;
 use App\Notifications\IdentityRejectedNotification;
+use App\Services\Agreement\AgreementService;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
@@ -21,6 +23,10 @@ use Throwable;
 
 class VerificationService
 {
+    public function __construct(
+        private AgreementService $agreements,
+    ) {}
+
     public function submit(User $user, array $data, ?string $ipAddress = null): IdentityVerification
     {
         $existing = $user->identityVerifications()->latest()->first();
@@ -68,15 +74,19 @@ class VerificationService
                 }
             }
 
-            $verification = DB::transaction(fn (): IdentityVerification => $user->identityVerifications()->create([
-                'document_type' => $data['document_type'],
-                'document_number_hash' => $documentHash,
-                'document_path' => $stored['document_file'],
-                'document_back_path' => $stored['document_back_file'] ?? null,
-                'selfie_path' => $stored['selfie_file'],
-                'status' => VerificationStatus::PENDING,
-                'attempt_number' => $attemptCount + 1,
-            ]));
+            $verification = DB::transaction(function () use ($user, $data, $documentHash, $stored, $attemptCount): IdentityVerification {
+                $this->agreements->record($user, [AgreementDocument::IDENTITY->value => $data['identity_agreement'] ?? null]);
+
+                return $user->identityVerifications()->create([
+                    'document_type' => $data['document_type'],
+                    'document_number_hash' => $documentHash,
+                    'document_path' => $stored['document_file'],
+                    'document_back_path' => $stored['document_back_file'] ?? null,
+                    'selfie_path' => $stored['selfie_file'],
+                    'status' => VerificationStatus::PENDING,
+                    'attempt_number' => $attemptCount + 1,
+                ]);
+            });
         } catch (Throwable $failure) {
             rescue(fn (): bool => Storage::disk($disk)->delete(array_values($stored)));
 
