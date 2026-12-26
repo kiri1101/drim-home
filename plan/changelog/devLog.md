@@ -4,6 +4,15 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-26] Two email fixes after the promotion rehearsal (#319, #320)
+
+**Scope:** `PlanEndingNotification`, `lang/fr/notifications.php`, `resources/views/vendor/mail/{html,text}/message.blade.php` (new).
+
+- The name at the top of every email opens the client app. It opened the API's address.
+- A reminder sent to an agent who has already chosen says that the choice is saved, with a button to change it.
+
+---
+
 ## [2026-12-26] The reminder opens the choice page (#301, step 4)
 
 **Scope:** `PlanEndingNotification`.

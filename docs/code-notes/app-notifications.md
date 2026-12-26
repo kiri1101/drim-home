@@ -412,6 +412,9 @@ models, so a late worker sends what was true when the reminder was decided.
 The button opens the client app's choice page, `/agent/annonces/garder`. An agent who is
 signed out signs in first, then lands there.
 
+Once the agent has chosen as many listings as the free plan allows, the subject and the
+button say so instead of asking again. The reminders still go out: they carry the date.
+
 ## `app/Notifications/PromotionStartedNotification.php`
 
 **`withDelay()`**
