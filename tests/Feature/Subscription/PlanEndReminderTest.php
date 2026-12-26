@@ -422,3 +422,20 @@ it('does not warn about agent listings when a renter plan ends', function (): vo
 
     expect((new SubscriptionExpiringNotification($renterPlan, 2))->toArray($agent)['listings_at_risk'])->toBe(0);
 });
+
+it('still warns and lets the agent choose on the last day when the plan ended early in the morning', function (): void {
+    $agent = endingAgent(5);
+    offerUntil($agent, '2027-06-30 06:00:00');
+    remindOn('2027-07-04');
+
+    remindOn('2027-07-07');
+
+    expect(daysTold($agent))->toBe([4, 1]);
+    $chosen = $agent->marketActivities()->value('uuid');
+    $this->actingAs($agent)->putJson('/api/v1/my-listings/kept', ['listings' => [$chosen]])->assertOk();
+    $this->actingAs($agent)->getJson('/api/v1/my-listings')->assertJsonPath('meta.plan_end.online_until', '2027-07-07');
+
+    checkAt('2027-07-08 04:00:00');
+    expect(liveCount($agent))->toBe(2)
+        ->and(app(PlanCoverageService::class)->current($agent))->toBeNull();
+});

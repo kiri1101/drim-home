@@ -13,5 +13,9 @@ return [
 
     'reminder_time' => env('SUBSCRIPTION_REMINDER_TIME', '09:00'),
 
+    'promotion_max_days' => (int) env('SUBSCRIPTION_PROMOTION_MAX_DAYS', 731),
+
+    'promotion_batch' => (int) env('SUBSCRIPTION_PROMOTION_BATCH', 200),
+
     'timezone' => env('SUBSCRIPTION_TIMEZONE', 'Africa/Douala'),
 ];

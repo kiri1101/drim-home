@@ -4,6 +4,19 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-26] Admins create promotions (#301, step 2)
+
+**Scope:** `PromotionGroup`, `PromotionForecast`, `PromotionDeliveryService`, `PromotionService`, `AdminPromotionController`, `GivePromotion`, `WarnOfStoppedPromotion`, `promotions:give`, `PromotionStartedNotification` (all new), `PlanCoverage`, `PlanCoverageService`, `PlanEndReminderService`, `CampaignService`.
+
+- `/admin/promotions`: list, preview, create, edit before the first day, change the last day, stop, delete. Admin role and second step required, every action in the audit log.
+- A promotion is for all agents, or for neighbourhoods and sign-up days. Agents who join later get it within the hour, once each.
+- Changing the last day moves it for every agent. Stopping leaves the 7 extra days and warns agents the same day, then 3 and 1 days before.
+- `/admin/campaigns` now holds automatic offers only, says since when one is off, and refuses unknown settings.
+- After a separate review: one email the day a promotion stops, a start email that fails is sent later, no "nothing to pay" to a paying agent, odd dates and names are refused, and a promotion lasts two years at most.
+- Fixed: a plan ending early in the morning lost its last reminder and the choice of listings on the last day.
+
+---
+
 ## [2026-12-26] A removed listing can be saved again (#312)
 
 **Scope:** `ListingService::saveListing()`, `SavedListingTest`.

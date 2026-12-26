@@ -145,7 +145,7 @@ due to meet this agent this week.
 
 **`CampaignService`**
 
-Edit-only management of the seeded promotional campaigns. Type, plan, and
+Edit-only management of the automatic offers. Type, plan, and
 slug are immutable here — those define the campaign's grant contract and are
 only introduced via seeders/migrations. Admins flip activation, schedule the
 window, and tune the duration config (a merge-patch; GrantService falls back
@@ -2927,6 +2927,91 @@ without other bookkeeping: a second run sends nothing, a server stopped for a da
 sends the missed reminder with the real number of days left, and a new end date
 starts a new row. An agent within the free limit gets one email only, but is warned
 again if they go over it later.
+
+## `app/Services/Subscription/PromotionGroup.php`
+
+Which agents a promotion is for (#301). Everyone with the agent role whose account isn't
+suspended, optionally limited to agents who own a property in one of the chosen
+neighbourhoods, and to sign-up days. Suspended agents who come back get it later, from the
+hourly task.
+
+The days an admin picks are days in `subscription.timezone`. They are converted to UTC
+before they reach the database, because Eloquent drops the time zone when it saves a date.
+The end is the next midnight, not included.
+
+## `app/Services/Subscription/PromotionForecast.php`
+
+The dates and numbers the admin sees before deciding. They come from `PlanCoverage`, the
+same code that decides when listings come down, so the screen can't promise another day.
+
+After a change of the last day, no reminder is shown before the day of that change: it was
+never sent.
+
+`impact()` leaves out agents who are covered longer by a subscription or another offer.
+Once the listings came down, it reads what really happened from `plan_ends`.
+
+## `app/Services/Subscription/PromotionDeliveryService.php`
+
+**`giveNextBatch()`**
+
+Works in batches so that one job never runs too long. The promotion is locked and read
+again for each batch: an admin may have stopped it or moved its end since the job was
+queued, and a grant with the old date must never appear after that.
+
+**`lock('for no key update')`**
+
+Not `lockForUpdate()`. Writing a reminder locks the agent, then needs a light lock on the
+promotion for its foreign key. Giving the plan locks the promotion, then needs the same
+light lock on the agents. With the full lock, the two could wait for each other forever.
+
+**`withTrashed()`**
+
+At most once per agent: a grant an admin removed isn't given again an hour later.
+
+**`announce()`**
+
+`announced_at` is written before the email is queued and removed again if that fails, so
+the hourly task retries it and nobody gets two.
+
+**`changesSomethingFor()`**
+
+No start email to an agent with a running paid subscription: "nothing to pay" would be
+wrong for them. None either when another offer lasts longer. They still have the grant, so
+the promotion takes over if the subscription ends first.
+
+## `app/Services/Subscription/PromotionService.php`
+
+What an admin can do. Before the first day everything can change. After it, only the last
+day, or stop. Each action locks the promotion before it checks its status.
+
+**`'slug' => 'promotion-'.…`**
+
+A hash of the name and the first day. The unique index on the slug is what refuses a form
+sent twice, which would give two promotions and two emails to everyone. Capitals and extra
+spaces don't make another name. A readable slug could be too long, or the same for two
+names made of symbols. A stopped or deleted promotion gives
+its slug back, so the same name can be used again.
+
+**`stop()`**
+
+The grants change before the promotion: its slug is unique, so writing it takes a lock that
+makes reminders wait.
+
+Ends the promotion now. The 7 extra days that every plan has do the rest. The email leaves
+the same day through `WarnOfStoppedPromotion`.
+
+## `PlanCoverageService`: the last morning
+
+A plan that ends at 06:00 has used its extra days at 06:00 seven days later, but the
+listings only come down at the next nightly check. `current()` covers the agent until that
+check, so the last reminder and the choice stay available. `lapsed()` still looks at the
+extra days alone, because the nightly check must also handle a run that starts late.
+
+## `PlanEndReminderService::warnOfStop()`
+
+Counts as the reminder for the number of extra days (7), so the next ones are 3 and 1
+days before. The daily reminder records the same number for a stopped promotion, because
+it can run before the job that warns everyone.
 
 ## `ListingService::saveListing()`
 

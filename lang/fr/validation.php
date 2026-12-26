@@ -169,6 +169,8 @@ return [
 
     'neighbourhood_reference' => 'Ce quartier n’est pas dans la liste.',
 
+    'promotion_name_taken' => 'Une promotion porte déjà ce nom et commence le même jour.',
+
     'attributes' => [
         'email' => 'adresse e-mail',
         'password' => 'mot de passe',
@@ -185,6 +187,12 @@ return [
         'token' => 'lien de réinitialisation',
         'device_name' => 'appareil',
         'username' => 'nom d’utilisateur',
+        'plan' => 'formule',
+        'first_day' => 'premier jour',
+        'last_day' => 'dernier jour',
+        'neighbourhoods' => 'quartiers',
+        'registered_from' => 'première date d’inscription',
+        'registered_until' => 'dernière date d’inscription',
     ],
 
 ];

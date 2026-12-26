@@ -37,7 +37,8 @@ Give publishing rights back. Does not republish anything that was pulled.
 
 **`index()`**
 
-List every promotional campaign (active and inactive) with grant counts.
+List every automatic offer (active and inactive) with grant counts. Promotions have their
+own routes, in `AdminPromotionController`.
 
 **`update()`**
 
@@ -888,6 +889,8 @@ action rather than a fixed policy.
 ## `app/Http/Requests/Admin/UpdateCampaignRequest.php`
 
 **`rules()`**
+
+The config keys are a closed list: a duration of 0 days or an unknown key is refused.
 
 Edit-only: activation, scheduling window, and a config merge-patch. Type,
 plan, and slug are intentionally not editable.

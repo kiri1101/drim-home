@@ -16,6 +16,7 @@ final readonly class PlanCoverage
         private int $graceDays,
         private string $sweepTime,
         private string $timezone,
+        public ?int $campaignId = null,
     ) {}
 
     public function hasEnded(): bool
@@ -30,12 +31,15 @@ final readonly class PlanCoverage
 
     public function comesDownOn(): CarbonImmutable
     {
+        return $this->comesDownAt()->setTimezone($this->timezone)->startOfDay();
+    }
+
+    public function comesDownAt(): CarbonImmutable
+    {
         $lapse = $this->endsAt->utc()->addDays($this->graceDays);
         $sweep = $lapse->setTimeFromTimeString($this->sweepTime);
 
-        return ($sweep->lessThan($lapse) ? $sweep->addDay() : $sweep)
-            ->setTimezone($this->timezone)
-            ->startOfDay();
+        return $sweep->lessThan($lapse) ? $sweep->addDay() : $sweep;
     }
 
     public function onlineUntil(): CarbonImmutable

@@ -76,3 +76,9 @@ the reprocess sweep can pick it up if the cause was configuration
 Uniqueness is not enforced, deliberately (two jobs of one photo never overlap,
 see `OnePhotoAtATime`) — the pipeline is idempotent, so
 a duplicate job rewrites identical bytes rather than corrupting anything.
+
+## `app/Jobs/GivePromotion.php`, `app/Jobs/WarnOfStoppedPromotion.php`
+
+One batch each, then the job queues itself for the next one. Both can run twice without
+harm: a grant is given once, and an email is recorded before it is queued. If they fail,
+the hourly task and the daily reminders finish the work.

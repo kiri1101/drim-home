@@ -235,3 +235,9 @@ Scramble finds a resource's model from an `@mixin` comment. Comments aren't allo
 ## `app/Providers/AppServiceProvider.php`: `two-factor` limiter
 
 Counts per account, not per session: a new sign-in would otherwise give new tries. `viewApiDocs` still checks the role only. It has no token to check, and production has no docs page.
+
+## `app/Providers/AppServiceProvider.php`: `promotion` and `campaign` in routes
+
+Both are rows of `promotional_campaigns`. `{campaign}` finds automatic offers only and
+`{promotion}` finds promotions only. Otherwise `PATCH /admin/campaigns/{id}` could move the
+end of a promotion without moving the agents' grants.

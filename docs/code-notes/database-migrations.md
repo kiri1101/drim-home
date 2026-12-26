@@ -1196,3 +1196,13 @@ uses the creation date.
 
 One row per agent and per day the listings come down: which reminder was sent, and
 how many listings stayed or went to draft.
+
+## `database/migrations/2026_12_26_100000_add_promotion_columns.php`
+
+`stopped_at` tells a stopped promotion from one that reached its end. `disabled_at` is the
+day an automatic offer was switched off. `plan_ends.campaign_id` lets a finished promotion
+say how many listings came down.
+
+## `database/migrations/2026_12_26_100200_add_announced_at_to_user_grants.php`
+
+When the start email of a promotion was handled. Only promotions use it.

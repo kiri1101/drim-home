@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\V1\Admin\AdminMetricsController;
 use App\Http\Controllers\Api\V1\Admin\AdminNotificationTypeController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlanController;
 use App\Http\Controllers\Api\V1\Admin\AdminPlatformSettingController;
+use App\Http\Controllers\Api\V1\Admin\AdminPromotionController;
 use App\Http\Controllers\Api\V1\Admin\AdminTwoFactorController;
 use App\Http\Controllers\Api\V1\Admin\AdminUserController;
 use App\Http\Controllers\Api\V1\Admin\AuditLogController;
@@ -253,6 +254,17 @@ Route::prefix('v1')->group(function () {
             Route::get('/{campaign}', [AdminCampaignController::class, 'show']);
             Route::patch('/{campaign}', [AdminCampaignController::class, 'update']);
         });
+        Route::prefix('admin/promotions')->middleware(['role:admin', 'two-factor'])->group(function () {
+            Route::get('/', [AdminPromotionController::class, 'index']);
+            Route::post('/', [AdminPromotionController::class, 'store']);
+            Route::post('/preview', [AdminPromotionController::class, 'preview']);
+            Route::get('/{promotion}', [AdminPromotionController::class, 'show']);
+            Route::put('/{promotion}', [AdminPromotionController::class, 'update']);
+            Route::put('/{promotion}/last-day', [AdminPromotionController::class, 'changeLastDay']);
+            Route::post('/{promotion}/stop', [AdminPromotionController::class, 'stop']);
+            Route::delete('/{promotion}', [AdminPromotionController::class, 'destroy']);
+        });
+
         Route::prefix('admin/grants')->middleware(['role:admin', 'two-factor'])->group(function () {
             Route::post('/', [AdminGrantController::class, 'store']);
         });

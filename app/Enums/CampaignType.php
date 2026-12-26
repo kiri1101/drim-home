@@ -11,6 +11,7 @@ enum CampaignType: string
     case ACTION_EARNED = 'action_earned';
     case REFERRAL = 'referral';
     case MANUAL = 'manual';
+    case PROMOTION = 'promotion';
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum CampaignType: string
             self::ACTION_EARNED => 'Action earned',
             self::REFERRAL => 'Referral',
             self::MANUAL => 'Manual',
+            self::PROMOTION => 'Promotion',
         };
     }
 }

@@ -62,6 +62,13 @@ return [
         'if_not' => 'Si ce n’est pas vous, annulez le changement puis changez votre mot de passe : quelqu’un d’autre est peut-être connecté à votre compte.',
     ],
 
+    'promotion_started' => [
+        'subject' => ':plan vous est offert jusqu’au :date',
+        'unlimited' => 'Avec « :name », vous publiez autant d’annonces que vous voulez jusqu’au :date. Vous n’avez rien à payer.',
+        'limited' => 'Avec « :name », vous pouvez avoir :limit annonces en ligne jusqu’au :date. Vous n’avez rien à payer.',
+        'action' => 'Voir mes annonces',
+    ],
+
     'plan_end' => [
         'ending' => [
             'subscription' => 'Votre abonnement :name se termine le :date.',

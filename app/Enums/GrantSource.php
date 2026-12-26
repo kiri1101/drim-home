@@ -11,6 +11,7 @@ enum GrantSource: string
     case ACTION = 'action';
     case REFERRAL = 'referral';
     case MANUAL = 'manual';
+    case PROMOTION = 'promotion';
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum GrantSource: string
             self::ACTION => 'Action earned',
             self::REFERRAL => 'Referral',
             self::MANUAL => 'Manual',
+            self::PROMOTION => 'Promotion',
         };
     }
 }

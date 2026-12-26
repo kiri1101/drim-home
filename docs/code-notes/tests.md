@@ -3220,3 +3220,12 @@ changes the result.
 
 The dates are counted by hand from the example the user approved: the last day is
 30 June, seven more days, and the listings come down on 8 July.
+
+## `tests/Feature/Admin/PromotionTest.php`
+
+The dates come from the approved screens: 15 January to 30 June, reminders on 24 June, 1, 5
+and 7 July, listings down on 8 July.
+
+## `tests/Feature/Concurrency/PromotionRaceTest.php`
+
+`change` must wait and `reminder` must not: see the lock in `PromotionDeliveryService`.

@@ -175,7 +175,7 @@ The client app's `NUXT_MEDIA_ORIGIN` must name the same address.
 
 Optional: `R2_PUBLIC_CACHE_CONTROL="public, max-age=86400, s-maxage=600"`
 
-## `SUBSCRIPTION_REMINDER_DAYS`, `SUBSCRIPTION_END_NOTICE_DAYS`, `SUBSCRIPTION_SWEEP_TIME`, `SUBSCRIPTION_REMINDER_TIME`, `SUBSCRIPTION_TIMEZONE`
+## `SUBSCRIPTION_REMINDER_DAYS`, `SUBSCRIPTION_END_NOTICE_DAYS`, `SUBSCRIPTION_SWEEP_TIME`, `SUBSCRIPTION_REMINDER_TIME`, `SUBSCRIPTION_PROMOTION_BATCH`, `SUBSCRIPTION_PROMOTION_MAX_DAYS`, `SUBSCRIPTION_TIMEZONE`
 
 `REMINDER_DAYS`: how many days before the listings come down an agent gets an email
 (default `14,7,3,1`). `END_NOTICE_DAYS`: how long "Mes annonces" says what happened
@@ -185,6 +185,11 @@ Optional: `R2_PUBLIC_CACHE_CONTROL="public, max-age=86400, s-maxage=600"`
 `REMINDER_TIME`: when the reminders go out, in UTC (default `09:00`). Keep it after the
 nightly check. `TIMEZONE`: the time zone of the dates agents read
 (default `Africa/Douala`).
+
+`PROMOTION_BATCH`: how many agents one job handles when a promotion starts or stops
+(default 200). Lower it if these jobs run out of time. `PROMOTION_MAX_DAYS`: the longest
+promotion an admin can create (default 731, two years), so that a mistyped year doesn't
+give a plan away forever.
 
 The number of extra days is a setting in the admin app (`subscription.grace_days`).
 

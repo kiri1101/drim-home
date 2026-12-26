@@ -4,6 +4,18 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-26] Admins create promotions (#301, step 2)
+
+### TL;DR
+
+**Three migrations, two optional variables.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
+
+- The scheduler must run: `promotions:give` starts promotions every hour.
+- New variables, with a default: `SUBSCRIPTION_PROMOTION_BATCH`, `SUBSCRIPTION_PROMOTION_MAX_DAYS`.
+- Going back to the previous version is safe only while no promotion exists: the old code doesn't know the type `promotion`.
+
+---
+
 ## [2026-12-26] A removed listing can be saved again (#312)
 
 No migration and no new variable.
