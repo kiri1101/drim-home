@@ -13,6 +13,11 @@ enum AuditAction: string
     case AgentPublishingRevoked = 'agent.publishing_revoked';
     case AgentPublishingRestored = 'agent.publishing_restored';
     case CampaignUpdated = 'campaign.updated';
+    case PromotionCreated = 'promotion.created';
+    case PromotionUpdated = 'promotion.updated';
+    case PromotionLastDayChanged = 'promotion.last_day_changed';
+    case PromotionStopped = 'promotion.stopped';
+    case PromotionDeleted = 'promotion.deleted';
     case GrantIssued = 'grant.issued';
     case NotificationTypeUpdated = 'notification_type.updated';
     case SettingUpdated = 'setting.updated';

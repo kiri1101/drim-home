@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace App\Models;
 
 use App\Enums\CampaignType;
+use App\Enums\PromotionStatus;
 use App\Models\Concerns\HasUuid;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -36,6 +38,8 @@ class PromotionalCampaign extends Model
             'config' => 'array',
             'starts_at' => 'datetime',
             'ends_at' => 'datetime',
+            'stopped_at' => 'datetime',
+            'disabled_at' => 'datetime',
             'is_active' => 'boolean',
         ];
     }
@@ -53,6 +57,25 @@ class PromotionalCampaign extends Model
     public function grants(): HasMany
     {
         return $this->hasMany(UserGrant::class, 'campaign_id');
+    }
+
+    public function scopePromotions(Builder $query): Builder
+    {
+        return $query->where('type', CampaignType::PROMOTION->value);
+    }
+
+    public function scopeAutomaticOffers(Builder $query): Builder
+    {
+        return $query->where('type', '<>', CampaignType::PROMOTION->value);
+    }
+
+    public function status(): PromotionStatus
+    {
+        return match (true) {
+            $this->starts_at->isFuture() => PromotionStatus::SCHEDULED,
+            $this->isLive() => PromotionStatus::RUNNING,
+            default => PromotionStatus::ENDED,
+        };
     }
 
     public function isLive(?Carbon $at = null): bool

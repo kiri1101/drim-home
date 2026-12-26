@@ -29,6 +29,10 @@ class CampaignService
             $changes['config'] = $attributes['config'];
         }
 
+        if ($campaign->isDirty('is_active')) {
+            $campaign->disabled_at = $campaign->is_active ? null : now();
+        }
+
         $campaign->save();
 
         $this->audit->record($admin, AuditAction::CampaignUpdated->value, $campaign, $changes);

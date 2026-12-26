@@ -411,3 +411,14 @@ models, so a late worker sends what was true when the reminder was decided.
 
 The button opens "Mes annonces". It will open the choice page once the client app has
 it (step 4 of #301).
+
+## `app/Notifications/PromotionStartedNotification.php`
+
+**`withDelay()`**
+
+A promotion starts at midnight. The email waits for the reminder time of that day in
+Cameroon: at that moment the day in UTC is still the day before.
+
+**`shouldSend()`**
+
+Dropped if the promotion was stopped while the email was waiting.

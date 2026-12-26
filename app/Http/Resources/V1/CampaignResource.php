@@ -28,6 +28,7 @@ class CampaignResource extends JsonResource
             'starts_at' => $this->starts_at,
             'ends_at' => $this->ends_at,
             'is_active' => $this->is_active,
+            'disabled_at' => $this->disabled_at,
             'is_live' => $this->isLive(),
             'grants_count' => $this->whenCounted('grants'),
             'created_at' => $this->created_at,

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Services\Subscription;
 
 use App\Models\PlanEnd;
+use App\Models\PromotionalCampaign;
 use App\Models\User;
 use App\Notifications\PlanEndingNotification;
 use App\Services\Listing\KeptListingsService;
@@ -48,6 +49,18 @@ class PlanEndReminderService
         return $sent;
     }
 
+    public function warnOfStop(User $agent, PromotionalCampaign $promotion): bool
+    {
+        $coverage = $agent->isSuspended() ? null : $this->coverage->current($agent);
+        $limit = $this->quota->freeLimit();
+
+        if ($limit === null || $coverage?->campaignId !== $promotion->id) {
+            return false;
+        }
+
+        return $this->send($agent, $coverage, $limit, $this->coverage->graceDays());
+    }
+
     private function remind(User $agent, array $days, int $limit): bool
     {
         $coverage = $agent->isSuspended() ? null : $this->coverage->current($agent);
@@ -58,12 +71,17 @@ class PlanEndReminderService
             return false;
         }
 
+        return $this->send($agent, $coverage, $limit, $due);
+    }
+
+    private function send(User $agent, PlanCoverage $coverage, int $limit, int $due): bool
+    {
         $live = $this->quota->activeListingCount($agent);
 
-        return DB::transaction(function () use ($agent, $coverage, $limit, $daysLeft, $due, $live): bool {
+        return DB::transaction(function () use ($agent, $coverage, $limit, $due, $live): bool {
             $end = PlanEnd::query()->updateOrCreate(
                 ['user_id' => $agent->id, 'comes_down_on' => $coverage->comesDownOn()->toDateString()],
-                ['kind' => $coverage->kind, 'name' => $coverage->name],
+                ['kind' => $coverage->kind, 'name' => $coverage->name, 'campaign_id' => $coverage->campaignId],
             );
 
             $claimed = PlanEnd::query()->whereKey($end->id)
@@ -82,7 +100,7 @@ class PlanEndReminderService
                 lastDay: $coverage->lastDay()->toDateString(),
                 onlineUntil: $coverage->onlineUntil()->toDateString(),
                 hasEnded: $coverage->hasEnded(),
-                daysLeft: $daysLeft,
+                daysLeft: $coverage->daysLeft(),
                 live: $live,
                 limit: $limit,
                 chosen: $this->kept->chosenCount($agent),

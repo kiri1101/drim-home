@@ -69,7 +69,12 @@ class ListingQuotaService
 
     public function freeLimit(): ?int
     {
-        $limit = $this->limitFromPlan($this->freePlan());
+        return $this->limitOf($this->freePlan());
+    }
+
+    public function limitOf(?Plan $plan): ?int
+    {
+        $limit = $this->limitFromPlan($plan);
 
         return $limit === self::UNLIMITED ? null : $limit;
     }
@@ -182,7 +187,7 @@ class ListingQuotaService
         ]);
 
         return $end->closed_at === null
-            ? $end->fill(['kind' => $lapsed->kind, 'name' => $lapsed->name])
+            ? $end->fill(['kind' => $lapsed->kind, 'name' => $lapsed->name, 'campaign_id' => $lapsed->campaignId])
             : null;
     }
 

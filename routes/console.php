@@ -17,6 +17,8 @@ Schedule::command('subscriptions:check-expiring')->dailyAt('09:00')->withoutOver
 
 Schedule::command('plans:remind-ending')->dailyAt(config('subscription.reminder_time'))->withoutOverlapping();
 
+Schedule::command('promotions:give')->hourly()->withoutOverlapping();
+
 Schedule::command('visits:process-confirmations')->dailyAt('02:00')->withoutOverlapping();
 
 Schedule::command('subscriptions:expire-lapsed')->dailyAt('03:00')->withoutOverlapping();

@@ -291,3 +291,7 @@ saved yet, and the job would be dropped without an error.
 ## `app/Console/Commands/RemindEndingPlans.php`
 
 Runs daily at 09:00 UTC. The rules are in `PlanEndReminderService`.
+
+## `app/Console/Commands/GivePromotions.php`
+
+Hourly. Starts planned promotions and adds agents who joined since the last run.

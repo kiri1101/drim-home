@@ -20,6 +20,7 @@ class AdminCampaignController extends Controller
     public function index(): JsonResponse
     {
         $campaigns = PromotionalCampaign::query()
+            ->automaticOffers()
             ->with('plan')
             ->withCount('grants')
             ->orderBy('type')

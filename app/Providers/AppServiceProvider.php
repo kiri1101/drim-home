@@ -34,6 +34,7 @@ use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\PersonalAccessToken;
@@ -83,8 +84,17 @@ class AppServiceProvider extends ServiceProvider
     {
         $this->configureApiDocs();
         $this->configureRateLimiting();
+        $this->configureRouteBindings();
         $this->assertVerificationPepperConfigured();
         $this->assertGeoIpConfigured();
+    }
+
+    private function configureRouteBindings(): void
+    {
+        Route::bind('promotion', fn (string $id): PromotionalCampaign => PromotionalCampaign::query()->promotions()
+            ->where('uuid', Str::isUuid($id) ? $id : null)->firstOrFail());
+        Route::bind('campaign', fn (string $id): PromotionalCampaign => PromotionalCampaign::query()->automaticOffers()
+            ->where('uuid', Str::isUuid($id) ? $id : null)->firstOrFail());
     }
 
     private function configureRateLimiting(): void

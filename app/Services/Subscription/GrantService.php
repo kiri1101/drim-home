@@ -177,6 +177,7 @@ class GrantService
     {
         return match ($campaign->type) {
             CampaignType::LAUNCH_PROMO => $this->launchPromoExpiry($campaign, $now),
+            CampaignType::PROMOTION => $campaign->ends_at->clone(),
             CampaignType::SIGNUP_TRIAL => $now->clone()->addDays((int) ($campaign->config['days_from_signup'] ?? 30)),
             CampaignType::ACTION_EARNED => $now->clone()->addDays((int) ($campaign->config['days'] ?? 30)),
             CampaignType::REFERRAL, CampaignType::MANUAL => $now->clone()->addDays(30),
@@ -202,6 +203,7 @@ class GrantService
             CampaignType::ACTION_EARNED => GrantSource::ACTION,
             CampaignType::REFERRAL => GrantSource::REFERRAL,
             CampaignType::MANUAL => GrantSource::MANUAL,
+            CampaignType::PROMOTION => GrantSource::PROMOTION,
         };
     }
 }

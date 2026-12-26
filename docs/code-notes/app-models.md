@@ -499,3 +499,8 @@ A table of its own, so that no query on `users` ever loads the key.
 ## `app/Models/User.php`: admin rights and the second step
 
 `hasRole('admin')` says what an account may become. `actsAsAdmin()` says what this session may do: it also needs a recent code on the token in use. Code that shows or allows more to an admin must call `actsAsAdmin()`. Without a real token the answer is no.
+
+## `app/Models/PromotionalCampaign.php`: promotions
+
+`type = promotion` is a promotion an admin created. Every other type is an automatic offer.
+`config` holds the group: `neighbourhoods` (ids), `registered_from`, `registered_until`.
