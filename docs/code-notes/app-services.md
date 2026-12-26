@@ -2927,3 +2927,9 @@ without other bookkeeping: a second run sends nothing, a server stopped for a da
 sends the missed reminder with the real number of days left, and a new end date
 starts a new row. An agent within the free limit gets one email only, but is warned
 again if they go over it later.
+
+## `ListingService::saveListing()`
+
+Removing a saved listing only soft-deletes its row, and that row still holds the unique
+`(user_id, market_activity_id)`. Saving again therefore restores it (#312). It gets a new
+creation date, because the list shows the latest saves first.
