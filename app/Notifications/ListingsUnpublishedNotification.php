@@ -4,13 +4,19 @@ declare(strict_types=1);
 
 namespace App\Notifications;
 
+use App\Enums\PlanEndKind;
+use App\Notifications\Concerns\NamesPlanEnd;
 use Illuminate\Notifications\Messages\MailMessage;
 
 class ListingsUnpublishedNotification extends QueuedNotification
 {
+    use NamesPlanEnd;
+
     public function __construct(
         private readonly int $unpublishedCount,
         private readonly int $allowance,
+        private readonly ?PlanEndKind $kind = null,
+        private readonly ?string $name = null,
     ) {}
 
     public function unpublishedCount(): int
@@ -30,14 +36,15 @@ class ListingsUnpublishedNotification extends QueuedNotification
 
     public function toMail(object $notifiable): MailMessage
     {
-        $listings = $this->unpublishedCount === 1 ? 'listing' : 'listings';
+        $reason = $this->kind === null
+            ? trans_choice('notifications.listings_unpublished.limit', $this->allowance)
+            : $this->planLine('over', $this->kind, (string) $this->name);
 
         return (new MailMessage)
-            ->subject('Your DrymHome listings have been unpublished')
-            ->greeting("Hello {$notifiable->first_name},")
-            ->line("Your plan allows {$this->allowance} active listings, and you had more than that, so **all {$this->unpublishedCount} of your live {$listings} have been returned to draft**.")
-            ->line('Nothing has been deleted. Everything is still in your account, and you choose which ones go back up.')
-            ->action('Choose what to republish', rtrim((string) config('app.frontend_url', ''), '/').'/listings')
-            ->line("You can publish up to {$this->allowance} straight away, or upgrade your plan to put them all back.");
+            ->subject(trans_choice('notifications.listings_unpublished.subject', $this->unpublishedCount))
+            ->greeting(__('notifications.greeting', ['name' => $notifiable->first_name]))
+            ->line($reason.' '.trans_choice('notifications.listings_unpublished.kept', $this->allowance))
+            ->line(trans_choice('notifications.listings_unpublished.drafted', $this->unpublishedCount))
+            ->action(__('notifications.listings_unpublished.action'), $this->page('/agent/annonces?etat=brouillons'));
     }
 }

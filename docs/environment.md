@@ -175,6 +175,18 @@ The client app's `NUXT_MEDIA_ORIGIN` must name the same address.
 
 Optional: `R2_PUBLIC_CACHE_CONTROL="public, max-age=86400, s-maxage=600"`
 
+## `SUBSCRIPTION_REMINDER_DAYS`, `SUBSCRIPTION_END_NOTICE_DAYS`, `SUBSCRIPTION_SWEEP_TIME`, `SUBSCRIPTION_TIMEZONE`
+
+`REMINDER_DAYS`: how many days before the listings come down an agent gets an email
+(default `14,7,3,1`). `END_NOTICE_DAYS`: how long "Mes annonces" says what happened
+(default 30).
+
+`SWEEP_TIME`: when the nightly check runs, in UTC (default `04:00`). Keep it before
+09:00, when the reminders go out. `TIMEZONE`: the time zone of the dates agents read
+(default `Africa/Douala`).
+
+The number of extra days is a setting in the admin app (`subscription.grace_days`).
+
 ## `VERIFICATION_HASH_PEPPER`
 
 Identity verification — HMAC pepper for document number hashing.

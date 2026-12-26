@@ -143,7 +143,8 @@ it('locks the properties before the listings when an agent loses them all', func
     'suspended' => [fn ($test) => app(UserModerationService::class)->suspend($test->agent, User::factory()->withRole('admin')->create(), 'Fraud.')],
     'publishing revoked' => [fn ($test) => app(AgentPublishingService::class)->revoke($test->agent, User::factory()->withRole('admin')->create(), 'Fraud.', takeDownListings: true)],
     'over the limit' => [function ($test): void {
-        MarketActivity::factory()->active()->create(['user_id' => $test->agent->id, 'property_id' => $test->property->id]);
+        $kept = Property::factory()->create(['owner_id' => $test->agent->id]);
+        MarketActivity::factory()->active()->count(2)->create(['user_id' => $test->agent->id, 'property_id' => $kept->id]);
         app(ListingQuotaService::class)->sweepOverLimitAgents();
     }],
 ]);
@@ -226,6 +227,22 @@ it('locks the agent before their properties when publishing is revoked', functio
     app(AgentPublishingService::class)->revoke($this->agent, User::factory()->withRole('admin')->create(), 'Fraud.', takeDownListings: true);
 
     $agent = array_find_key($statements, fn (string $sql): bool => str_contains($sql, 'from "users"') && str_ends_with($sql, 'for share'));
+    $properties = array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'select "id" from "properties"') && str_ends_with($sql, 'for update'));
+
+    expect($agent)->not->toBeNull()
+        ->and($properties)->toBeGreaterThan($agent);
+});
+
+it('locks the agent before their properties when the nightly check takes listings down', function (): void {
+    MarketActivity::factory()->active()->count(2)->create(['user_id' => $this->agent->id, 'property_id' => $this->property->id]);
+    $statements = [];
+    DB::listen(function (QueryExecuted $query) use (&$statements): void {
+        $statements[] = strtolower($query->sql);
+    });
+
+    app(ListingQuotaService::class)->sweepOverLimitAgents();
+
+    $agent = array_find_key($statements, fn (string $sql): bool => str_contains($sql, 'from "users"') && str_ends_with($sql, 'for update'));
     $properties = array_find_key($statements, fn (string $sql): bool => str_starts_with($sql, 'select "id" from "properties"') && str_ends_with($sql, 'for update'));
 
     expect($agent)->not->toBeNull()

@@ -89,7 +89,11 @@ class ListingService
             $this->quota->assertCanPublish($listing->user);
             $this->mediaGate->assertPublishable($listing->load(['media', 'property.media']));
 
-            $listing->update(['status' => MarketActivityStatus::ACTIVE->value]);
+            $listing->forceFill([
+                'status' => MarketActivityStatus::ACTIVE->value,
+                'published_at' => now(),
+                'kept_at' => null,
+            ])->save();
             $this->mediaVisibility->syncForListing($listing);
         });
 

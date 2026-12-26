@@ -62,15 +62,15 @@ function activeCount(User $agent): int
     return $agent->marketActivities()->where('status', MarketActivityStatus::ACTIVE->value)->count();
 }
 
-it('returns every active listing to draft when an agent is over the allowance', function () {
+it('returns only the extra listings to draft when an agent is over the allowance', function () {
     $agent = sweepAgent();
     $listings = sweepListings($agent, 3);
 
     runSweep();
 
-    expect(activeCount($agent))->toBe(0)
-        ->and($listings->every(fn (MarketActivity $l): bool => $l->fresh()->status === MarketActivityStatus::DRAFT))
-        ->toBeTrue();
+    expect(activeCount($agent))->toBe(2)
+        ->and($listings->filter(fn (MarketActivity $l): bool => $l->fresh()->status === MarketActivityStatus::DRAFT))
+        ->toHaveCount(1);
 });
 
 it('leaves an agent sitting exactly at the allowance alone', function () {
@@ -111,7 +111,7 @@ it('sweeps an agent whose paid plan lapsed and grace closed', function () {
 
     runSweep();
 
-    expect(activeCount($agent->fresh()))->toBe(0);
+    expect(activeCount($agent->fresh()))->toBe(2);
 });
 
 it('sweeps an agent after an admin lowers the allowance beneath them', function () {
@@ -127,7 +127,7 @@ it('sweeps an agent after an admin lowers the allowance beneath them', function 
 
     runSweep();
 
-    expect(activeCount($agent))->toBe(0);
+    expect(activeCount($agent))->toBe(1);
 });
 
 it('does nothing on a second run, because the first left nobody over the limit', function () {
@@ -153,7 +153,7 @@ it('touches only the over-limit agent, not their neighbours', function () {
 
     runSweep();
 
-    expect(activeCount($overLimit))->toBe(0)
+    expect(activeCount($overLimit))->toBe(2)
         ->and(activeCount($withinLimit))->toBe(2);
 });
 
@@ -178,7 +178,7 @@ it('tells the agent what came down and what they are now allowed', function () {
     Notification::assertSentTo($agent, ListingsUnpublishedNotification::class,
         function (ListingsUnpublishedNotification $notification) use ($agent): bool {
             return $notification->via($agent) === ['mail']
-                && $notification->unpublishedCount() === 5
+                && $notification->unpublishedCount() === 3
                 && $notification->allowance() === 2;
         });
 });
@@ -219,7 +219,7 @@ it('warns an expiring agent how many listings they are about to lose', function 
 
     $notification = new SubscriptionExpiringNotification($subscription, 2);
 
-    expect($notification->toArray($agent)['listings_at_risk'])->toBe(5);
+    expect($notification->toArray($agent)['listings_at_risk'])->toBe(3);
 });
 
 it('omits the risk figure for an agent who would lose nothing', function () {

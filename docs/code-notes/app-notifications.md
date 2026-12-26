@@ -158,8 +158,9 @@ Dispatched from a listener on {@see IdentityVerified}.
 
 **`ListingsUnpublishedNotification`**
 
-Tells an agent their live listings have been returned to draft because they
-sit above their plan's allowance.
+Tells an agent that the listings above their plan's allowance have been returned to
+draft. It names what ended when a `plan_ends` row explains it, and only the limit when
+an admin lowered it.
 
 Mail-only and sent directly, deliberately absent from the `notification_types`
 registry — exactly like {@see AgentPublishingRevokedNotification}. An event that
@@ -170,11 +171,9 @@ the one who most needs this particular message.
 It is also the only prompt to act. Nothing republishes on the agent's behalf, so
 an agent who never reads this simply has no live listings and no explanation.
 
-**`->line('Nothing has been deleted. Everything is still in your account, and you choose whi…`**
-
-Why all of them rather than the excess: the platform will not decide
-which of an agent's listings deserves to survive. They know which ones
-matter; it does not.
+The best listings stay online since 2026-12-26 (#301). Before, all of them came down
+and the agent chose afterwards. Now the agent chooses beforehand, and the ranking
+decides only when they didn't.
 
 ## `app/Notifications/LoginFromNewDeviceNotification.php`
 
@@ -339,7 +338,8 @@ Dispatched from a listener on {@see ReviewSubmitted}.
 
 **`SubscriptionExpiringNotification`**
 
-In-app reminder that a paid subscription is approaching its expiry date.
+In-app reminder that a paid renter subscription is approaching its expiry date. Agents
+get `PlanEndingNotification` instead.
 Dispatched from a listener on {@see SubscriptionExpiring}.
 
 **`databaseType()`**
@@ -351,10 +351,7 @@ name so the frontend contract survives refactors.
 
 How many live listings this user loses if the plan lapses, or 0.
 
-The quota sweep (#101) takes down **all** of an over-limit agent's listings,
-so an agent who does nothing after this reminder loses everything visible. A
-warning three days out is what makes that defensible — losing three listings
-with no notice is harsh; ignoring a warning is a choice.
+Only the extra listings: the best ones stay online (#301).
 
 Scoped rather than blanket. Most expiring subscribers are already inside the
 free allowance and lose nothing, and a warning that does not apply teaches
@@ -401,3 +398,13 @@ took a no-show hit. Dispatched from a listener on
 ## `app/Notifications/AdminTwoFactorNotification.php`
 
 Sent when the protection is turned on or reset, or when a recovery code is used. Email only, and it can't be switched off: it is how an admin learns that someone else did it.
+
+## `app/Notifications/PlanEndingNotification.php`
+
+The reminder before an agent's promotion, offer or subscription ends. Sent by email
+only, and not listed in `notification_types`, for the same reason as
+`ListingsUnpublishedNotification`: it can't be silenced. It holds plain values, not
+models, so a late worker sends what was true when the reminder was decided.
+
+The button opens "Mes annonces". It will open the choice page once the client app has
+it (step 4 of #301).

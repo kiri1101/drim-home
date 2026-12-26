@@ -13,6 +13,9 @@ the result, keyed on the originals.
 
 ## `app/Console/Commands/CheckExpiringSubscriptions.php`
 
+Renters only since #301. Agents get the reminders of `plans:remind-ending`, which also
+covers promotions and offers.
+
 **`private const SCAN_CHUNK_SIZE = 200;`**
 
 Rows read per scan iteration. Bounds peak memory on a wide window.
@@ -284,3 +287,7 @@ warning it logs means photos of hidden listings may still be public.
 (#303). The check only accepts drivers that hand jobs to a worker, and only with
 `after_commit` on: a fast worker could otherwise look for a photo that isn't
 saved yet, and the job would be dropped without an error.
+
+## `app/Console/Commands/RemindEndingPlans.php`
+
+Runs daily at 09:00 UTC. The rules are in `PlanEndReminderService`.

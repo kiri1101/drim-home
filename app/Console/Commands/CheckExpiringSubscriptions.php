@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\PlanAudience;
 use App\Enums\SubscriptionStatus;
 use App\Events\Subscriptions\SubscriptionExpiring;
 use App\Models\UserSubscription;
@@ -15,7 +16,7 @@ use Illuminate\Support\Carbon;
 #[Signature('subscriptions:check-expiring
     {--days=3 : Reminder window in days before expiry (default 3)}
 ')]
-#[Description('Find active subscriptions ending inside the reminder window and dispatch SubscriptionExpiring events. Phase 10 will turn these into user notifications.')]
+#[Description('Find active renter subscriptions ending inside the reminder window and dispatch SubscriptionExpiring events. Agents are covered by plans:remind-ending.')]
 class CheckExpiringSubscriptions extends Command
 {
     private const SCAN_CHUNK_SIZE = 200;
@@ -37,6 +38,7 @@ class CheckExpiringSubscriptions extends Command
 
         UserSubscription::query()
             ->with('user')
+            ->whereRelation('plan', 'audience', PlanAudience::RENTER->value)
             ->where('status', SubscriptionStatus::ACTIVE)
             ->whereBetween('ends_at', [$now, $windowEnd])
             ->chunkById(self::SCAN_CHUNK_SIZE, function ($subscriptions) use ($now, &$dispatched): void {

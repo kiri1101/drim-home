@@ -9,10 +9,13 @@ use App\Enums\MarketActivityStatus;
 use App\Enums\PlanAudience;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Plan;
+use App\Models\PlanEnd;
 use App\Models\User;
 use App\Notifications\ListingsUnpublishedNotification;
 use App\Services\Media\MediaVisibilityService;
 use App\Services\Subscription\FeatureGateService;
+use App\Services\Subscription\PlanCoverageService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
 
 class ListingQuotaService
@@ -27,6 +30,7 @@ class ListingQuotaService
         private FeatureGateService $featureGate,
         private ListingTakedownService $takedown,
         private MediaVisibilityService $mediaVisibility,
+        private PlanCoverageService $coverage,
     ) {}
 
     public function assertCanPublish(User $agent): void
@@ -62,9 +66,11 @@ class ListingQuotaService
         );
     }
 
-    private function freePlanLimit(): int
+    public function freeLimit(): ?int
     {
-        return $this->limitFromPlan($this->freePlan());
+        $limit = $this->limitFromPlan($this->freePlan());
+
+        return $limit === self::UNLIMITED ? null : $limit;
     }
 
     private function limitFromPlan(?Plan $plan): int
@@ -108,7 +114,16 @@ class ListingQuotaService
                 $this->featureGate->flush();
             });
 
+        $this->duePlanEnds()->update(['closed_at' => now()]);
+
         return $swept;
+    }
+
+    private function duePlanEnds(): Builder
+    {
+        return PlanEnd::query()
+            ->whereNull('closed_at')
+            ->where('comes_down_on', '<=', $this->coverage->today()->toDateString());
     }
 
     private function sweepAgent(User $agent): bool
@@ -123,33 +138,29 @@ class ListingQuotaService
             return false;
         }
 
-        $uuids = DB::transaction(function () use ($agent): array {
-            $uuids = $this->takedown->returnLiveListingsToDraft($agent);
+        return DB::transaction(function () use ($agent, $limit): bool {
+            $drafted = count($this->takedown->returnExtraListingsToDraft($agent, $limit));
+
+            if ($drafted === 0) {
+                return false;
+            }
+
             $this->mediaVisibility->syncForAgent($agent->id);
 
-            return $uuids;
+            $end = $this->duePlanEnds()->where('user_id', $agent->id)->latest('comes_down_on')->first();
+            $end?->update(['kept_count' => $limit, 'drafted_count' => $drafted, 'closed_at' => now()]);
+
+            $agent->notify(new ListingsUnpublishedNotification($drafted, $limit, $end?->kind, $end?->name));
+
+            return true;
         });
-
-        if ($uuids === []) {
-            return false;
-        }
-
-        $agent->notify(new ListingsUnpublishedNotification(count($uuids), $limit));
-
-        return true;
     }
 
     public function listingsAtRiskOnLapse(User $agent): int
     {
-        $freeLimit = $this->freePlanLimit();
+        $freeLimit = $this->freeLimit();
 
-        if ($freeLimit === self::UNLIMITED) {
-            return 0;
-        }
-
-        $active = $this->activeListingCount($agent);
-
-        return $active > $freeLimit ? $active : 0;
+        return $freeLimit === null ? 0 : max(0, $this->activeListingCount($agent) - $freeLimit);
     }
 
     private function freePlan(): ?Plan

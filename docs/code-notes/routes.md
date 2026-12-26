@@ -194,8 +194,13 @@ never evicts (#201), and deploy check 9 refuses to pass until it doesn't.
 
 **`Schedule::command('subscriptions:check-expiring')->dailyAt('09:00')->withoutOverlapping();`**
 
-Daily 09:00 UTC — fire SubscriptionExpiring events for paid subscriptions
-ending in the next 3 days. Phase 10 will subscribe a notification listener.
+Daily 09:00 UTC — fire SubscriptionExpiring events for paid renter subscriptions
+ending in the next 3 days.
+
+**`Schedule::command('plans:remind-ending')->dailyAt('09:00')->withoutOverlapping();`**
+
+Daily 09:00 UTC, after the nightly check. An agent whose listings came down that night
+is no longer covered, so they get no late reminder (#301).
 
 **`Schedule::command('visits:process-confirmations')->dailyAt('02:00')->withoutOverlapping();`**
 
@@ -209,9 +214,9 @@ become EXPIRED (audit #51). Bookkeeping only; entitlement is time-based and
 unaffected. Runs before the quota sweep so anything reading status downstream
 sees honest state.
 
-**`Schedule::command('listings:enforce-quota')->dailyAt('04:00')->withoutOverlapping();`**
+**`Schedule::command('listings:enforce-quota')->dailyAt(config('subscription.sweep_time'))->withoutOverlapping();`**
 
-Daily 04:00 UTC — return over-limit agents' live listings to draft (#101).
+Daily 04:00 UTC by default — return over-limit agents' extra listings to draft (#101, #301).
 Its own slot rather than alongside the 02:00 job: this one reads plan state and
 writes listings, and there is no reason to contend with trust-score recomputes.
 Ahead of the 09:00 expiry reminder so an agent is never warned about listings

@@ -196,6 +196,7 @@ class FeatureGateService
             ->whereNull('plans.deleted_at')
             ->whereNull('user_subscriptions.deleted_at')
             ->orderByDesc('plans.tier_rank')
+            ->orderByDesc('user_subscriptions.ends_at')
             ->with('plan')
             ->first();
 
@@ -212,6 +213,7 @@ class FeatureGateService
             ->whereNull('plans.deleted_at')
             ->whereNull('user_grants.deleted_at')
             ->orderByDesc('plans.tier_rank')
+            ->orderByDesc('user_grants.expires_at')
             ->with('plan')
             ->first();
 
@@ -223,7 +225,7 @@ class FeatureGateService
             return null;
         }
 
-        usort($candidates, fn (array $a, array $b): int => $b['plan']->tier_rank <=> $a['plan']->tier_rank);
+        usort($candidates, fn (array $a, array $b): int => [$b['plan']->tier_rank, $b['ends_at']->getTimestamp()] <=> [$a['plan']->tier_rank, $a['ends_at']->getTimestamp()]);
 
         return $candidates[0];
     }

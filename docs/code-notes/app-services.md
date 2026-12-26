@@ -850,13 +850,13 @@ Widening it globally is a separate decision.
 
 Note what falls out of this for free: during grace the agent keeps the lapsed
 plan's allowance, and when grace closes they drop to the free allowance —
-listings already live stay live (nothing is retroactively unpublished), but
-they cannot publish again until they are back under the limit.
+the nightly check returns the extra listings to draft, and they cannot publish
+again until they are back under the limit.
 
-**`freePlanLimit()`**
+**`freeLimit()`**
 
 The free tier's allowance — what an agent drops to once every paid plan and
-its grace window are behind them.
+its grace window are behind them. Null means unlimited.
 
 **`limitFromPlan()`**
 
@@ -868,7 +868,7 @@ whereas both callers here have already decided which plan they mean.
 
 **`sweepOverLimitAgents()`**
 
-Return every over-limit agent's live listings to draft, and tell them.
+Return the extra listings of every over-limit agent to draft, and tell them.
 
 **The condition is "active listings > current limit", not "plan expired".**
 The over-limit state has two causes — a lapsed plan, and an admin lowering an
@@ -880,7 +880,7 @@ stops being current (audit #51). `subscriptions:check-expiring` fires *before*
 expiry as a reminder; nothing fires at expiry or at grace-close. Hence a
 scheduled sweep.
 
-Naturally idempotent: after a sweep the agent's active count is 0, so the
+Naturally idempotent: after a sweep the agent is exactly at the limit, so the
 condition cannot match again until they republish. Proven by test rather than
 assumed.
 
@@ -900,6 +900,11 @@ container singleton, so its cache is unbounded across a sweep of
 every agent on the platform. Flushing per chunk keeps peak memory
 proportional to the chunk rather than to the agent count.
 
+**`$this->duePlanEnds()->update(['closed_at' => now()]);`**
+
+An agent who lost nothing gets a closed row too. An open one could be blamed
+months later, when an admin lowers the free limit.
+
 **`sweepAgent()`**
 
 - Returns whether this agent was over the limit and swept
@@ -915,11 +920,6 @@ How many listings an agent would lose if their plan lapsed right now.
 Feeds the expiry reminder so the warning reaches only agents who would
 actually lose something — a blanket warning is noise for the majority, who
 are already inside the free allowance and lose nothing.
-
-**`return $active > $freeLimit ? $active : 0;`**
-
-All of them come down, not the excess — so the number at risk is the
-full live count, not the overshoot.
 
 **`freePlan()`**
 
@@ -1115,6 +1115,14 @@ the loop-and-save alternative would be one query per listing.
 DRAFT rather than ARCHIVED: draft already means "not visible, still owned,
 publishable again", so the reversal needs no new mechanism and ARCHIVED stays
 reserved for the terminal ban path.
+
+**`returnExtraListingsToDraft()`**
+
+Keeps the best listings up to the limit (#301, decided 2026-12-26). It locks the
+agent first, then the properties, in the same order as publishing: another order
+could deadlock. The ranking is read after the locks, so a listing published in
+between is counted. `returnLiveListingsToDraft()` still takes everything, for a
+revoked right to publish.
 
 **`if ($uuids !== []) {`**
 
@@ -2425,7 +2433,8 @@ declare the feature.
 
 Pulls the highest-tier currently-active plan from subscriptions + grants.
 Each table is queried independently (instead of a SQL UNION) so we can
-return both the resolved plan and the underlying record's expiry.
+return both the resolved plan and the underlying record's expiry. Between two
+records of the same tier, the later end wins: the agent keeps the plan until then.
 
 **`resolveMostRecentlyExpired()`**
 
@@ -2850,3 +2859,51 @@ The second sign-in step of admins (#295): a six-digit code from an authenticator
 - A reset does not clear the hourly limit. Someone with the password can use it up, so change the password as well.
 - `reset()` also deletes every session, because a lost phone may still be signed in.
 - **Known limit:** until an admin turns the protection on, whoever holds the password can turn it on instead. The email sent at that moment is the warning. New admins should do it right after they get the role.
+
+## `app/Services/Listing/LiveListingRanking.php`
+
+Which listings an agent keeps when the plan ends: their own choice, then the most
+saved, the most visit requests, the newest publication.
+
+Only other people count, and each person counts once per listing. Otherwise an
+agent could push up a listing by saving it or by booking visits. A cancelled
+visit still counts, because it shows interest. A listing published before
+2026-12-26 has no publication date, so its creation date is used.
+
+## `app/Services/Listing/KeptListingsService.php`
+
+The agent's own choice, saved as `kept_at` on the listing. A choice only counts
+while the listing is online, and publishing clears it, so an old choice never comes
+back. A partial choice is completed by the ranking. The update skips the model
+events, because the public catalogue doesn't show the choice.
+
+`planEnd()` and `lastPlanEnd()` feed the message above "Mes annonces". The second
+one is shown for `subscription.end_notice_days` days, and only when listings really
+went to draft.
+
+## `app/Services/Subscription/PlanCoverageService.php`
+
+The one place that says until when an agent is covered. It looks at every
+subscription and offer of a paid agent plan and takes the latest end. A cancelled
+subscription doesn't count before its end, as in `FeatureGateService`.
+
+`effectiveUntil()` answers another question: when the best plan of today ends. With
+two different plans the two dates can differ. Every agent plan above the free one
+allows unlimited listings today. If one gets a lower number, an agent could lose
+listings when the best plan ends, before the date given here.
+
+## `app/Services/Subscription/PlanCoverage.php`
+
+The dates an agent reads. The last day is the day of the last second covered, in
+Douala: a promotion that ends at midnight on 30 June has 30 June as its last day.
+`comesDownOn()` is the day of the first nightly check after the extra days, so the
+emails announce the day it really happens.
+
+## `app/Services/Subscription/PlanEndReminderService.php`
+
+`plan_ends` holds one row per agent and per day the listings come down.
+`reminded_days` is the smallest reminder already sent. This gives three rules
+without other bookkeeping: a second run sends nothing, a server stopped for a day
+sends the missed reminder with the real number of days left, and a new end date
+starts a new row. An agent within the free limit gets one email only, but is warned
+again if they go over it later.

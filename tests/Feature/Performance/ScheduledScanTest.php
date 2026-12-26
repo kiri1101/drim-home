@@ -92,7 +92,7 @@ it('processes every overdue visit across the scan', function () {
 });
 
 it('dispatches one expiry event per subscription in the window', function () {
-    $plan = Plan::query()->firstOrFail();
+    $plan = Plan::query()->where('slug', 'renter-explorer')->firstOrFail();
 
     UserSubscription::factory()->count(4)->create([
         'plan_id' => $plan->id,

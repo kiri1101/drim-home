@@ -4,6 +4,19 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-26] A fair end for promotions and subscriptions (#301, step 1)
+
+**Scope:** `LiveListingRanking`, `KeptListingsService`, `PlanCoverage`, `PlanCoverageService`, `PlanEndReminderService`, `PlanEndingNotification`, `plans:remind-ending`, `plan_ends` (all new), `ListingQuotaService`, `ListingTakedownService`, `FeatureGateService`, `ListingController`, `ListingsUnpublishedNotification`.
+
+- The nightly check keeps the best listings up to the limit instead of unpublishing them all: the agent's choice, then the most saved, the most visit requests, the newest.
+- `PUT /my-listings/kept` saves the choice. `GET /my-listings` says what ends and when, what happened last, and the interest in each listing.
+- Reminders go out 14, 7, 3 and 1 days before listings come down, for promotions, offers and subscriptions. One email if nothing changes for the agent.
+- Fixed: with two offers of the same plan, the end date shown could be the earlier one.
+- `subscriptions:check-expiring` now covers renters only. Tests that expected every listing to come down follow the new rule.
+- Found: saving a listing again after removing it fails (#312, not fixed here).
+
+---
+
 ## [2026-12-25] Editing and revoking wait for a publish in progress (#307, #308)
 
 **Scope:** `ListingService`, `PropertyService`, `AgentPublishingService`, `PhotoVisibilityRaceTest`, `CatalogueInvalidationTest`.

@@ -15,11 +15,13 @@ Schedule::command('geoip:update')->tuesdays()->at('03:00')->withoutOverlapping()
 
 Schedule::command('subscriptions:check-expiring')->dailyAt('09:00')->withoutOverlapping();
 
+Schedule::command('plans:remind-ending')->dailyAt('09:00')->withoutOverlapping();
+
 Schedule::command('visits:process-confirmations')->dailyAt('02:00')->withoutOverlapping();
 
 Schedule::command('subscriptions:expire-lapsed')->dailyAt('03:00')->withoutOverlapping();
 
-Schedule::command('listings:enforce-quota')->dailyAt('04:00')->withoutOverlapping();
+Schedule::command('listings:enforce-quota')->dailyAt(config('subscription.sweep_time'))->withoutOverlapping();
 
 Schedule::command('media:settle-files')->hourlyAt(20)->withoutOverlapping();
 

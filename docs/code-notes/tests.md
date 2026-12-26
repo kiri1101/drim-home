@@ -1035,9 +1035,9 @@ three days earlier, who did nothing, is a different situation entirely. The
 expiry reminder already reaches the right people at roughly the right time, so
 it carries the warning rather than a new notification competing with it.
 
-**`expect($notification->toArray($agent)['listings_at_risk'])->toBe(5);`**
+**`expect($notification->toArray($agent)['listings_at_risk'])->toBe(3);`**
 
-5 live, free allowance 2 — all 5 come down, so that is the number to state.
+5 live, free allowance 2: the 3 extra ones come down.
 
 **`$subscription = UserSubscription::factory()->create([`**
 
@@ -3210,3 +3210,13 @@ An S3 bucket held in memory. `Storage::fake()` gives a local folder, where
 `path()` returns a file that can be opened, so it hides exactly the mistakes
 that break R2. Here Laravel's real S3 code runs, and only the network is
 replaced. `writesAllowed` makes later saves fail; `bytesSent` cuts files short.
+
+## `tests/Feature/Listing/KeepBestListingsTest.php`
+
+Each ranking rule has a listing that another rule would put first, so removing one rule
+changes the result.
+
+## `tests/Feature/Subscription/PlanEndReminderTest.php`
+
+The dates are counted by hand from the example the user approved: the last day is
+30 June, seven more days, and the listings come down on 8 July.

@@ -4,6 +4,18 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-26] A fair end for promotions and subscriptions (#301, step 1)
+
+### TL;DR
+
+**Two migrations, four optional variables.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
+
+- Agents get new emails. The scheduler, the queue worker and the mailer must be running.
+- New variables, all with a default: `SUBSCRIPTION_REMINDER_DAYS`, `SUBSCRIPTION_END_NOTICE_DAYS`, `SUBSCRIPTION_SWEEP_TIME`, `SUBSCRIPTION_TIMEZONE`.
+- Going back to the previous version is safe: only columns and a table are added.
+
+---
+
 ## [2026-12-25] Editing and revoking wait for a publish in progress (#307, #308)
 
 No migration and no new variable. An edit sent while the same listing goes live is refused with `CONTENT_IS_PUBLISHED`.

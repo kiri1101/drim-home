@@ -1185,3 +1185,14 @@ seeder creates both types.
 
 Set while a photo's files still have to follow its listing (#303). The partial
 index holds only waiting photos, so the hourly sweep never scans the table.
+
+## `database/migrations/2026_12_26_090000_add_kept_and_published_dates_to_market_activities.php`
+
+`published_at` is the last publication, `kept_at` the agent's choice to keep the
+listing when the plan ends. Both stay empty for existing listings. The ranking then
+uses the creation date.
+
+## `database/migrations/2026_12_26_090100_create_plan_ends_table.php`
+
+One row per agent and per day the listings come down: which reminder was sent, and
+how many listings stayed or went to draft.
