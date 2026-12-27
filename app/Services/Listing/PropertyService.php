@@ -57,7 +57,10 @@ class PropertyService
     public function delete(Property $property): void
     {
         DB::transaction(function () use ($property): void {
-            $this->lockUnlessLive($property)->delete();
+            $locked = $this->lockUnlessLive($property);
+
+            $locked->marketActivities()->get()->each->delete();
+            $locked->delete();
         });
     }
 

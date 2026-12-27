@@ -11,6 +11,7 @@ enum VerificationAction: string
     case REJECTED = 'rejected';
     case RESUBMITTED = 'resubmitted';
     case VIEWED = 'viewed';
+    case WITHDRAWN = 'withdrawn';
 
     public function label(): string
     {
@@ -20,6 +21,7 @@ enum VerificationAction: string
             self::REJECTED => 'Rejected',
             self::RESUBMITTED => 'Resubmitted',
             self::VIEWED => 'Viewed',
+            self::WITHDRAWN => 'Withdrawn',
         };
     }
 }

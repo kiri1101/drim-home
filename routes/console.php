@@ -25,6 +25,8 @@ Schedule::command('subscriptions:expire-lapsed')->dailyAt('03:00')->withoutOverl
 
 Schedule::command('listings:enforce-quota')->dailyAt(config('subscription.sweep_time'))->withoutOverlapping();
 
+Schedule::command('data:erase-expired')->dailyAt(config('retention.time'))->withoutOverlapping();
+
 Schedule::command('media:settle-files')->hourlyAt(20)->withoutOverlapping();
 
 Schedule::job(new DiscardAbandonedPhotoCopies)->hourlyAt(25);

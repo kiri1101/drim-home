@@ -5,6 +5,7 @@ declare(strict_types=1);
 use App\Models\Amenity;
 use App\Models\AmenityCategory;
 use App\Models\Location;
+use App\Models\MarketActivity;
 use App\Models\Property;
 use App\Models\PropertyType;
 use App\Models\User;
@@ -180,6 +181,18 @@ it('deletes a property', function () {
 
     $response->assertNoContent();
     $this->assertSoftDeleted('properties', ['id' => $property->id]);
+});
+
+it('deletes the draft and archived listings of a deleted property', function () {
+    $agent = createAgent();
+    $property = Property::factory()->create(['owner_id' => $agent->id]);
+    $listings = collect(['draft', 'archived'])->map(fn (string $status) => MarketActivity::factory()->create(['property_id' => $property->id, 'user_id' => $agent->id, 'status' => $status]));
+    $other = MarketActivity::factory()->create(['user_id' => $agent->id, 'status' => 'draft']);
+
+    $this->actingAs($agent)->deleteJson("/api/v1/properties/{$property->uuid}")->assertNoContent();
+
+    expect(MarketActivity::pluck('id')->all())->toBe([$other->id])
+        ->and($listings)->toHaveCount(2);
 });
 
 it('forbids deleting another agents property', function () {

@@ -67,6 +67,15 @@
         <env name="AGREEMENT_TERMS_VERSION" value="provisoire-1"/>
         <env name="AGREEMENT_PRIVACY_VERSION" value="provisoire-1"/>
         <env name="AGREEMENT_IDENTITY_VERSION" value="provisoire-1"/>
+        <env name="RETENTION_ENABLED" value="false"/>
+        <env name="RETENTION_TIME" value="01:30"/>
+        <env name="RETENTION_IDENTITY_PHOTO_DAYS" value="30"/>
+        <env name="RETENTION_DELETED_DAYS" value="30"/>
+        <env name="RETENTION_VISIT_POSITION_DAYS" value="90"/>
+        <env name="RETENTION_CHAT_DAYS" value="730"/>
+        <env name="RETENTION_NOTIFICATION_DAYS" value="365"/>
+        <env name="RETENTION_IDENTITY_LOG_IP_DAYS" value="365"/>
+        <env name="RETENTION_PAYMENT_DAYS" value="3653"/>
         <env name="SLOW_QUERY_THRESHOLD_MS" value="60000"/>
         <env name="QUERY_BUDGET_MS" value="600000"/>
         <env name="SANCTUM_TOKEN_TTL_MINUTES" value="43200"/>

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use App\Models\IdentityVerification;
 use App\Models\User;
+use App\Services\Verification\IdentityPhotos;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -215,6 +216,27 @@ it('blocks resubmission during cooldown', function () {
 
     $response->assertUnprocessable()
         ->assertJsonPath('code', 'VERIFICATION_COOLDOWN');
+});
+
+it('counts a withdrawn request as an attempt', function () {
+    Storage::fake(config('verification.disk'));
+    $user = User::factory()->create();
+    $documents = fn (): array => [
+        'document_type' => 'cni',
+        'document_number' => '123456789',
+        'document_file' => UploadedFile::fake()->image('cni.jpg'),
+        'document_back_file' => UploadedFile::fake()->image('cni-back.jpg'),
+        'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
+    ];
+
+    foreach (range(1, config('verification.max_attempts')) as $attempt) {
+        $this->actingAs($user)->postJson('/api/v1/verification', $documents())
+            ->assertCreated()->assertJsonPath('data.attempt_number', $attempt);
+        app(IdentityPhotos::class)->eraseAllOf($user);
+    }
+
+    $this->actingAs($user)->postJson('/api/v1/verification', $documents())
+        ->assertUnprocessable()->assertJsonPath('code', 'MAX_VERIFICATION_ATTEMPTS');
 });
 
 it('blocks submission after max attempts reached', function () {

@@ -151,7 +151,7 @@ class ChatService
         try {
             $file?->store("chat/{$conversation->uuid}", config('chat.disk'));
 
-            $message = $conversation->messages()->create([
+            $message = $this->addMessage($conversation, [
                 'sender_id' => $user->id,
                 'type' => $type,
                 'body' => $data['body'] ?? null,
@@ -164,8 +164,6 @@ class ChatService
 
             throw $failure;
         }
-
-        $conversation->touch();
 
         $message->load('sender');
 
@@ -204,17 +202,25 @@ class ChatService
 
     public function sendSystemMessage(Conversation $conversation, string $body): Message
     {
-        $message = $conversation->messages()->create([
+        $message = $this->addMessage($conversation, [
             'sender_id' => null,
             'type' => MessageType::SYSTEM,
             'body' => $body,
         ]);
 
-        $conversation->touch();
-
         event(new MessageSent($message));
 
         return $message;
+    }
+
+    private function addMessage(Conversation $conversation, array $attributes): Message
+    {
+        return DB::transaction(function () use ($conversation, $attributes): Message {
+            Conversation::query()->whereKey($conversation->id)->lockForUpdate()->firstOrFail(['id']);
+            $conversation->touch();
+
+            return $conversation->messages()->create($attributes);
+        });
     }
 
     private function ensureParticipant(Conversation $conversation, User $user): ConversationParticipant

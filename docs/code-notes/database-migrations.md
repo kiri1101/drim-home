@@ -1212,3 +1212,19 @@ When the start email of a promotion was handled. Only promotions use it.
 The index on `(user_id, document, id)` serves the only question asked: the newest line of one person for each document.
 
 The trigger refuses every update and every direct delete. A delete that comes from the account's foreign key runs inside another trigger (`pg_trigger_depth() > 1`), so removing an account still removes its lines.
+
+## `database/migrations/2026_12_27_100000_let_identity_photos_be_erased.php`
+
+The paths can be empty once the photos are erased. `photos_due_at` marks photos that must go
+before their normal period, because the person took back their agreement. Going back writes an
+empty text in the paths that were erased: the photos themselves can't come back.
+
+## `database/migrations/2026_12_27_100100_drop_photo_positions_from_media.php`
+
+Nothing read these two columns. Dropping them also erases the positions already stored, which
+was approved with #322. Going back brings the columns back empty.
+
+## `database/migrations/2026_12_27_100200_delete_listings_of_deleted_properties.php`
+
+Properties deleted before #285 left their drafts behind, and a property with a listing is never
+erased. The drafts get today's date, so they stay the full period. Going back changes nothing.

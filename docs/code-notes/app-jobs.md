@@ -82,3 +82,9 @@ a duplicate job rewrites identical bytes rather than corrupting anything.
 One batch each, then the job queues itself for the next one. Both can run twice without
 harm: a grant is given once, and an email is recorded before it is queued. If they fail,
 the hourly task and the daily reminders finish the work.
+
+## `app/Jobs/EraseIdentityPhotos.php`
+
+Sent when a person takes back their agreement about identity documents. It carries the row
+number and no path. If every try fails, the daily task finishes the work, because
+`photos_due_at` is already set. It uses the same waiting times as the deletion of photo files.

@@ -331,6 +331,26 @@ it('keeps no identity agreement when the documents are refused', function () {
         ->and(Storage::disk(config('verification.disk'))->allFiles())->toBe([]);
 });
 
+it('erases the identity photos and withdraws a waiting request when the agreement is taken back', function () {
+    Storage::fake(config('verification.disk'));
+    $disk = Storage::disk(config('verification.disk'));
+    $user = User::factory()->create();
+    $approved = IdentityVerification::factory()->approved()->create(['user_id' => $user->id, 'selfie_path' => 'verifications/a.jpg']);
+    $waiting = IdentityVerification::factory()->pending()->create(['user_id' => $user->id, 'selfie_path' => 'verifications/b.jpg']);
+    $other = IdentityVerification::factory()->pending()->create(['selfie_path' => 'verifications/c.jpg']);
+    collect(['a', 'b', 'c'])->each(fn (string $name) => $disk->put("verifications/{$name}.jpg", 'photo'));
+    recordAgreements($user, currentAgreements(['identity' => 'identity-3']));
+
+    $this->actingAs($user)->deleteJson('/api/v1/auth/agreements/identity')->assertOk();
+
+    expect($disk->allFiles())->toBe(['verifications/c.jpg'])
+        ->and($approved->fresh()->status->value)->toBe('approved')
+        ->and($approved->fresh()->selfie_path)->toBeNull()
+        ->and($waiting->fresh()->trashed())->toBeTrue()
+        ->and($waiting->auditLogs()->sole()->action->value)->toBe('withdrawn')
+        ->and($other->fresh()->selfie_path)->not->toBeNull();
+});
+
 it('takes identity documents only with their own agreement', function (?string $version, bool $accepted) {
     Storage::fake(config('verification.disk'));
     $user = User::factory()->create();

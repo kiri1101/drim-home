@@ -65,11 +65,7 @@ class MediaPipeline
         ];
 
         if ($media->original_path === null) {
-            $gps = $this->exif->read($source);
-
-            $attributes['exif_lat'] = $gps['lat'];
-            $attributes['exif_long'] = $gps['long'];
-            $attributes['exif_captured_at'] = $gps['captured_at'];
+            $attributes['exif_captured_at'] = $this->exif->capturedAt($source);
         }
 
         $this->writeDerivatives(

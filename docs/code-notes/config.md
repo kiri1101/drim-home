@@ -589,3 +589,7 @@ waiting behind.
 ## `config/agreements.php`
 
 A version that starts with `provisoire`, or is empty, marks a text that isn't final. `app:verify-production-safety` refuses it, and also refuses `AGREEMENTS_REQUIRED=false`.
+
+## `config/retention.php`
+
+The periods approved for #322 on 2026-12-27. `docs/environment.md` explains each one.

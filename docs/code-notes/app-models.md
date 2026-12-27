@@ -81,7 +81,6 @@ Latest message for conversation list previews.
 - `$sharpness`: variance of the Laplacian; unitless, content-dependent
 - `$concealed_at`: since when the photo is hidden: from its upload (#306), or from the moment its listing came down (#113). Empty while it may be public
 - `$original_path`: where the metadata-free archival copy lives on the private disk
-- `$exif_lat`: GPS lifted out of EXIF before it was stripped (#114); never a public signal
 
 **`isProcessed()`**
 
