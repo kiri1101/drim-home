@@ -11,14 +11,20 @@ use Symfony\Component\HttpFoundation\Response;
 
 class EnsureAgreements
 {
+    public const string ONCE_VERIFIED = 'once-verified';
+
     public function __construct(private AgreementService $agreements) {}
 
-    public function handle(Request $request, Closure $next): Response
+    public function handle(Request $request, Closure $next, ?string $when = null): Response
     {
         $user = $request->user();
 
         if (! $user) {
             return response()->json(['message' => 'Unauthenticated.'], 401);
+        }
+
+        if ($when === self::ONCE_VERIFIED && ! $user->hasVerifiedEmail()) {
+            return $next($request);
         }
 
         $needed = $this->agreements->neededFrom($user);

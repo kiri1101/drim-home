@@ -120,10 +120,10 @@ Route::prefix('v1')->group(function () {
             ->middleware('throttle:sensitive');
 
         Route::post('/email/change', [EmailChangeController::class, 'request'])
-            ->middleware('throttle:sensitive');
+            ->middleware(['agreements:once-verified', 'throttle:sensitive']);
 
         Route::post('/password/set', [PasswordController::class, 'set'])
-            ->middleware('throttle:sensitive');
+            ->middleware(['agreements', 'throttle:sensitive']);
     });
 
     Route::middleware(['auth:sanctum', 'active', 'throttle:api', 'verified.email', 'agreements'])->group(function () {

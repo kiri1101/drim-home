@@ -4,14 +4,20 @@ declare(strict_types=1);
 
 use App\Http\Middleware\EnsureAgreements;
 use App\Models\Agreement;
+use App\Models\IdentityVerification;
 use App\Models\Role;
 use App\Models\User;
+use App\Services\Agreement\AgreementService;
 use App\Services\Auth\OAuthStateService;
 use Database\Seeders\RoleSeeder;
 use Illuminate\Auth\Middleware\Authenticate;
+use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Routing\Route;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
@@ -187,7 +193,6 @@ it('covers every signed-in route except the ones people need before agreeing', f
             'POST api/v1/auth/email/resend',
             'POST api/v1/auth/logout',
             'POST api/v1/auth/logout-everywhere',
-            'POST api/v1/auth/password/set',
         ]);
 });
 
@@ -262,6 +267,68 @@ it('never changes or deletes a recorded agreement', function () {
     expect(fn () => Agreement::sole()->update(['version' => 'terms-2']))->toThrow(LogicException::class)
         ->and(fn () => Agreement::sole()->delete())->toThrow(LogicException::class)
         ->and(Agreement::sole()->version)->toBe('terms-1');
+});
+
+it('records an agreement once when two requests arrive together', function () {
+    $user = User::factory()->create();
+    $waited = false;
+
+    DB::listen(function (QueryExecuted $query) use ($user, &$waited): void {
+        if (! $waited && str_contains($query->sql, 'from "users"') && str_contains($query->sql, 'for update')) {
+            $waited = true;
+            recordAgreements($user, ['terms' => 'terms-2']);
+        }
+    });
+
+    app(AgreementService::class)->record($user, ['terms' => 'terms-2']);
+
+    expect($waited)->toBeTrue()->and(Agreement::count())->toBe(1);
+});
+
+it('keeps recorded agreements safe from direct queries, until the account goes', function () {
+    $user = User::factory()->create();
+    recordAgreements($user, ['terms' => 'terms-1']);
+
+    expect(fn () => DB::transaction(fn () => Agreement::query()->update(['version' => 'terms-2'])))->toThrow(QueryException::class)
+        ->and(fn () => DB::transaction(fn () => Agreement::query()->delete()))->toThrow(QueryException::class)
+        ->and(Agreement::sole()->version)->toBe('terms-1');
+
+    DB::table('users')->where('id', $user->id)->delete();
+
+    expect(Agreement::count())->toBe(0);
+});
+
+it('lets someone who has not agreed correct an unconfirmed address only', function () {
+    Notification::fake();
+    $confirmed = User::factory()->create(['password' => 'password123']);
+    $unconfirmed = User::factory()->unverified()->create(['password' => 'password123']);
+
+    $this->actingAs($confirmed)->postJson('/api/v1/auth/email/change', ['email' => 'new@example.com', 'password' => 'password123'])
+        ->assertForbidden()
+        ->assertJsonPath('code', 'AGREEMENTS_REQUIRED');
+    $this->actingAs($unconfirmed)->postJson('/api/v1/auth/email/change', ['email' => 'right@example.com', 'password' => 'password123'])
+        ->assertAccepted();
+
+    expect($confirmed->fresh()->pending_email)->toBeNull()
+        ->and($unconfirmed->fresh()->pending_email)->toBe('right@example.com');
+});
+
+it('keeps no identity agreement when the documents are refused', function () {
+    Storage::fake(config('verification.disk'));
+    $user = User::factory()->create();
+    recordAgreements($user, currentAgreements());
+    IdentityVerification::creating(fn () => throw new RuntimeException('database down'));
+
+    $this->actingAs($user)->postJson('/api/v1/verification', [
+        'document_type' => 'passport',
+        'document_number' => '123456789',
+        'document_file' => UploadedFile::fake()->image('passport.jpg'),
+        'selfie_file' => UploadedFile::fake()->image('selfie.jpg'),
+        'identity_agreement' => 'identity-3',
+    ])->assertServerError();
+
+    expect(Agreement::where('document', 'identity')->count())->toBe(0)
+        ->and(Storage::disk(config('verification.disk'))->allFiles())->toBe([]);
 });
 
 it('takes identity documents only with their own agreement', function (?string $version, bool $accepted) {

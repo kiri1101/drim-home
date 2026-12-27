@@ -1488,7 +1488,9 @@ The superadmin can't reset their own account here: a stolen session could then r
 
 On every signed-in route, broadcasting included, except a short list named in `AgreementsTest`, which fails when a new route forgets the rule.
 
-Some of the open routes are there to read the texts, agree, or sign out. The others are the email, password and sessions of the account. They stay open on purpose: someone who refuses new terms must still be able to correct a wrong address or lock a thief out.
+The open routes are there to read the texts, agree, confirm the address, sign out, and close sessions. Someone who refuses new terms can still lock a thief out: closing sessions and "forgot password" need no agreement.
+
+`agreements:once-verified` on `/auth/email/change` lets an unconfirmed account correct a mistyped address, because it can do nothing else until the address is confirmed.
 
 While `AGREEMENTS_REQUIRED` is off, it reads nothing from the database.
 

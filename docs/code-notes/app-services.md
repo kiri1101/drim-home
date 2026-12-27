@@ -3029,6 +3029,8 @@ An agreement counts when the newest line for that document is "given" and carrie
 
 Agreements sent by someone whose Google account already exists here are recorded too: the client can't know in advance which case it is.
 
+`record()` locks the person's row first, so two requests sent together record the agreement once.
+
 Staff never need to agree: the admin app has no screen for these texts. The role is read only when something is missing, so ordinary requests don't pay for it.
 
 Changing a version makes everyone agree again. Change it only when the meaning of the text changes, not for a typing mistake.

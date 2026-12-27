@@ -61,6 +61,8 @@ class AgreementService
         }
 
         DB::transaction(function () use ($user, $accepted): void {
+            User::query()->whereKey($user->id)->lockForUpdate()->first(['id']);
+
             $latest = $this->latest($user);
 
             foreach ($accepted as $name => $version) {
