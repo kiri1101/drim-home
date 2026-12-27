@@ -4,6 +4,17 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-26] A record of what people agree to (#302, step 1)
+
+**Scope:** `Agreement`, `AgreementService`, `AgreementController`, `EnsureAgreements`, `ValidatesAgreements`, `config/agreements.php` (all new), sign-up and Google sign-up, identity documents, `UserResource`, `VerifyProductionSafety`.
+
+- Sign-up, Google sign-up and identity documents record which text was accepted, which version and when. An old version is refused.
+- Existing accounts agree before going on. `agreements_needed` in the account tells the client app which texts to show.
+- `GET /agreements` lists the texts. `GET`, `POST` and `DELETE /auth/agreements` show, give and take back an agreement.
+- Everything is off until `AGREEMENTS_REQUIRED=true`.
+
+---
+
 ## [2026-12-26] Two email fixes after the promotion rehearsal (#319, #320)
 
 **Scope:** `PlanEndingNotification`, `lang/fr/notifications.php`, `resources/views/vendor/mail/{html,text}/message.blade.php` (new).

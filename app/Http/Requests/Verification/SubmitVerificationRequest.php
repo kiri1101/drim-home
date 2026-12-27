@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Http\Requests\Verification;
 
+use App\Enums\AgreementDocument;
 use App\Enums\DocumentType;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
@@ -29,6 +30,11 @@ class SubmitVerificationRequest extends FormRequest
             ],
 
             'selfie_file' => ['required', 'file', 'mimes:jpg,jpeg,png', 'max:5120'],
+
+            'identity_agreement' => [
+                Rule::requiredIf((bool) config('agreements.required')),
+                'nullable', 'string', Rule::in([AgreementDocument::IDENTITY->version()]),
+            ],
         ];
     }
 }

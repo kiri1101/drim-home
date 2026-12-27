@@ -63,6 +63,10 @@
         <env name="SUBSCRIPTION_PROMOTION_BATCH" value="200"/>
         <env name="SUBSCRIPTION_PROMOTION_MAX_DAYS" value="731"/>
         <env name="SUBSCRIPTION_TIMEZONE" value="Africa/Douala"/>
+        <env name="AGREEMENTS_REQUIRED" value="false"/>
+        <env name="AGREEMENT_TERMS_VERSION" value="provisoire-1"/>
+        <env name="AGREEMENT_PRIVACY_VERSION" value="provisoire-1"/>
+        <env name="AGREEMENT_IDENTITY_VERSION" value="provisoire-1"/>
         <env name="SLOW_QUERY_THRESHOLD_MS" value="60000"/>
         <env name="QUERY_BUDGET_MS" value="600000"/>
         <env name="SANCTUM_TOKEN_TTL_MINUTES" value="43200"/>

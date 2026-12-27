@@ -585,3 +585,7 @@ interruption; the registry decides what qualifies, not this setting.
 Fail fast. A push service that is slow is a push service that is having a
 bad day, and this runs inside a queued job that other notifications are
 waiting behind.
+
+## `config/agreements.php`
+
+A version that starts with `provisoire`, or is empty, marks a text that isn't final. `app:verify-production-safety` refuses it, and also refuses `AGREEMENTS_REQUIRED=false`.

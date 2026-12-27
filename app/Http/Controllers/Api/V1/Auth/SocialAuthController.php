@@ -37,6 +37,7 @@ class SocialAuthController extends Controller
             $request->validated('device_name'),
             $request->userAgent(),
             TrustedDevice::idFrom($request),
+            $request->validated('agreements') ?? [],
         );
 
         return response()->json([

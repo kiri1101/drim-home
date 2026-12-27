@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureActiveAccount;
 use App\Http\Middleware\EnsureAgentApproved;
+use App\Http\Middleware\EnsureAgreements;
 use App\Http\Middleware\EnsureEmailVerified;
 use App\Http\Middleware\EnsureIdVerified;
 use App\Http\Middleware\EnsureRole;
@@ -22,7 +23,7 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withBroadcasting(__DIR__.'/../routes/channels.php', [
         'prefix' => 'api/v1',
-        'middleware' => ['api', 'auth:sanctum', 'active', 'throttle:api'],
+        'middleware' => ['api', 'auth:sanctum', 'active', 'agreements', 'throttle:api'],
     ])
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->alias([
@@ -31,6 +32,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'verified.email' => EnsureEmailVerified::class,
             'agent.approved' => EnsureAgentApproved::class,
             'active' => EnsureActiveAccount::class,
+            'agreements' => EnsureAgreements::class,
             'two-factor' => EnsureTwoFactorConfirmed::class,
         ]);
     })

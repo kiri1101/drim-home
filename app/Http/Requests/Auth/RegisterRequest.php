@@ -5,12 +5,13 @@ declare(strict_types=1);
 namespace App\Http\Requests\Auth;
 
 use App\Http\Requests\Concerns\NormalizesEmail;
+use App\Http\Requests\Concerns\ValidatesAgreements;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
 class RegisterRequest extends FormRequest
 {
-    use NormalizesEmail;
+    use NormalizesEmail, ValidatesAgreements;
 
     public function authorize(): bool
     {
@@ -32,6 +33,7 @@ class RegisterRequest extends FormRequest
             ],
             'device_name' => ['nullable', 'string', 'max:255'],
             'referral_code' => ['nullable', 'string', 'size:8', 'exists:profiles,referral_code'],
+            ...$this->agreementRules((bool) config('agreements.required')),
         ];
     }
 }

@@ -77,11 +77,12 @@ registration can never confirm it, so this is their only way out.
 Social accounts have no password, which blocks them from re-authenticating
 for an email change. This is how they get one.
 
-**`Route::middleware(['auth:sanctum', 'active', 'throttle:api', 'verified.email'])->group(fu…`**
+**`Route::middleware(['auth:sanctum', 'active', 'throttle:api', 'verified.email', 'agreements'])->group(fu…`**
 
 Auth routes (authenticated). `throttle:api` is the baseline per-user cap;
 sensitive writes layer a tighter `throttle:sensitive` on top. `verified.email`
-gates the platform itself: an account is inert until its address is confirmed.
+gates the platform itself: an account is inert until its address is confirmed. `agreements` then asks for the
+current texts, see `EnsureAgreements.php` in `app-http.md`.
 
 **`Route::get('/profile', [ProfileController::class, 'show']);`**
 
