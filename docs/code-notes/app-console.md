@@ -295,3 +295,14 @@ Runs daily at 09:00 UTC. The rules are in `PlanEndReminderService`.
 ## `app/Console/Commands/GivePromotions.php`
 
 Hourly. Starts planned promotions and adds agents who joined since the last run.
+
+## `app/Console/Commands/EraseExpiredData.php`
+
+`--dry-run` counts even while the task is switched off, because that is when somebody needs
+the numbers. The command fails when one record could not be erased, so that the scheduler
+shows it. The log line holds counts only, never a name or a file.
+
+## `VerifyProductionSafety`: expired data
+
+Production fails while the task is off or a period is below one day: the periods promised to
+people would not be kept.

@@ -11,14 +11,14 @@ An uploaded photo goes in; a set of files the product can actually serve comes o
 upload ──► queued job ──► dimensions read (no decode)
                           │
                           ├─ pixel-count guard
-                          ├─ GPS extracted from EXIF   ◄── must happen before any re-encode
+                          ├─ date taken read from EXIF ◄── must happen before any re-encode
                           ├─ derivatives written        m/{uuid}/{width}.{ext}   → public disk (avatar, or photo of a live listing)
                           │                          concealed/m/{uuid}/…     → private disk (photo of a draft)
                           ├─ original re-encoded        originals/{uuid}.jpg     → private disk
                           └─ raw upload deleted         ◄── the moment #114 actually closes
 ```
 
-**Order is load-bearing.** Re-encoding destroys EXIF, so the GPS read has to come first or the signal is lost along with the risk. The whole design is *extract, then strip* rather than *strip*.
+**Order is load-bearing.** Re-encoding destroys EXIF, so the date is read first. The position is never read: it disappears with the rest of the EXIF (#322).
 
 **A listing photo starts hidden (#306).** Photos can only be added while no listing of the property is live, so the upload sets `concealed_at` and the sizes go to the private disk. Publishing moves them to the public disk a few seconds later.
 
@@ -89,7 +89,7 @@ Two things fall out of that:
 
 `MediaResource` exposes `variants` as a `{width}.{format} => url` map plus intrinsic `width`/`height`. The client builds its own `srcset`, because the right widths depend on where the image is rendered and only the client knows that. The dimensions matter more than they look: without them a masonry feed reflows as every tile arrives, which is the worst thing a photo feed can do on a slow connection.
 
-**`exif_lat` / `exif_long` are never exposed.** They are an admin review signal (#114), not a public field.
+**The position in a photo is not stored** since 2026-12-27 (#322). Nothing used it, and it often says where the person lives.
 
 ## Operating it
 
@@ -166,4 +166,4 @@ The quality gates are switchable: `MEDIA_GATES_ENABLED=false`, and each threshol
 
 ## Known gaps
 
-- **GPS is stored per image but not yet clustered.** Median-centroid corroboration and the admin mismatch flag are a later slice; the data is being captured now so it is not lost in the meantime — and it cannot be recovered later, since the pipeline strips EXIF on first pass.
+- **Cancelled (#322):** comparing the positions of photos. They are not stored any more.

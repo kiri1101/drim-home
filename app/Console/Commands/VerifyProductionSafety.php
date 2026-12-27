@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Console\Commands;
 
 use App\Enums\AgreementDocument;
+use App\Services\Retention\RetentionPeriods;
 use App\Services\Security\PhpSecurityFloor;
 use App\Services\Security\StorageSafety;
 use Dedoc\Scramble\Scramble;
@@ -19,9 +20,9 @@ class VerifyProductionSafety extends Command
 
     protected $signature = 'app:verify-production-safety';
 
-    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins, files in the right buckets, final texts to agree to, a patched PHP)';
+    protected $description = 'Verify production environment safety (no dev packages, debug off, no placeholder secrets or developer CORS origins, files in the right buckets, final texts to agree to, expired data erased, a patched PHP)';
 
-    public function handle(PhpSecurityFloor $php, StorageSafety $storage): int
+    public function handle(PhpSecurityFloor $php, StorageSafety $storage, RetentionPeriods $periods): int
     {
         $failed = false;
 
@@ -144,6 +145,15 @@ class VerifyProductionSafety extends Command
 
         if ($agreementProblems === []) {
             $this->info('[PASS] People agree to final texts before using their account.');
+        }
+
+        $invalidPeriods = $periods->invalid();
+
+        if (! config('retention.enabled') || $invalidPeriods !== []) {
+            $this->error('[FAIL] Expired data is not erased. Set RETENTION_ENABLED=true and give each period at least one day'.($invalidPeriods === [] ? '.' : ': '.implode(', ', $invalidPeriods).'.'));
+            $failed = true;
+        } else {
+            $this->info('[PASS] Data is erased when its retention period is over.');
         }
 
         $phpProblem = $php->problem();

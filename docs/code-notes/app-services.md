@@ -1237,6 +1237,11 @@ each other and one failed with an error. `store()` now locks the agent first.
 
 ## `app/Services/Listing/PropertyService.php`
 
+**`delete()`**
+
+The listings that are not live go with the property (#285). Without it they stayed in the
+agent's list and could never be published. The photos go at the end of the retention period.
+
 **`store()`**
 
 Create a property and sync amenities.
@@ -1257,42 +1262,13 @@ Resolve UUID references to internal IDs for database storage.
 
 ## `app/Services/Media/ExifReader.php`
 
-**`ExifReader`**
+Reads the date a photo was taken, and nothing else. The position was stored until #322: it
+often says where the person lives, and nothing used it.
 
-Reads what is worth keeping out of a photo's EXIF, so the rest can be destroyed.
+Everything here fails soft. Most listing photos arrive through WhatsApp, which removes these
+details. Warnings are hidden on purpose: `exif_read_data` gives one for any file without them.
 
-The GPS is extracted rather than merely stripped because the coordinates are a
-useful review signal (#114) and are only dangerous while attached to a
-downloadable file. After the pipeline runs, no stored file carries them and
-the numbers live in structured columns instead.
-
-Everything here fails soft. A photo with no EXIF, truncated EXIF, or EXIF from
-a camera with unusual tags is the common case, not an error — most listing
-photos arrive via WhatsApp, which strips metadata on send.
-
-**`$exif = @exif_read_data($path);`**
-
-Warnings suppressed deliberately: exif_read_data emits one for any file
-without an APP1 segment, which is most of them.
-
-**`coordinate()`**
-
-EXIF stores coordinates as three rationals — degrees, minutes, seconds —
-with the hemisphere in a separate Ref tag. A value with no Ref is
-ambiguous rather than positive, so it is discarded.
-
-- `$negativeRef`: the Ref value meaning "south" or "west"
-
-**`rational()`**
-
-EXIF rationals arrive as "num/den" strings. A zero denominator is a
-malformed tag, not a zero value.
-
-**`return Carbon::createFromFormat('Y:m:d H:i:s', (string) $exif[$tag], 'UTC');`**
-
-EXIF's own format, and it carries no timezone — so it is read
-as UTC rather than guessed at. A wrong timezone on a capture
-time is worse than a coarse one.
+The format has no time zone, so the date is read as UTC rather than guessed.
 
 ## `app/Services/Media/ImageProcessor.php`
 
@@ -1491,9 +1467,8 @@ every photo to fix, so the agent corrects them in one go.
 Turns an uploaded image into the set of files the product actually serves.
 
 Three things happen here, and the order between the first two is the whole
-point of #114: **GPS is extracted before anything re-encodes the file.** Once
-a derivative is written the metadata is gone, and gone irreversibly — so the
-read has to come first or the signal is lost along with the risk.
+point of #114: **the date is read before anything re-encodes the file**, because
+the new file has no metadata. The position is never read (#322).
 
 Variants are addressed by convention, `m/{uuid}/{width}.{ext}`, rather than
 recorded per row. Adding a width to the ladder then needs no schema change and
@@ -3034,3 +3009,40 @@ Agreements sent by someone whose Google account already exists here are recorded
 Staff never need to agree: the admin app has no screen for these texts. The role is read only when something is missing, so ordinary requests don't pay for it.
 
 Changing a version makes everyone agree again. Change it only when the meaning of the text changes, not for a typing mistake.
+
+## `app/Services/Retention/`
+
+One small class per kind of data in `Rules/`: `due()` says which rows have reached the end of
+their period, `erase()` removes one of them. `DataRetention` runs them in a fixed order:
+photos before listings, and listings before properties, because each one points to the next.
+
+- **Read again under a lock.** Each row is looked up again with `due()` just before it is
+  erased. Someone may have written in an old conversation since the list was made.
+- **One failure doesn't stop the rest.** It is reported, counted, and tried again the next day.
+- **Files first, row second.** If storage fails, the row still points to the file. The other
+  way round, the file would stay for ever with nothing pointing to it.
+
+**`OpenCases`**
+
+Chat is evidence. It stays while a visit is disputed or a report waits for a decision, on the
+visit, the listing or one of the people. A dispute counts for every chat about that listing:
+a chat hangs on a visit or on a listing, never on both.
+
+**`DeletedListingsRule`**
+
+A listing with a visit stays hidden and is not erased: visits are kept, and they need it. Its
+photos go.
+
+**`RetentionPeriods::invalid()`**
+
+Refuses a period below one day. An empty variable becomes `0`, and `0` would erase everything.
+
+## `app/Services/Verification/IdentityPhotos.php`
+
+`eraseAllOf()` runs when a person takes back their agreement. A request that was still waiting
+is withdrawn, since nobody can decide without the photos. A decision already taken stays: it
+doesn't need them any more.
+
+## `app/Services/Chat/MessageFiles.php`
+
+Raises an error when storage refuses, so that the row that points to the file stays.

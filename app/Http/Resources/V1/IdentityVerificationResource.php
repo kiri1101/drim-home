@@ -41,6 +41,7 @@ class IdentityVerificationResource extends JsonResource
             ),
             'reviewer' => new PublicUserResource($this->whenLoaded('reviewer')),
             'reviewed_at' => $this->reviewed_at,
+            'documents_erased' => $this->selfie_path === null,
             'attempt_number' => $this->attempt_number,
             'cooldown_until' => $this->when($this->cooldown_until?->isFuture(), $this->cooldown_until),
             'created_at' => $this->created_at,

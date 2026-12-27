@@ -162,16 +162,14 @@ it('still serves a source narrower than every rung, at its own size', function (
     expect(getimagesizefromstring(Storage::disk('public')->get("m/{$media->uuid}/400.jpg"))[0])->toBe(300);
 });
 
-it('lifts GPS out of EXIF before destroying it', function () {
-    $media = app(MediaService::class)
-        ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900, [4.0511, 9.7679])])[0];
+it('never records where a photo was taken', function () {
+    $photo = jpegWithExif(1200, 900, [4.0511, 9.7679]);
+    expect(exif_read_data($photo->getPathname()))->toHaveKey('GPSLatitude');
 
-    $media = process($media);
+    $media = process(app(MediaService::class)->uploadForProperty(agentProperty(), [$photo])[0]);
 
-    expect((float) $media->exif_lat)->toBeGreaterThan(4.04)
-        ->and((float) $media->exif_lat)->toBeLessThan(4.06)
-        ->and((float) $media->exif_long)->toBeGreaterThan(9.75)
-        ->and((float) $media->exif_long)->toBeLessThan(9.78);
+    expect(json_encode(DB::table('media')->find($media->id)))->not->toContain('4.05')
+        ->not->toContain('9.76');
 });
 
 it('leaves no GPS in any derivative served to renters', function () {
@@ -198,30 +196,6 @@ it('leaves no GPS in the archival original either', function () {
 
     expect(@exif_read_data('data://image/jpeg;base64,'.base64_encode($original)) ?: [])
         ->not->toHaveKey('GPSLatitude');
-});
-
-it('keeps the extracted GPS when the image is reprocessed', function () {
-    $media = app(MediaService::class)
-        ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900, [4.0511, 9.7679])])[0];
-
-    $media = process($media);
-    $extracted = (float) $media->exif_lat;
-
-    app(MediaPipeline::class)->process($media->fresh());
-
-    expect((float) $media->fresh()->exif_lat)->toBe($extracted)
-        ->and($extracted)->toBeGreaterThan(4.04);
-});
-
-it('handles a photo with no GPS without inventing any', function () {
-    $media = app(MediaService::class)
-        ->uploadForProperty(agentProperty(), [jpegWithExif(1200, 900)])[0];
-
-    $media = process($media);
-
-    expect($media->exif_lat)->toBeNull()
-        ->and($media->exif_long)->toBeNull()
-        ->and($media->processed_at)->not->toBeNull();
 });
 
 it('moves the original onto the private disk and off the public one', function () {
@@ -325,7 +299,6 @@ it('processes a photo whose files live in S3 buckets', function () {
     $media = $media->fresh();
 
     expect($media->isProcessed())->toBeTrue()
-        ->and((float) $media->exif_lat)->toEqualWithDelta(4.0511, 0.001)
         ->and($private->paths())->toBe(["originals/{$media->uuid}.jpg"])
         ->and($public->paths())->toEqualCanonicalizing([
             "m/{$media->uuid}/400.webp", "m/{$media->uuid}/400.jpg",

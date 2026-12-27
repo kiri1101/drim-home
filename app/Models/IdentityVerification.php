@@ -38,6 +38,7 @@ class IdentityVerification extends Model
             'status' => VerificationStatus::class,
             'reviewed_at' => 'datetime',
             'cooldown_until' => 'datetime',
+            'photos_due_at' => 'datetime',
         ];
     }
 

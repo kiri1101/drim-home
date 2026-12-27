@@ -10,11 +10,14 @@ use App\Enums\UserRole;
 use App\Exceptions\BusinessRuleException;
 use App\Models\Agreement;
 use App\Models\User;
+use App\Services\Verification\IdentityPhotos;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 
 class AgreementService
 {
+    public function __construct(private IdentityPhotos $identityPhotos) {}
+
     public function isRequired(): bool
     {
         return (bool) config('agreements.required');
@@ -77,11 +80,19 @@ class AgreementService
 
     public function withdraw(User $user, AgreementDocument $document): void
     {
-        $latest = $this->latest($user)->get($document->value);
+        DB::transaction(function () use ($user, $document): void {
+            User::query()->whereKey($user->id)->lockForUpdate()->first(['id']);
 
-        if ($latest?->action === AgreementAction::GIVEN) {
-            $this->add($user, $document, $latest->version, AgreementAction::WITHDRAWN);
-        }
+            $latest = $this->latest($user)->get($document->value);
+
+            if ($latest?->action === AgreementAction::GIVEN) {
+                $this->add($user, $document, $latest->version, AgreementAction::WITHDRAWN);
+            }
+
+            if ($document === AgreementDocument::IDENTITY) {
+                $this->identityPhotos->eraseAllOf($user);
+            }
+        });
     }
 
     public function latest(User $user): Collection

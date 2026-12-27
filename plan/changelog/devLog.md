@@ -4,6 +4,18 @@ All changes to the codebase, including internal tooling, tests, configs, and ref
 
 ---
 
+## [2026-12-27] Personal data is erased at the end of its period (#322, part 1)
+
+**Scope:** `config/retention.php`, `Services/Retention/*`, `EraseExpiredData`, `IdentityPhotos`, `EraseIdentityPhotos`, `MessageFiles` (all new), `AgreementService`, `PropertyService`, `MediaPipeline`, `ExifReader`, `VerifyProductionSafety`.
+
+- `data:erase-expired` runs every night: identity photos, deleted messages, listings, favourites and searches, positions at visits, old chat, notifications, IP addresses in the identity log and old payments. `--dry-run` only counts.
+- Chat stays while a dispute or a report is open.
+- Taking back the agreement about identity documents erases the photos at once and withdraws a waiting request.
+- The position in a photo is not stored any more, and the stored ones are erased.
+- Deleting a property deletes its draft and archived listings (#285).
+
+---
+
 ## [2026-12-26] A record of what people agree to (#302, step 1)
 
 **Scope:** `Agreement`, `AgreementService`, `AgreementController`, `EnsureAgreements`, `ValidatesAgreements`, `config/agreements.php` (all new), sign-up and Google sign-up, identity documents, `UserResource`, `VerifyProductionSafety`.

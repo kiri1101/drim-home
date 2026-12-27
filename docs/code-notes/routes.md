@@ -222,3 +222,7 @@ Its own slot rather than alongside the 02:00 job: this one reads plan state and
 writes listings, and there is no reason to contend with trust-score recomputes.
 Ahead of the 09:00 expiry reminder so an agent is never warned about listings
 that came down hours earlier.
+
+## `routes/console.php`: `data:erase-expired`
+
+Once a day, at night (`RETENTION_TIME`). It does nothing until `RETENTION_ENABLED=true`.

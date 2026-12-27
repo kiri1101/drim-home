@@ -4,6 +4,19 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ---
 
+## [2026-12-27] Personal data is erased at the end of its period (#322, part 1)
+
+### TL;DR
+
+**Two migrations, nine new variables, and data that can't come back.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
+
+- One migration drops the positions stored with photos for good.
+- Run `php artisan data:erase-expired --dry-run`, read the counts, and only then set `RETENTION_ENABLED=true`.
+- `app:verify-production-safety` fails until it is on.
+- Backups keep erased data until they expire themselves.
+
+---
+
 ## [2026-12-26] A record of what people agree to (#302, step 1)
 
 ### TL;DR

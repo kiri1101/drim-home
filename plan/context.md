@@ -2630,6 +2630,8 @@ The consequence nobody had priced: **the design puts email on the critical path*
 
 ### PostHog and SUPERADMIN
 
+> **Replaced on 2026-12-26:** no PostHog and no following of one person, by UUID or otherwise. Usage is counted as daily totals in our own database (#302, step 4). The paragraph on SUPERADMIN still stands.
+
 Product analytics will be **PostHog**, kept strictly separate from the audit log — different purpose, retention, storage and audience. The audit log is forensic and stays in Postgres; analytics is behavioural, goes to a third party, and is keyed on **user UUID, never email or phone**, inheriting the PII discipline already established. Hosting region matters for data residency given the platform handles national ID documents in the CEMAC market; not yet chosen.
 
 **SUPERADMIN** is a single account (the owner). Hired staff get ADMIN and work under it; SUPERADMIN does everything ADMIN does plus manages admin accounts, and is the sole audience for the audit log. Same `drim-home-fo-admin` frontend.

@@ -157,3 +157,15 @@ it('checks that people agree to final texts', function (bool $required, array $c
     'space at the end' => [true, ['terms' => '2027-01-15 '], '[FAIL] The text "terms"'],
     'too long to record' => [true, ['terms' => str_repeat('v', 41)], '[FAIL] The text "terms"'],
 ]);
+
+it('checks that expired data is erased', function (bool $enabled, int $chatDays, string $expected) {
+    config(['retention.enabled' => $enabled, 'retention.days.chat' => $chatDays]);
+
+    $this->artisan('app:verify-production-safety')
+        ->expectsOutputToContain($expected)
+        ->assertFailed();
+})->with([
+    'on' => [true, 1, '[PASS] Data is erased'],
+    'switched off' => [false, 1, '[FAIL] Expired data is not erased'],
+    'period of zero' => [true, 0, 'at least one day: chat'],
+]);

@@ -1278,8 +1278,7 @@ can do on a slow connection.
 
 **`];`**
 
-Deliberately absent: exif_lat / exif_long. They are a review
-signal for admins, never a public field (#114).
+The position in a photo is not here and not stored either (#322).
 
 ## `app/Http/Resources/V1/NotificationResource.php`
 
@@ -1501,3 +1500,8 @@ The client sends the version it displayed, not only "yes". If the text changed w
 ## `app/Http/Controllers/Api/V1/Agreement/AgreementController.php`
 
 `identity` can't be given here: it is asked for with the documents themselves, in the same request. `adult` can't be withdrawn: it is a statement, not a consent.
+
+## `IdentityVerificationResource`: `documents_erased`
+
+Tells the admin app that the photos are gone on purpose, so that it can say so instead of
+showing a broken image.

@@ -203,6 +203,24 @@ The versions name the published texts, for example `2027-01-15` (40 characters a
 A version starting with `provisoire` is a draft and production refuses it. Changing the
 terms or privacy version asks everyone to agree again.
 
+## `RETENTION_ENABLED`, `RETENTION_TIME` and the `RETENTION_*_DAYS` periods
+
+`RETENTION_ENABLED`: the daily task `data:erase-expired` really erases (default `false`).
+Production needs `true`. Before switching it on, run `php artisan data:erase-expired --dry-run`:
+it counts what would go and erases nothing. `RETENTION_TIME` is the hour of the task.
+
+| Variable | Default | What is erased, and counted from when |
+|---|---|---|
+| `RETENTION_IDENTITY_PHOTO_DAYS` | 30 | Identity photos, after the decision |
+| `RETENTION_DELETED_DAYS` | 30 | Messages, listings, properties, favourites and searches a person deleted, after the deletion |
+| `RETENTION_VISIT_POSITION_DAYS` | 90 | Positions recorded at a visit, after the visit |
+| `RETENTION_CHAT_DAYS` | 730 | Conversations with their messages and files, after the last message |
+| `RETENTION_NOTIFICATION_DAYS` | 365 | Notifications, after they were sent |
+| `RETENTION_IDENTITY_LOG_IP_DAYS` | 365 | IP addresses in the identity log; the line itself stays |
+| `RETENTION_PAYMENT_DAYS` | 3653 | Payments (ten years) |
+
+A period below one day stops the whole task: a missing value must never erase everything.
+
 ## `VERIFICATION_HASH_PEPPER`
 
 Identity verification — HMAC pepper for document number hashing.
