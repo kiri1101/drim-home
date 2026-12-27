@@ -11,6 +11,8 @@ enum AgreementDocument: string
     case ADULT = 'adult';
     case IDENTITY = 'identity';
 
+    public const int MAX_VERSION_LENGTH = 40;
+
     public static function forAccount(): array
     {
         return [self::TERMS, self::PRIVACY, self::ADULT];
@@ -34,6 +36,13 @@ enum AgreementDocument: string
     public function isProvisional(): bool
     {
         return $this->isText()
-            && ($this->version() === '' || str_starts_with($this->version(), (string) config('agreements.provisional_prefix')));
+            && ($this->version() === '' || str_starts_with(mb_strtolower($this->version()), (string) config('agreements.provisional_prefix')));
+    }
+
+    public function hasUsableVersion(): bool
+    {
+        $version = $this->version();
+
+        return $version !== '' && $version === trim($version) && mb_strlen($version) <= self::MAX_VERSION_LENGTH;
     }
 }

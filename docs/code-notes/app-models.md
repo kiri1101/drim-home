@@ -507,4 +507,4 @@ A table of its own, so that no query on `users` ever loads the key.
 
 ## `app/Models/Agreement.php`
 
-Lines are added, never changed: they are the proof of what a person accepted and when. No IP address or device is stored, because the proof doesn't need them. Deleting the account deletes its lines.
+Lines are added, never changed: they are the proof of what a person accepted and when. No IP address or device is stored, because the proof doesn't need them. Deleting the account deletes its lines, in the database itself. The model refuses to change or delete a line; a query written directly against the table is not stopped, so don't write one.

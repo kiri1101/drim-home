@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace App\Http\Middleware;
 
-use App\Enums\UserRole;
 use App\Services\Agreement\AgreementService;
 use Closure;
 use Illuminate\Http\Request;
@@ -24,7 +23,7 @@ class EnsureAgreements
 
         $needed = $this->agreements->neededFrom($user);
 
-        if ($needed === [] || $user->hasRole(UserRole::Admin->value)) {
+        if ($needed === []) {
             return $next($request);
         }
 

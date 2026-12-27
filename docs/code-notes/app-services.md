@@ -2541,6 +2541,8 @@ the new subscription.
 
 ## `app/Services/Verification/VerificationService.php`
 
+The identity agreement is recorded in the same transaction as the request: if the submission fails, neither is kept.
+
 **`submit()`**
 
 Submit a new identity verification (or resubmission after rejection).
@@ -3024,5 +3026,9 @@ creation date, because the list shows the latest saves first.
 An agreement counts when the newest line for that document is "given" and carries the current version. Older lines stay as history.
 
 `assertCompleteForSignUp()` protects Google sign-up: it runs before the account is created, so nothing about the person is stored without their agreement. The register routes do the same check in their form requests.
+
+Agreements sent by someone whose Google account already exists here are recorded too: the client can't know in advance which case it is.
+
+Staff never need to agree: the admin app has no screen for these texts. The role is read only when something is missing, so ordinary requests don't pay for it.
 
 Changing a version makes everyone agree again. Change it only when the meaning of the text changes, not for a typing mistake.

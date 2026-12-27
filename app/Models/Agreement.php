@@ -27,6 +27,7 @@ class Agreement extends Model
     protected static function booted(): void
     {
         static::updating(fn (): never => throw new LogicException('A recorded agreement never changes: add a new one.'));
+        static::deleting(fn (): never => throw new LogicException('A recorded agreement goes only with its account.'));
     }
 
     protected function casts(): array

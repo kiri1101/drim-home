@@ -9,7 +9,7 @@ Clients authenticate with Sanctum tokens. Passing `channels:` to
 every token client got a 403 and live chat never worked (#256).
 
 The route now has the same protection as the other signed-in routes: a token,
-an active account and the `api` rate limit. Under `api/v1` it is also covered
+an active account, the current agreements and the `api` rate limit. Under `api/v1` it is also covered
 by `config/cors.php`, which only lists `api/*`.
 
 Never pass `channels:` to `withRouting()` again: it would register the session

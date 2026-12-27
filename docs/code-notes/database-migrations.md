@@ -1209,4 +1209,4 @@ When the start email of a promotion was handled. Only promotions use it.
 
 ## `database/migrations/2026_12_26_150000_create_agreements_table.php`
 
-The index on `(user_id, id)` serves the only question asked: the lines of one person, in order.
+The index on `(user_id, document, id)` serves the only question asked: the newest line of one person for each document.

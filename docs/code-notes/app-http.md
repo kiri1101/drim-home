@@ -1167,6 +1167,8 @@ Returns null if not found; controller maps null to a 404.
 
 ## `app/Http/Requests/Verification/SubmitVerificationRequest.php`
 
+`identity_agreement` carries the version of the identity text the person accepted. It is asked for at every submission, because identity documents need their own express agreement.
+
 **`'document_back_file' => [`**
 
 Required for a CNI, which carries different information on each
@@ -1484,7 +1486,9 @@ The superadmin can't reset their own account here: a stolen session could then r
 
 ## `app/Http/Middleware/EnsureAgreements.php`
 
-On every signed-in route except `/auth/*`, which people need to read and accept the texts, or to sign out. Staff pass: the admin app has no screen for these texts.
+On every signed-in route, broadcasting included, except a short list named in `AgreementsTest`, which fails when a new route forgets the rule.
+
+Some of the open routes are there to read the texts, agree, or sign out. The others are the email, password and sessions of the account. They stay open on purpose: someone who refuses new terms must still be able to correct a wrong address or lock a thief out.
 
 While `AGREEMENTS_REQUIRED` is off, it reads nothing from the database.
 

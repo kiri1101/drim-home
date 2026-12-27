@@ -17,7 +17,7 @@ return new class extends Migration
             $table->string('version', 40);
             $table->string('action', 16);
             $table->timestamp('created_at');
-            $table->index(['user_id', 'id']);
+            $table->index(['user_id', 'document', 'id']);
         });
     }
 

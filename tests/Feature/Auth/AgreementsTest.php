@@ -2,13 +2,16 @@
 
 declare(strict_types=1);
 
+use App\Http\Middleware\EnsureAgreements;
 use App\Models\Agreement;
 use App\Models\Role;
 use App\Models\User;
 use App\Services\Auth\OAuthStateService;
 use Database\Seeders\RoleSeeder;
+use Illuminate\Auth\Middleware\Authenticate;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Routing\Route;
 use Illuminate\Support\Facades\Storage;
 use Laravel\Socialite\Contracts\User as SocialiteUser;
 use Laravel\Socialite\Facades\Socialite;
@@ -149,6 +152,45 @@ it('still signs in an existing Google account that has not agreed yet', function
         ->assertJsonPath('data.agreements_needed', ['terms', 'privacy', 'adult']);
 });
 
+it('records the agreements an existing Google account sends, without asking again', function () {
+    $user = User::factory()->create(['email' => 'awa@example.com', 'social_provider' => 'google', 'social_provider_id' => 'google-1']);
+    $state = googleSendsBack('google-1', 'awa@example.com');
+
+    $this->postJson('/api/v1/auth/social/google/callback', ['code' => 'c', 'state' => $state, 'agreements' => currentAgreements()])
+        ->assertOk()
+        ->assertJsonPath('data.agreements_needed', []);
+
+    expect(Agreement::where('user_id', $user->id)->count())->toBe(3);
+});
+
+it('covers every signed-in route except the ones people need before agreeing', function () {
+    $router = app('router');
+
+    $signedIn = collect($router->getRoutes()->getRoutes())
+        ->filter(fn (Route $route): bool => in_array(Authenticate::class.':sanctum', $router->gatherRouteMiddleware($route), true));
+
+    $open = $signedIn
+        ->reject(fn (Route $route): bool => in_array(EnsureAgreements::class, $router->gatherRouteMiddleware($route), true))
+        ->map(fn (Route $route): string => $route->methods()[0].' '.$route->uri())
+        ->sort()->values()->all();
+
+    expect($signedIn->map(fn (Route $route): string => $route->uri()))->toContain('api/v1/broadcasting/auth', 'api/v1/conversations')
+        ->and($open)->toBe([
+            'DELETE api/v1/auth/agreements/{document}',
+            'DELETE api/v1/auth/sessions/{id}',
+            'GET api/user',
+            'GET api/v1/auth/agreements',
+            'GET api/v1/auth/me',
+            'GET api/v1/auth/sessions',
+            'POST api/v1/auth/agreements',
+            'POST api/v1/auth/email/change',
+            'POST api/v1/auth/email/resend',
+            'POST api/v1/auth/logout',
+            'POST api/v1/auth/logout-everywhere',
+            'POST api/v1/auth/password/set',
+        ]);
+});
+
 it('stops an existing account until it agrees to the current versions', function () {
     $user = User::factory()->create();
     recordAgreements($user, currentAgreements(['terms' => 'terms-1']));
@@ -186,6 +228,7 @@ it('lets staff work without the public agreements', function () {
     $admin->roles()->attach(Role::where('name', 'admin')->sole());
 
     $this->actingAs($admin)->getJson('/api/v1/auth/two-factor')->assertOk();
+    $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.agreements_needed', []);
 });
 
 it('keeps the history when someone takes an agreement back', function () {
@@ -198,6 +241,11 @@ it('keeps the history when someone takes an agreement back', function () {
     expect(Agreement::where('document', 'privacy')->orderBy('id')->get()
         ->map(fn (Agreement $agreement): array => [$agreement->version, $agreement->action->value])->all())
         ->toBe([['privacy-5', 'given'], ['privacy-5', 'withdrawn']]);
+
+    $this->postJson('/api/v1/auth/agreements', ['agreements' => ['privacy' => 'privacy-5']])
+        ->assertOk()
+        ->assertJsonPath('data.needed', []);
+    $this->getJson('/api/v1/saved-listings')->assertOk();
 });
 
 it('records nothing when there is no agreement to take back', function () {
@@ -207,11 +255,12 @@ it('records nothing when there is no agreement to take back', function () {
     expect(Agreement::count())->toBe(0);
 });
 
-it('never changes a recorded agreement', function () {
+it('never changes or deletes a recorded agreement', function () {
     $user = User::factory()->create();
     recordAgreements($user, ['terms' => 'terms-1']);
 
     expect(fn () => Agreement::sole()->update(['version' => 'terms-2']))->toThrow(LogicException::class)
+        ->and(fn () => Agreement::sole()->delete())->toThrow(LogicException::class)
         ->and(Agreement::sole()->version)->toBe('terms-1');
 });
 

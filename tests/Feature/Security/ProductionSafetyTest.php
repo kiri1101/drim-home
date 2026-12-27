@@ -135,18 +135,25 @@ it('accepts every worker queue as it is configured', function (string $connectio
         ->assertFailed();
 })->with(['redis', 'sqs', 'beanstalkd']);
 
-it('checks that people agree to final texts', function (bool $required, string $terms, string $expected) {
+it('checks that people agree to final texts', function (bool $required, array $changes, string $expected) {
     config([
         'agreements.required' => $required,
-        'agreements.versions' => ['terms' => $terms, 'privacy' => '2027-01-15', 'identity' => '2027-01-15', 'adult' => '18'],
+        'agreements.versions' => ['terms' => '2027-01-15', 'privacy' => '2027-01-15', 'identity' => '2027-01-15', 'adult' => '18', ...$changes],
     ]);
 
     $this->artisan('app:verify-production-safety')
         ->expectsOutputToContain($expected)
         ->assertFailed();
 })->with([
-    'final texts' => [true, '2027-01-15', '[PASS] People agree to final texts'],
-    'rule switched off' => [false, '2027-01-15', '[FAIL] AGREEMENTS_REQUIRED'],
-    'provisional text' => [true, 'provisoire-1', '[FAIL] The text "terms"'],
-    'no version' => [true, '', '[FAIL] The text "terms"'],
+    'final texts' => [true, [], '[PASS] People agree to final texts'],
+    'longest version' => [true, ['terms' => str_repeat('v', 40)], '[PASS] People agree to final texts'],
+    'rule switched off' => [false, [], '[FAIL] AGREEMENTS_REQUIRED'],
+    'provisional terms' => [true, ['terms' => 'provisoire-1'], '[FAIL] The text "terms"'],
+    'provisional privacy policy' => [true, ['privacy' => 'provisoire-1'], '[FAIL] The text "privacy"'],
+    'provisional identity text' => [true, ['identity' => 'provisoire-1'], '[FAIL] The text "identity"'],
+    'provisional with a capital' => [true, ['terms' => 'Provisoire-1'], '[FAIL] The text "terms"'],
+    'no version' => [true, ['terms' => ''], '[FAIL] The text "terms"'],
+    'only a space' => [true, ['terms' => ' '], '[FAIL] The text "terms"'],
+    'space at the end' => [true, ['terms' => '2027-01-15 '], '[FAIL] The text "terms"'],
+    'too long to record' => [true, ['terms' => str_repeat('v', 41)], '[FAIL] The text "terms"'],
 ]);

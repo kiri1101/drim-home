@@ -175,8 +175,10 @@ class VerifyProductionSafety extends Command
             : ['AGREEMENTS_REQUIRED is off: people could sign up without agreeing to anything. Set it to true.'];
 
         foreach (AgreementDocument::cases() as $document) {
-            if ($document->isProvisional()) {
-                $problems[] = "The text \"{$document->value}\" is provisional or has no version. Publish the final text and set its version.";
+            if (! $document->hasUsableVersion()) {
+                $problems[] = "The text \"{$document->value}\" needs a version of 1 to ".AgreementDocument::MAX_VERSION_LENGTH.' characters, with no space at either end. Nobody could agree to it.';
+            } elseif ($document->isProvisional()) {
+                $problems[] = "The text \"{$document->value}\" is provisional. Publish the final text and set its version.";
             }
         }
 
