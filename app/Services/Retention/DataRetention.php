@@ -31,7 +31,7 @@ class DataRetention
 
     public function count(): array
     {
-        return $this->rules()->mapWithKeys(fn (RetentionRule $rule): array => [$rule->name() => $rule->due()->count()])->all();
+        return $this->rules()->mapWithKeys(fn (RetentionRule $rule): array => [$rule->name() => $rule->expected()])->all();
     }
 
     public function erase(): array

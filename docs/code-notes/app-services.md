@@ -3019,14 +3019,17 @@ photos before listings, and listings before properties, because each one points 
 - **Read again under a lock.** Each row is looked up again with `due()` just before it is
   erased. Someone may have written in an old conversation since the list was made.
 - **One failure doesn't stop the rest.** It is reported, counted, and tried again the next day.
-- **Files first, row second.** If storage fails, the row still points to the file. The other
-  way round, the file would stay for ever with nothing pointing to it.
+- **Files first, row second**, for identity photos and chat. If storage fails, the row still
+  points to the file. Listing photos work the other way: the row goes and the existing job
+  `DeletePhotoFiles` removes the files with its own retries, as when an agent deletes a photo.
+- **`expected()`** is the count of the dry run. Properties go last, so theirs also counts the
+  ones that only wait for their photos and listings.
 
 **`OpenCases`**
 
 Chat is evidence. It stays while a visit is disputed or a report waits for a decision, on the
 visit, the listing or one of the people. A dispute counts for every chat about that listing:
-a chat hangs on a visit or on a listing, never on both.
+a chat hangs on a visit or on a listing, never on both. The photos of such a listing stay too.
 
 **`DeletedListingsRule`**
 
@@ -3035,13 +3038,21 @@ photos go.
 
 **`RetentionPeriods::invalid()`**
 
-Refuses a period below one day. An empty variable becomes `0`, and `0` would erase everything.
+Refuses a period that is missing, below one day or not a whole number. The settings are read
+strictly: a plain cast turns `3 653` into 3 days and `off` into on. `cutoff()` checks again, so
+no other caller can skip the check.
+
+**Used again while it is being erased**
+
+`ChatService::addMessage()` and `ListingService::saveListing()` lock the old row first. Either
+the task sees that it is in use again, or the person gets a clear answer.
 
 ## `app/Services/Verification/IdentityPhotos.php`
 
 `eraseAllOf()` runs when a person takes back their agreement. A request that was still waiting
 is withdrawn, since nobody can decide without the photos. A decision already taken stays: it
-doesn't need them any more.
+doesn't need them any more. A withdrawn request still counts as an attempt, otherwise sending
+and withdrawing would get round the limit.
 
 ## `app/Services/Chat/MessageFiles.php`
 

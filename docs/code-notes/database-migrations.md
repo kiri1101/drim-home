@@ -1223,3 +1223,8 @@ empty text in the paths that were erased: the photos themselves can't come back.
 
 Nothing read these two columns. Dropping them also erases the positions already stored, which
 was approved with #322. Going back brings the columns back empty.
+
+## `database/migrations/2026_12_27_100200_delete_listings_of_deleted_properties.php`
+
+Properties deleted before #285 left their drafts behind, and a property with a listing is never
+erased. The drafts get today's date, so they stay the full period. Going back changes nothing.

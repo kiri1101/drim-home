@@ -32,7 +32,8 @@ class DeletedListingsRule extends RetentionRule
         return MarketActivity::onlyTrashed()
             ->where('deleted_at', '<=', $this->periods->cutoff('deleted'))
             ->whereNotIn('id', Visit::withTrashed()->select('market_activity_id'))
-            ->whereNotIn('id', $this->openCases->reportedListings());
+            ->whereNotIn('id', $this->openCases->reportedListings())
+            ->whereDoesntHave('media');
     }
 
     public function erase(Model $record): void

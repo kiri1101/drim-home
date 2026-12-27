@@ -23,6 +23,8 @@ use App\Models\User;
 use App\Models\VerificationAuditLog;
 use App\Models\Visit;
 use App\Services\Agreement\AgreementService;
+use App\Services\Chat\ChatService;
+use App\Services\Listing\ListingService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Queue;
@@ -216,6 +218,136 @@ it('keeps chat as evidence while a dispute or a report is open', function (Closu
         fn () => Report::query()->update(['status' => 'upheld']),
     ],
 ]);
+
+it('erases the files of messages already deleted with their conversation', function () {
+    $conversation = conversationLastUsed(700);
+    messageWithFile(['conversation_id' => $conversation->id, 'deleted_at' => now()->subDay()]);
+
+    eraseExpired()->assertSuccessful();
+
+    expect(Storage::disk('local')->allFiles('chat'))->toBe([]);
+});
+
+it('finishes withdrawing a waiting identity request', function () {
+    Queue::fake();
+    $waiting = reviewedIdentity(1, 'pending');
+    $approved = reviewedIdentity(1);
+    app(AgreementService::class)->withdraw($waiting->user, AgreementDocument::IDENTITY);
+
+    eraseExpired()->assertSuccessful();
+    expect(identityFiles($waiting))->toBe(0)
+        ->and(IdentityVerification::onlyTrashed()->sole()->selfie_path)->toBeNull();
+
+    $this->travel(19)->days();
+    eraseExpired()->assertSuccessful();
+    expect(IdentityVerification::onlyTrashed()->count())->toBe(1);
+
+    $this->travel(1)->days();
+    eraseExpired()->assertSuccessful();
+    expect(IdentityVerification::withTrashed()->pluck('id')->all())->toBe([$approved->id])
+        ->and(VerificationAuditLog::count())->toBe(0);
+});
+
+it('keeps a property whose photo could not be erased yet', function () {
+    $property = Property::factory()->create(['deleted_at' => now()->subDays(50)]);
+    $photo = Media::factory()->create(['mediable_type' => Property::class, 'mediable_id' => $property->id]);
+    Media::deleting(fn (): never => throw new RuntimeException('refused'));
+
+    eraseExpired()->assertFailed();
+
+    expect(Property::withTrashed()->whereKey($property->id)->exists())->toBeTrue()
+        ->and(Media::whereKey($photo->id)->exists())->toBeTrue();
+});
+
+it('counts in a dry run the properties whose photos and listings go first', function () {
+    $listing = MarketActivity::factory()->create(['status' => 'draft']);
+    Media::factory()->create(['mediable_type' => Property::class, 'mediable_id' => $listing->property_id]);
+    $visited = MarketActivity::factory()->create(['status' => 'draft']);
+    Visit::factory()->create(['market_activity_id' => $visited->id, 'deleted_at' => now()]);
+    MarketActivity::query()->update(['deleted_at' => now()->subDays(50)]);
+    Property::query()->update(['deleted_at' => now()->subDays(50)]);
+
+    eraseExpired(['--dry-run' => true])->expectsOutput('deleted properties: 1')->assertSuccessful();
+    eraseExpired()->assertSuccessful();
+
+    expect(Property::withTrashed()->pluck('id')->all())->toBe([$visited->property_id]);
+});
+
+it('keeps the photos of a listing while a visit to it is disputed', function () {
+    $listing = MarketActivity::factory()->create(['status' => 'draft']);
+    $visit = Visit::factory()->create(['market_activity_id' => $listing->id, 'status' => 'disputed']);
+    $photo = Media::factory()->create(['mediable_type' => Property::class, 'mediable_id' => $listing->property_id]);
+    MarketActivity::query()->update(['deleted_at' => now()->subDays(50)]);
+    Property::query()->update(['deleted_at' => now()->subDays(50)]);
+
+    eraseExpired()->assertSuccessful();
+    expect(Media::whereKey($photo->id)->exists())->toBeTrue();
+
+    $visit->update(['status' => 'completed']);
+    eraseExpired()->assertSuccessful();
+    expect(Media::whereKey($photo->id)->exists())->toBeFalse();
+});
+
+it('reads a mistyped setting as invalid, never as a short period or as on', function (string $days, string $switch) {
+    $saved = [$_ENV, $_SERVER];
+
+    foreach (['RETENTION_PAYMENT_DAYS' => $days, 'RETENTION_ENABLED' => $switch] as $name => $value) {
+        $_ENV[$name] = $_SERVER[$name] = $value;
+    }
+
+    $config = require config_path('retention.php');
+    [$_ENV, $_SERVER] = $saved;
+
+    expect($config['enabled'])->toBeFalse();
+    config(['retention.days' => $config['days']]);
+    $payment = PaymentTransaction::factory()->create(['plan_id' => Plan::factory()->forAgents(7)->create()->id, 'created_at' => now()->subDays(20)]);
+
+    eraseExpired()->expectsOutputToContain('payments')->assertFailed();
+
+    expect($payment->fresh())->not->toBeNull();
+})->with([
+    ['3 653', 'off'], ['3,653', 'no'], ['10 years', '0'], ['', ''],
+]);
+
+it('refuses to run when a period is missing', function () {
+    config(['retention.days' => ['chat' => 700]]);
+
+    eraseExpired()->expectsOutputToContain('identity_photos')->assertFailed();
+});
+
+it('locks a conversation and a favourite before using them again', function () {
+    $conversation = Conversation::factory()->withParticipants()->create();
+    $sender = User::findOrFail($conversation->participants->first()->user_id);
+    $user = User::factory()->create();
+    $listing = MarketActivity::factory()->create();
+    SavedListing::factory()->create(['user_id' => $user->id, 'market_activity_id' => $listing->id, 'deleted_at' => now()->subDays(50)]);
+
+    $locked = [];
+    DB::listen(function ($query) use (&$locked): void {
+        foreach (['conversations', 'saved_listings'] as $table) {
+            if (str_contains($query->sql, "from \"{$table}\"") && str_contains($query->sql, 'for update')) {
+                $locked[$table] = DB::transactionLevel();
+            }
+        }
+    });
+    $outside = DB::transactionLevel();
+
+    app(ChatService::class)->sendMessage($conversation, $sender, ['type' => 'text', 'body' => 'Bonjour']);
+    app(ListingService::class)->saveListing($user, $listing);
+
+    expect($locked)->toEqual(['conversations' => $outside + 1, 'saved_listings' => $outside + 1])
+        ->and(SavedListing::where('user_id', $user->id)->count())->toBe(1);
+});
+
+it('deletes the drafts left by properties deleted before', function () {
+    $drafts = MarketActivity::factory()->count(2)->create(['status' => 'draft']);
+    Property::whereKey($drafts[0]->property_id)->update(['deleted_at' => now()->subDays(400)]);
+
+    (require database_path('migrations/2026_12_27_100200_delete_listings_of_deleted_properties.php'))->up();
+
+    expect(MarketActivity::pluck('id')->all())->toBe([$drafts[1]->id])
+        ->and(MarketActivity::onlyTrashed()->sole()->deleted_at->isToday())->toBeTrue();
+});
 
 it('really erases deleted listings, properties and their photos', function () {
     $property = Property::factory()->create();

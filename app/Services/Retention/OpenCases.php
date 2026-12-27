@@ -23,9 +23,7 @@ class OpenCases
                     ->orWhereIn('market_activity_id', $this->reportedListings()),
             ))
             ->whereDoesntHave('marketActivity', fn (Builder $listing): Builder => $listing->withTrashed()
-                ->where(fn (Builder $held): Builder => $held
-                    ->whereIn('id', $this->reportedListings())
-                    ->orWhereIn('id', Visit::query()->select('market_activity_id')->where('status', VisitStatus::DISPUTED))))
+                ->whereIn('id', $this->heldListings()))
             ->whereDoesntHave('participants', fn (Builder $participant): Builder => $participant->withTrashed()
                 ->whereIn('user_id', $this->reported(User::class)));
     }
@@ -33,6 +31,13 @@ class OpenCases
     public function reportedListings(): Builder
     {
         return $this->reported(MarketActivity::class);
+    }
+
+    public function heldListings(): Builder
+    {
+        return MarketActivity::withTrashed()->select('id')->where(fn (Builder $held): Builder => $held
+            ->whereIn('id', $this->reportedListings())
+            ->orWhereIn('id', Visit::query()->select('market_activity_id')->where('status', VisitStatus::DISPUTED)));
     }
 
     private function reported(string $type): Builder

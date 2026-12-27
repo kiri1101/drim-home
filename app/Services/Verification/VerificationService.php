@@ -39,7 +39,7 @@ class VerificationService
             throw new BusinessRuleException('You already have a verification under review.', 'VERIFICATION_PENDING');
         }
 
-        $attemptCount = $user->identityVerifications()->count();
+        $attemptCount = $user->identityVerifications()->withTrashed()->count();
         $maxAttempts = platform_setting('verification.max_attempts');
 
         if ($attemptCount >= $maxAttempts) {

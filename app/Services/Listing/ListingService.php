@@ -38,12 +38,12 @@ class ListingService
     {
         $data['status'] = MarketActivityStatus::DRAFT->value;
 
-        if (isset($data['property_id'])) {
-            $data['property_id'] = Property::where('uuid', $data['property_id'])->value('id');
-        }
-
         $listing = DB::transaction(function () use ($user, $data): MarketActivity {
             User::query()->whereKey($user->id)->sharedLock()->first();
+
+            if (isset($data['property_id'])) {
+                $data['property_id'] = Property::where('uuid', $data['property_id'])->lockForUpdate()->firstOrFail(['id'])->id;
+            }
 
             return $user->marketActivities()->create($data);
         });
@@ -427,15 +427,19 @@ class ListingService
 
     public function saveListing(User $user, MarketActivity $listing): SavedListing
     {
-        $saved = $user->savedListings()->withTrashed()->firstOrCreate([
-            'market_activity_id' => $listing->id,
-        ]);
+        return DB::transaction(function () use ($user, $listing): SavedListing {
+            $user->savedListings()->withTrashed()->where('market_activity_id', $listing->id)->lockForUpdate()->first();
 
-        if ($saved->trashed()) {
-            $saved->setCreatedAt(now())->restore();
-        }
+            $saved = $user->savedListings()->withTrashed()->firstOrCreate([
+                'market_activity_id' => $listing->id,
+            ]);
 
-        return $saved;
+            if ($saved->trashed()) {
+                $saved->setCreatedAt(now())->restore();
+            }
+
+            return $saved;
+        });
     }
 
     public function unsaveListing(User $user, MarketActivity $listing): void

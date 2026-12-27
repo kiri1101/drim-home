@@ -219,7 +219,8 @@ it counts what would go and erases nothing. `RETENTION_TIME` is the hour of the 
 | `RETENTION_IDENTITY_LOG_IP_DAYS` | 365 | IP addresses in the identity log; the line itself stays |
 | `RETENTION_PAYMENT_DAYS` | 3653 | Payments (ten years) |
 
-A period below one day stops the whole task: a missing value must never erase everything.
+Write whole numbers only, without spaces. A period that is missing, mistyped or below one day
+stops the whole task: a mistake must never erase everything.
 
 ## `VERIFICATION_HASH_PEPPER`
 

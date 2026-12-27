@@ -8,7 +8,7 @@ Deployment-relevant changes: migrations to run, env vars needed, breaking change
 
 ### TL;DR
 
-**Two migrations, nine new variables, and data that can't come back.** Run `php artisan migrate`, `php artisan config:cache` and `php artisan queue:restart`.
+**Three migrations, nine new variables, and data that can't come back.** Stop the queue workers, deploy the code, run `php artisan migrate` and `php artisan config:cache`, then start the workers. A worker still running the old code would mark new photos as unreadable. For the same reason, going back to the old code also needs `php artisan migrate:rollback`.
 
 - One migration drops the positions stored with photos for good.
 - Run `php artisan data:erase-expired --dry-run`, read the counts, and only then set `RETENTION_ENABLED=true`.

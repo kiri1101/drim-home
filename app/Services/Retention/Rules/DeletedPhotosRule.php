@@ -41,13 +41,13 @@ class DeletedPhotosRule extends RetentionRule
                     ->select('id')
                     ->where('deleted_at', '<=', $cutoff)
                     ->whereDoesntHave('marketActivities', fn (Builder $listing): Builder => $listing->withTrashed()
-                        ->whereIn('id', $this->openCases->reportedListings()))))
+                        ->whereIn('id', $this->openCases->heldListings()))))
             ->orWhere(fn (Builder $ofListing): Builder => $ofListing
                 ->where('mediable_type', MarketActivity::class)
                 ->whereIn('mediable_id', MarketActivity::onlyTrashed()
                     ->select('id')
                     ->where('deleted_at', '<=', $cutoff)
-                    ->whereNotIn('id', $this->openCases->reportedListings()))));
+                    ->whereNotIn('id', $this->openCases->heldListings()))));
     }
 
     public function erase(Model $record): void

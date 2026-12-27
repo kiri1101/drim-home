@@ -15,5 +15,10 @@ abstract class RetentionRule
 
     abstract public function due(): Builder;
 
+    public function expected(): int
+    {
+        return $this->due()->count();
+    }
+
     abstract public function erase(Model $record): void;
 }
